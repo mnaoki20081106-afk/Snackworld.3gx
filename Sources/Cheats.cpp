@@ -246,7 +246,7 @@ void InfiniteHp(MenuEntry *entry) {
     if (!IsSupportedBuild() || !entry->IsActivated())
         return;
     u32 chara = GetPlayerChara(), maxHp = 0;
-    if (chara && Process::Read32(chara + 0x4C, maxHp))
+    if (chara && Process::Read32(chara + 0x60, maxHp))
         Process::Write32(chara + 0x196C, maxHp);
 }
 
@@ -463,5 +463,77 @@ void FairyponJumpMenu(MenuEntry *entry) {
         sScreenPatch = new CodePatch(0x003F8FE0, {sScreenId});
         sScreenPatch->Apply();
     }
+}
+
+// ---------------------------------------------------------------------------
+// ROM パッチ（ON で当てて OFF で戻す）。エントリの Arg に CodePatch を持たせる
+// ---------------------------------------------------------------------------
+static void PatchEntryFunc(MenuEntry *e) {
+    if (!IsSupportedBuild())
+        return;
+    auto *patch = reinterpret_cast<CodePatch *>(e->GetArg());
+    if (e->IsActivated())
+        patch->Apply();
+    else
+        patch->Restore();
+}
+
+MenuEntry *MakePatchEntry(const std::string &name, u32 address, std::initializer_list<u32> words,
+                          const std::string &note) {
+    MenuEntry *entry = new MenuEntry(name, PatchEntryFunc, note);
+    entry->SetArg(new CodePatch(address, words));
+    return entry;
+}
+
+// AXYボタン長押しで自動連打: 押した瞬間の判定 (BL 0x7004B8) を押している間の判定 (BL 0x7003DC) に差し替える
+static CodePatch sRapid1(0x004FE5E8, {0xEB08077B});
+static CodePatch sRapid2(0x004FE610, {0xEB080771});
+static CodePatch sRapid3(0x004FE62C, {0xEB08076A});
+static PatchSet  sRapidSet{&sRapid1, &sRapid2, &sRapid3};
+static bool      sRapidOn = false;
+void AutoRapid(MenuEntry *entry) { PatchToggle(entry, sRapidSet, sRapidOn); }
+
+// ---------------------------------------------------------------------------
+// ステータス強化（自分のキャラ +オフセット に毎フレーム書く。元はキャラ更新 0x4CDE54 フックのコード）
+// ---------------------------------------------------------------------------
+static void CharaFloat(MenuEntry *entry, u32 offset, float value) {
+    if (!IsSupportedBuild() || !entry->IsActivated())
+        return;
+    u32 chara = GetPlayerChara();
+    if (chara)
+        Process::WriteFloat(chara + offset, value);
+}
+
+void FastRecovery(MenuEntry *entry)     { CharaFloat(entry, 0xC8, 1000000.0f); }
+void FastWalk(MenuEntry *entry)         { CharaFloat(entry, 0x3C, 2.0f); }
+void FastAttack(MenuEntry *entry)       { CharaFloat(entry, 0xC0, 600.0f); }
+void HighCritRate(MenuEntry *entry)     { CharaFloat(entry, 0xA8, 1000.0f); }
+void HighCritPower(MenuEntry *entry)    { CharaFloat(entry, 0xAC, 1000.0f); }
+void HighShootChance(MenuEntry *entry)  { CharaFloat(entry, 0xA4, 1000000.0f); }
+void HighDropRate(MenuEntry *entry)     { CharaFloat(entry, 0x9C, 9999999.0f); }
+void FastExp(MenuEntry *entry)          { CharaFloat(entry, 0x94, 1000.0f); }
+void FastSnackBar(MenuEntry *entry)     { CharaFloat(entry, 0xB4, 1000000.0f); }
+
+// 全ての敵が向かって来る: キャラ更新 0x4CDE54（元 str r0,[sp]）で [r5+0x11] |= 2
+static const u32 kAggroCave[] = {
+    0xE58D0000, // str   r0,[sp]        元の命令
+    0xE52D2004, // push  {r2}
+    0xE5D52011, // ldrb  r2,[r5,#0x11]
+    0xE3822002, // orr   r2,r2,#2
+    0xE5C52011, // strb  r2,[r5,#0x11]
+    0xE49D2004, // pop   {r2}
+    0xE12FFF1E, // bx    lr
+};
+static constexpr u32 kAggroCaveAddr = 0x00792500;
+static CodePatch sAggroCave(kAggroCaveAddr, kAggroCave, COUNT_OF(kAggroCave));
+static CodePatch sAggroHook(0x004CDE54, {MakeBL(0x004CDE54, kAggroCaveAddr)});
+static PatchSet  sAggroSet{&sAggroCave, &sAggroHook};
+static bool      sAggroOn = false;
+void AllEnemiesAggro(MenuEntry *entry) { PatchToggle(entry, sAggroSet, sAggroOn); }
+
+// カルボナーラポイント（ギランからの相対位置で推定: 0x0C393840 - 0x0C382AB8 = +0x10D88）
+void MaxCarbonara(MenuEntry *entry) {
+    if (IsSupportedBuild() && entry->IsActivated())
+        Process::Write32(Addr::Money + 0x10D88, 999999);
 }
 } // namespace SW

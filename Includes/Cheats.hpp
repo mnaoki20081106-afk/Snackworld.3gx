@@ -1,6 +1,8 @@
 #pragma once
 
 #include <CTRPluginFramework.hpp>
+#include <initializer_list>
+#include <string>
 
 namespace SW {
 using CTRPluginFramework::MenuEntry;
@@ -54,6 +56,24 @@ void AllMissionsClear(MenuEntry *entry);
 void StorySkip(MenuEntry *entry);
 void FairyponJump(MenuEntry *entry);
 void FairyponJumpMenu(MenuEntry *entry);
+
+// ステータス強化
+void FastRecovery(MenuEntry *entry);
+void FastWalk(MenuEntry *entry);
+void FastAttack(MenuEntry *entry);
+void HighCritRate(MenuEntry *entry);
+void HighCritPower(MenuEntry *entry);
+void HighShootChance(MenuEntry *entry);
+void HighDropRate(MenuEntry *entry);
+void FastExp(MenuEntry *entry);
+void FastSnackBar(MenuEntry *entry);
+void AllEnemiesAggro(MenuEntry *entry);
+void MaxCarbonara(MenuEntry *entry);
+void AutoRapid(MenuEntry *entry);
+
+// ROM パッチのエントリを作る（ON で当てて OFF で戻す）
+MenuEntry *MakePatchEntry(const std::string &name, u32 address, std::initializer_list<u32> words,
+                          const std::string &note = "");
 
 // 共通: エントリ名の末尾に今の設定を表示する
 void SetEntrySuffix(MenuEntry *entry, const std::string &suffix);
