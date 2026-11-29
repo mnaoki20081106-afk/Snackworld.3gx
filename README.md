@@ -24,12 +24,9 @@
 
 ## リリース手順
 
-```sh
-git tag v1.0.1
-git push origin v1.0.1
-```
-
-`release.yml` がビルドして Release に `Snackworld.3gx` と `latest.txt` を上げます。
+`VERSION` ファイルを新しいバージョン（例 `v1.0.1`）に書き換えて main に push するだけです。
+`release.yml` がビルドして、そのバージョンのタグで Release を作り、`Snackworld.3gx` と `latest.txt` を上げます。
+（タグ `v*` の push や、Actions 画面からの手動実行でも動きます）
 
 ## ビルド
 
