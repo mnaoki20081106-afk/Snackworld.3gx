@@ -1,0 +1,22 @@
+#pragma once
+
+#include <CTRPluginFramework.hpp>
+
+#ifndef PLUGIN_VERSION
+#define PLUGIN_VERSION "dev"
+#endif
+
+namespace SW {
+namespace Updater {
+    // 3gx のファイル名（/luma/plugins/0004000000 1C1800/ に置く）
+    constexpr const char *kPluginFile = "Snackworld.3gx";
+    constexpr const char *kReleaseBase =
+        "https://github.com/mnaoki20081106-afk/Snackworld.3gx/releases/latest/download/";
+
+    // メニューの「3gxを更新」
+    void Run(CTRPluginFramework::MenuEntry *entry);
+
+    // 終了時の後片付け（ソケットとバッファ）
+    void Shutdown(void);
+} // namespace Updater
+} // namespace SW

@@ -1,0 +1,36 @@
+name: Release
+
+# v1.0.0 のようなタグを push すると、ビルドして Release に Snackworld.3gx と latest.txt を上げる
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    container:
+      image: pablomk7/libctrpf:0.7.4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Build
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          make VERSION="${GITHUB_REF_NAME}"
+      - name: Make latest.txt
+        run: |
+          # 1行目=バージョン、2行目=SHA-256、3行目=サイズ（プラグインの更新機能が読む）
+          printf '%s\n%s\n%s\n' "${GITHUB_REF_NAME}" \
+            "$(sha256sum Snackworld.3gx | cut -d' ' -f1)" \
+            "$(stat -c%s Snackworld.3gx)" > latest.txt
+          cat latest.txt
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            Snackworld.3gx
+            latest.txt
+          generate_release_notes: true

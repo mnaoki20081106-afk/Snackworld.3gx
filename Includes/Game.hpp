@@ -1,0 +1,60 @@
+#pragma once
+
+#include <CTRPluginFramework.hpp>
+
+// スナックワールド (JP) TitleID 0004000000 1C1800 / 更新データ remaster 5 用のアドレス
+namespace SW {
+namespace Addr {
+    // ビルド判定
+    constexpr u32 BuildCheck      = 0x003003F4;
+    constexpr u32 BuildCheckValue = 0x0BF803F5;
+
+    // グローバル
+    constexpr u32 AppPtr       = 0x00804C7C; // アプリ本体
+    constexpr u32 BattlePtr    = 0x00804CA8; // [[ここ]] = バトル管理
+    constexpr u32 BattleStatus = 0x008B3770; // バトル用ステータスのオブジェクト
+
+    // ゲーム関数
+    constexpr u32 FnGetChara = 0x0058BDA8;   // (管理+0x35050, 記録+8) -> キャラ
+
+    // スクラッチ (bss の末尾のページの余白)
+    constexpr u32 FlagInvincible = 0x008B8F00;
+    constexpr u32 FlagOneHit     = 0x008B8F01;
+    constexpr u32 FlagDrain      = 0x008B8F02;
+    constexpr u32 FlagNoDeath    = 0x008B8F03;
+    constexpr u32 AttackRate     = 0x008B8F04; // 1/16 単位、0 = 無効
+    constexpr u32 FlagCritical   = 0x008B8F08;
+    constexpr u32 FlagNoRecoil   = 0x008B8F0A;
+    constexpr u32 FlagInstant    = 0x008B8F0B;
+
+    // プレイヤー（固定ヒープ）
+    constexpr u32 PosX      = 0x0BF8D644;
+    constexpr u32 PosY      = 0x0BF8D648;
+    constexpr u32 PosZ      = 0x0BF8D64C;
+    constexpr u32 FallState = 0x0BF75AA8;
+    constexpr u32 FallSlow  = 0x0BF43401;
+
+    // セーブデータ側（固定ヒープ）
+    constexpr u32 Money     = 0x0BE82AB8;
+    constexpr u32 Items     = 0x0BE84858; // 0x4D 件 × 0x10
+    constexpr u32 Materials = 0x0BE850B8; // 0xDF 件 × 0x10
+    constexpr u32 Snacks    = 0x0C37A500; // 0x12B 件 × 0x60
+    constexpr u32 Missions  = 0x0BE9338C;
+    constexpr u32 Story     = 0x0BE921F4;
+}
+
+// 対応ビルドか
+bool IsSupportedBuild(void);
+
+// バトル管理 ([[0x804CA8]])。なければ 0
+u32 GetBattleManager(void);
+
+// ローカルプレイヤーのエンティティ記録 (0x4CA258 と同じ計算)。なければ 0
+u32 GetPlayerRecord(void);
+
+// ローカルプレイヤーのキャラ構造体 (0x58BDA8)。なければ 0
+u32 GetPlayerChara(void);
+
+// アプリ本体 (*0x804C7C)。なければ 0
+u32 GetApp(void);
+} // namespace SW

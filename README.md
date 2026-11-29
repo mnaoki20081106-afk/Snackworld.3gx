@@ -1,0 +1,53 @@
+# Snackworld.3gx
+
+スナックワールド トレジャラーズ (JP / TitleID `00040000001C1800` / 更新データ v5) 用の CTRPluginFramework プラグイン。
+
+## 導入
+
+1. [Releases](https://github.com/mnaoki20081106-afk/Snackworld.3gx/releases/latest) から `Snackworld.3gx` を取得
+2. SD カードの `/luma/plugins/00040000001C1800/Snackworld.3gx` に置く（ファイル名は変えない）
+3. Rosalina メニューでプラグインローダーを有効にしてゲームを起動
+
+以降はメニューの「3gxを更新」から更新できます。
+
+## メニュー
+
+- 歯車アイコンのあるコードは、歯車から値（FPS、速度、個数など）を選べます
+- 座標移動・ムーンジャンプは Hotkeys からキーを変更できます
+
+## 更新の仕組み
+
+- `releases/latest/download/latest.txt`（1行目=バージョン、2行目=SHA-256、3行目=サイズ）を取得し、今のバージョンと違うときだけ本体を落とす
+- `Snackworld.3gx.new` に保存しながら SHA-256 を計算し、サイズとハッシュが一致したときだけ差し替える
+- 差し替えは「今のファイルを `.bak` に退避 → `.new` を本名に → `.bak` を削除」の順。失敗したら `.bak` を戻す
+- TLS は GitHub 用のルート証明書（`Includes/RootCAs.hpp`）で検証する。本体の日時ずれなどで失敗したときだけ、確認のうえ検証なしで再試行する（その場合も SHA-256 は確認する）
+
+## リリース手順
+
+```sh
+git tag v1.0.1
+git push origin v1.0.1
+```
+
+`release.yml` がビルドして Release に `Snackworld.3gx` と `latest.txt` を上げます。
+
+## ビルド
+
+GitHub Actions（`pablomk7/libctrpf:0.7.4`）でビルドします。ローカルでは devkitARM + libctrpf 0.7.4 + 3ds-mbedtls が必要です。
+
+```sh
+make VERSION=dev
+```
+
+ケーブ（`tools/*.s`）を変えたら、`ld.lld -Ttext=<アドレス>` でリンクし直して `Includes/Caves.hpp` を作り直してください。
+
+## 資料
+
+- `docs/SnackWorld_RE_notes.md` … 解析メモ
+- `docs/ARcodes_00040000001C1800.txt` … 元の AR コード
+
+## クレジット
+
+- `Makefile`・`3gx.ld`・`lib/libcurl.a`・`Includes/curl/` は [salmarine469/ideaCTRPF](https://github.com/salmarine469/ideaCTRPF)（MIT License, Copyright (c) 2024 salmarine469）から流用
+- libcurl: curl license（https://curl.se/docs/copyright.html）
+- CTRPluginFramework

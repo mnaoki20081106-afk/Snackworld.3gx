@@ -1,0 +1,19 @@
+Author: mnaoki20081106-afk
+
+Version: # Plugin version
+    Major: 1
+    Minor: 0
+    Revision: 0
+
+Targets: # Low TitleId of games which are compatibles with this plugin (0 for all)
+
+Title: Snackworld.3gx
+
+Summary: スナックワールド (JP) 用プラグイン
+
+Description: |
+  スナックワールド トレジャラーズ (JP, 更新データ v5) 用の CTRPF プラグイン
+
+Compatibility: Any
+
+MemorySize: 5MiB
