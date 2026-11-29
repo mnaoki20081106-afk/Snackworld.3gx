@@ -97,7 +97,11 @@ static CodePatch sSkipCave(kSkipCaveAddr, kSkipCave, COUNT_OF(kSkipCave));
 static CodePatch sSkipHook1(0x00491400, {MakeBL(0x00491400, kSkipCaveAddr)});
 static CodePatch sSkipHook2(0x004B5C60, {MakeBL(0x004B5C60, kSkipCaveAddr)});
 static CodePatch sSkipHook3(0x004BD494, {MakeBL(0x004BD494, kSkipCaveAddr)});
-static PatchSet  sSkipSet{&sSkipCave, &sSkipHook1, &sSkipHook2, &sSkipHook3};
+// 技の終了 0x4E31C0 の後片付けで、自分の技に付いた攻撃（ビームなど）を止めずに残す（モーションを速くしても消えない）
+static CodePatch sKeepCave(kKeepCaveAddr, kKeepCave, COUNT_OF(kKeepCave));
+static CodePatch sKeepHook1(0x004E3438, {MakeBL(0x004E3438, kKeepCaveEntry1)});
+static CodePatch sKeepHook2(0x004E3528, {MakeBL(0x004E3528, kKeepCaveEntry2)});
+static PatchSet  sSkipSet{&sSkipCave, &sKeepCave, &sSkipHook1, &sSkipHook2, &sSkipHook3, &sKeepHook1, &sKeepHook2};
 
 // ---------------------------------------------------------------------------
 // 移動・映像
@@ -270,21 +274,11 @@ void InstantSkill(MenuEntry *entry) {
 }
 
 void InstantSkillMenu(MenuEntry *entry) {
-    static const float kValues[] = {1.0f, 5.0f, 15.0f, 30.0f};
-    int r = Keyboard("技モーションの再生速度\n杖のビームなどモーション中だけ出る攻撃は×1にする",
-                     {"×1（モーションそのまま・判定だけ即）", "×5", "×15（標準）", "×30", "数値を入力"})
-                .Open();
-    if (r < 0)
-        return;
-    if (r < 4) {
-        sSkillSpeed = kValues[r];
-    } else {
-        float v = sSkillSpeed;
-        if (Keyboard("再生速度").Open(v, sSkillSpeed) < 0 || v <= 0.0f)
-            return;
+    float v = sSkillSpeed;
+    if (Keyboard("技モーションの再生速度（標準 15.0）").Open(v, sSkillSpeed) >= 0 && v > 0.0f) {
         sSkillSpeed = v;
+        SetEntrySuffix(entry, Utils::Format("×%.0f", sSkillSpeed));
     }
-    SetEntrySuffix(entry, Utils::Format("×%.0f", sSkillSpeed));
 }
 
 static CodePatch sCooldown1(0x004D00DC, {0xE3A00001});
