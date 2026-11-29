@@ -48,11 +48,6 @@ static void InitMenu(PluginMenu &menu) {
     *move += WithOption(new MenuEntry("ゲームスピード変更", GameSpeed, GameSpeedMenu, "OFFで×1.0に戻す"), "×2.0");
     *move += WithOption(new MenuEntry("FPS変更", FpsChange, FpsChangeMenu, "OFFで30FPSに戻す"), "60FPS");
     *move += new MenuEntry("視点切り替え", CameraSwitch);
-    *move += WithHotkeys(new MenuEntry("回転", Rotate, "押している間、向きが回る"), {Hotkey(Key::A, "回転")});
-    *move += new MenuEntry("空中歩行", AirWalk, "未検証");
-    *move += new MenuEntry("上画面真っ黒", BlackTopScreen);
-    *move += new MenuEntry("下画面真っ黒", BlackBottomScreen);
-    *move += new MenuEntry("世界がバグる", WorldGlitch, "OFFで元に戻す");
     menu += move;
 
     // ----- バトル・ミッション -----
@@ -119,18 +114,6 @@ static void InitMenu(PluginMenu &menu) {
     *mission += new MenuEntry("ストーリースキップ", StorySkip, "一度だけ実行。セーブデータに残るので注意");
     *battle += mission;
 
-    MenuFolder *treasure = new MenuFolder("お宝ハック");
-    *treasure += MakePatchEntry("お宝チラ見せ", 0x005EAB80, {0xE25A0001});
-    *battle += treasure;
-
-    MenuFolder *other = new MenuFolder("その他のバトルコード");
-    *other += new MenuEntry("ボス座標移動", BossMove, "Cスティックでボスを動かす");
-    *other += new MenuEntry("攻撃効かない", NoDamageTaken, "未検証");
-    *other += MakePatchEntry("敵味方攻撃不可能", 0x004B7FA4, {0xECC19A06});
-    *other += new MenuEntry("グレイトポイントMAX", MaxGreatPoint, "深淵ダンジョンのみ有効");
-    *other += MakePatchEntry("モーション変更", 0x004390D4, {0x50000000});
-    *battle += other;
-
     *battle += MakePatchEntry("戦闘系アイテムを使っても減らない", 0x004A44EC, {0xE1A00000},
                               "コロン・ドリンクを使っても数がそのまま（0x4A44EC の -1 を消す）");
     *battle += new MenuEntry("コロン減らない", InfiniteColon, "常に最大数に書き戻す");
@@ -144,22 +127,15 @@ static void InitMenu(PluginMenu &menu) {
     // ----- スナック（所持しているスナックを変更する） -----
     MenuFolder *snack = new MenuFolder("スナック");
     *snack += new MenuEntry("全スナックステータス9999", SnackStatusMax);
-    *snack += new MenuEntry("フレン度MAX", MaxFriendship);
     menu += snack;
 
     // ----- アイテム -----
     MenuFolder *item = new MenuFolder("アイテム");
-    *item += WithOption(new MenuEntry("ギラン変更", SetMoney, SetMoneyMenu, "金額は歯車から（「表示しない」も選べる）"), "99999999");
+    *item += WithOption(new MenuEntry("ギラン変更", SetMoney, SetMoneyMenu, "金額は歯車から"), "99999999");
     *item += MakePatchEntry("所持金最大", 0x0044A838, {0xE5842004}, "お金が増えたときに最大になる");
-    *item += MakeHookEntry("使用後99999999", 0x0044A80C, {0xE59F1000, 0xE12FFF1E, 0x05F5E0FF}, "お金が増減したあと99999999になる");
     *item += WithOption(new MenuEntry("全アイテム数変更", ItemCount, ItemCountMenu, "個数は歯車から"), "999個");
     *item += WithOption(new MenuEntry("全素材数変更", MaterialCount, MaterialCountMenu, "個数は歯車から"), "999個");
-    MenuEntry *noConsume = new MenuEntry("アイテムが減らない", NoItemConsume, "「アイテム使用後999」とは同時に使えない");
-    MenuEntry *use999 = MakeHookEntry("アイテム使用後999", 0x005151E4, {0xE59F1000, 0xE12FFF1E, 0x000003E7},
-                                      "使ったあと999個になる。「アイテムが減らない」とは同時に使えない");
-    RegisterItemEntries(noConsume, use999);
-    *item += noConsume;
-    *item += use999;
+    *item += new MenuEntry("アイテムが減らない", NoItemConsume);
     *item += MakePatchEntry("CP最大", 0x003F5964, {0xE5801084});
     *item += new MenuEntry("カルボナーラポイントMAX", MaxCarbonara, "アドレスはギランの位置からの推定（未検証）");
     menu += item;
