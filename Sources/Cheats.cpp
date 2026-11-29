@@ -485,6 +485,38 @@ MenuEntry *MakePatchEntry(const std::string &name, u32 address, std::initializer
     return entry;
 }
 
+// FD 型のコード（D3 アドレス + FD サイズ）: 中身をケーブに置き、そのアドレスの命令を BL でケーブへ飛ばす。
+// ケーブは 0x792600〜0x7929FF に順番に割り当てる
+static u32 sNextHookCave = 0x00792600;
+
+struct HookEntryData {
+    CodePatch *cave;
+    CodePatch *hook;
+};
+
+static void HookEntryFunc(MenuEntry *e) {
+    if (!IsSupportedBuild())
+        return;
+    auto *d = reinterpret_cast<HookEntryData *>(e->GetArg());
+    if (e->IsActivated()) {
+        d->cave->Apply();
+        d->hook->Apply();
+    } else {
+        d->hook->Restore();
+        d->cave->Restore();
+    }
+}
+
+MenuEntry *MakeHookEntry(const std::string &name, u32 site, std::initializer_list<u32> body,
+                         const std::string &note) {
+    u32 cave = sNextHookCave;
+    sNextHookCave += ((body.size() * 4 + 0xF) & ~0xFu);
+    auto *d = new HookEntryData{new CodePatch(cave, body), new CodePatch(site, {MakeBL(site, cave)})};
+    MenuEntry *entry = new MenuEntry(name, HookEntryFunc, note);
+    entry->SetArg(d);
+    return entry;
+}
+
 // AXYボタン長押しで自動連打: 押した瞬間の判定 (BL 0x7004B8) を押している間の判定 (BL 0x7003DC) に差し替える
 static CodePatch sRapid1(0x004FE5E8, {0xEB08077B});
 static CodePatch sRapid2(0x004FE610, {0xEB080771});

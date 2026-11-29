@@ -41,6 +41,7 @@ static void InitMenu(PluginMenu &menu) {
                           Hotkey(Key::ZL, "下降")});
     *move += WithHotkeys(new MenuEntry("ムーンジャンプ", MoonJump, "押している間上昇（30/60FPS対応）"),
                          {Hotkey(Key::B, "上昇")});
+    *move += MakeHookEntry("移動スピード3倍", 0x002B4838, {0xE3A00002, 0xE12FFF1E}, "移動速度のレベルを返す処理で 0 → 2 にする");
     *move += new MenuEntry("低速落下", SlowFall);
     *move += new MenuEntry("壁貫通", WallThrough);
     *move += WithOption(new MenuEntry("移動速度変更", MoveSpeed, MoveSpeedMenu, "移動速度の定数(0x636354)を変更。倍率は歯車から"), "×2.0");
@@ -92,12 +93,12 @@ static void InitMenu(PluginMenu &menu) {
 
     MenuFolder *action = new MenuFolder("操作・攻撃");
     *action += new MenuEntry("AXYボタン長押しで自動連打", AutoRapid, "ボタンを押しっぱなしで技を連打する");
-    *action += MakePatchEntry("Xボタン技無限", 0x0041624C, {0xE3A01000, 0xE3A02000, 0xE12FFF1E});
-    *action += MakePatchEntry("三段攻撃ループ可能", 0x004E6874,
+    *action += MakeHookEntry("Xボタン技無限", 0x0041624C, {0xE3A01000, 0xE3A02000, 0xE12FFF1E});
+    *action += MakeHookEntry("三段攻撃ループ可能", 0x004E6874,
                               {0xE1A0000A, 0xE92D4002, 0xE5501180, 0xE2511003, 0x05401180, 0xE8BD8002});
-    *action += MakePatchEntry("ダメージブースト", 0x0048F744,
+    *action += MakeHookEntry("ダメージブースト", 0x0048F744,
                               {0xE92D4002, 0xE5961004, 0xE3510002, 0xC3E00208, 0xE5840008, 0xE8BD8002});
-    *action += MakePatchEntry("全回避（ROM版）", 0x0048DC88,
+    *action += MakeHookEntry("全回避（ROM版）", 0x0048DC88,
                               {0xE3A00000, 0xE92D4002, 0xE5961004, 0xE3510003, 0xB3A00001, 0xE8BD8002});
     *action += new MenuEntry("全ての敵が向かって来る", AllEnemiesAggro);
     *battle += action;
@@ -113,7 +114,7 @@ static void InitMenu(PluginMenu &menu) {
     MenuFolder *mission = new MenuFolder("ミッション");
     *mission += new MenuEntry("ミッション強制クリア", MissionClear, "一度だけ実行");
     *mission += new MenuEntry("ミッション強制失敗", MissionFail, "一度だけ実行");
-    *mission += MakePatchEntry("クエストクリア後即脱出", 0x004AB4B4, {0xE3A0C000, 0xE58DC008, 0xE12FFF1E});
+    *mission += MakeHookEntry("クエストクリア後即脱出", 0x004AB4B4, {0xE3A0C000, 0xE58DC008, 0xE12FFF1E});
     *battle += mission;
     menu += battle;
 
@@ -138,12 +139,11 @@ static void InitMenu(PluginMenu &menu) {
 
     // ----- 便利 -----
     MenuFolder *misc = new MenuFolder("便利");
-    *misc += MakePatchEntry("会話メッセージ高速化", 0x0024FF94, {0xE3A02001, 0xE5C52087, 0xE12FFF1E});
+    *misc += MakeHookEntry("会話メッセージ高速化", 0x0024FF94, {0xE3A02001, 0xE5C52087, 0xE12FFF1E});
     *misc += MakePatchEntry("クラフトスピード高速化", 0x0051B50C, {0xE3A000FF});
     *misc += MakePatchEntry("全ての衣装を作れる", 0x005876E4, {0xE1A00000});
-    *misc += MakePatchEntry("もちものでみためチェンジ", 0x003FC804, {0xE3A00C08, 0xE280000D, 0xE58D0000, 0xE12FFF1E});
+    *misc += MakeHookEntry("もちものでみためチェンジ", 0x003FC804, {0xE3A00C08, 0xE280000D, 0xE58D0000, 0xE12FFF1E});
     *misc += MakePatchEntry("朝6時まで待たずにイベント復活", 0x00642BEC, {0xE3A00001}, "建物などに出入りすると1日1回イベントが復活する");
-    *misc += MakePatchEntry("移動スピード3倍", 0x002B4838, {0xE3A00002, 0xE12FFF1E});
     menu += misc;
 
     // ----- その他 -----

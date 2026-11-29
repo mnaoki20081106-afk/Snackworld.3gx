@@ -74,6 +74,10 @@ void AutoRapid(MenuEntry *entry);
 MenuEntry *MakePatchEntry(const std::string &name, u32 address, std::initializer_list<u32> words,
                           const std::string &note = "");
 
+// FD 型のコード（中身をケーブに置き、site の命令を BL でケーブへ飛ばす）のエントリを作る
+MenuEntry *MakeHookEntry(const std::string &name, u32 site, std::initializer_list<u32> body,
+                         const std::string &note = "");
+
 // 共通: エントリ名の末尾に今の設定を表示する
 void SetEntrySuffix(MenuEntry *entry, const std::string &suffix);
 } // namespace SW
