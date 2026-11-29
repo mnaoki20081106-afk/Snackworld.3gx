@@ -59,7 +59,6 @@ void FairyponJumpMenu(MenuEntry *entry);
 
 // ステータス強化
 void FastRecovery(MenuEntry *entry);
-void FastWalk(MenuEntry *entry);
 void FastAttack(MenuEntry *entry);
 void HighCritRate(MenuEntry *entry);
 void HighCritPower(MenuEntry *entry);

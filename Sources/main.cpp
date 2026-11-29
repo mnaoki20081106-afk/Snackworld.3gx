@@ -81,7 +81,6 @@ static void InitMenu(PluginMenu &menu) {
 
     MenuFolder *stat = new MenuFolder("ステータス強化");
     *stat += new MenuEntry("回復速度上昇", FastRecovery);
-    *stat += new MenuEntry("歩くスピードが速くなる", FastWalk);
     *stat += new MenuEntry("攻撃速度上昇", FastAttack);
     *stat += new MenuEntry("クリティカル率が非常に高くなる", HighCritRate);
     *stat += new MenuEntry("クリティカルパワーアップ", HighCritPower);

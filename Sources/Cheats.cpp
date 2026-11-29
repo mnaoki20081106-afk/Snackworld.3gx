@@ -505,7 +505,6 @@ static void CharaFloat(MenuEntry *entry, u32 offset, float value) {
 }
 
 void FastRecovery(MenuEntry *entry)     { CharaFloat(entry, 0xC8, 1000000.0f); }
-void FastWalk(MenuEntry *entry)         { CharaFloat(entry, 0x3C, 2.0f); }
 void FastAttack(MenuEntry *entry)       { CharaFloat(entry, 0xC0, 600.0f); }
 void HighCritRate(MenuEntry *entry)     { CharaFloat(entry, 0xA8, 1000.0f); }
 void HighCritPower(MenuEntry *entry)    { CharaFloat(entry, 0xAC, 1000.0f); }
