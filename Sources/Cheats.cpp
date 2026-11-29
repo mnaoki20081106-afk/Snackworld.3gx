@@ -280,6 +280,22 @@ void NoRecoil(MenuEntry *entry) {
     }
 }
 
+// 調査用: 自分のスロットで動作が始まるたびに通知する（無反動 ON のときだけ記録される）
+void NoRecoilProbe(MenuEntry *entry) {
+    static u32 last = 0;
+    if (!IsSupportedBuild() || !entry->IsActivated())
+        return;
+    u32 count = 0, slot = 0, type = 0, a = 0, b = 0;
+    if (!Process::Read32(0x008B8F40, count) || count == last)
+        return;
+    last = count;
+    Process::Read32(0x008B8F44, slot);
+    Process::Read32(0x008B8F48, type);
+    Process::Read32(0x008B8F4C, a);
+    Process::Read32(0x008B8F50, b);
+    OSD::Notify(Utils::Format("開始 枠%lu 種類%02lX(%lX) %08lX %08lX", slot, type & 0xFF, type & 0xF, a, b));
+}
+
 // 即技発動: 攻撃判定を即出す + 技モーションを記録+0x918 の速度で一瞬で再生
 static float sSkillSpeed = 100.0f;
 static bool  sInstantOn = false;

@@ -67,6 +67,8 @@ static void InitMenu(PluginMenu &menu) {
                                        "モーションの再生速度は歯車から変更（標準100）"),
                          "×100");
     *skill += new MenuEntry("無反動", NoRecoil, "自分の被弾リアクション（のけぞり）を止める。\n自分の技を使ってから約2秒間は止めないので、攻撃のエフェクトは出る");
+    *skill += new MenuEntry("（調査）無反動の動作ログ", NoRecoilProbe,
+                            "無反動と一緒にONにすると、自分の動作が始まるたびに\n「枠・種類・動作データ」を通知する。\n被弾したときと技を使ったときの通知を教えてください");
     *skill += new MenuEntry("技クールタイム無し（技連射）", NoCooldown, "技ゲージも減らない");
     *skill += new MenuEntry("JP常にMAX", MaxJp);
     *skill += new MenuEntry("チャージ不要（溜め技が即最大）", NoCharge);
