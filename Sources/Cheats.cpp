@@ -86,15 +86,11 @@ static CodePatch sCritHook(0x0048DFBC, {MakeBL(0x0048DFBC, kCritCaveAddr)});
 static CodePatch sCritNop2(0x0048DFC0, {0xE320F000});
 static PatchSet  sCritSet{&sCritCave, &sCritNop1, &sCritHook, &sCritNop2};
 
-// 無反動: 移動コンポーネントの動作スロットの開始処理（0x62F22C の状態1）を、自分のスロットだけ一部飛ばす。
-// フラグ 0x8B8F0A = 方式（1:A 移動・反動の設定だけ / 2:B 動作オブジェクトの再生だけ / 3:C 開始処理を丸ごと）
+// 無反動: 移動コンポーネントの動作スロット処理 0x62F294 で、自分のスロットの状態を2に固定して開始処理を飛ばす。
+// エフェクトはモーションのイベントで出るので、攻撃のエフェクトも出なくなる
 static CodePatch sSlotCave(kSlotCaveAddr, kSlotCave, COUNT_OF(kSlotCave));
 static CodePatch sSlotHook(0x0062F294, {MakeBL(0x0062F294, kSlotCaveAddr)});
-static CodePatch sSlotACave(kSlotACaveAddr, kSlotACave, COUNT_OF(kSlotACave));
-static CodePatch sSlotAHook(0x0062F3E4, {MakeBL(0x0062F3E4, kSlotACaveAddr)});
-static CodePatch sSlotBCave(kSlotBCaveAddr, kSlotBCave, COUNT_OF(kSlotBCave));
-static CodePatch sSlotBHook(0x0062F30C, {MakeBL(0x0062F30C, kSlotBCaveAddr)});
-static PatchSet  sNoRecoilSet{&sSlotCave, &sSlotACave, &sSlotBCave, &sSlotHook, &sSlotAHook, &sSlotBHook};
+static PatchSet  sNoRecoilSet{&sSlotCave, &sSlotHook};
 
 // 攻撃判定タイマーの登録 (BL 0x3D7988) 3か所 → ケーブ（自分の技なら登録せず即コールバック）
 static CodePatch sSkipCave(kSkipCaveAddr, kSkipCave, COUNT_OF(kSkipCave));
@@ -259,32 +255,10 @@ void SelfDestruct(MenuEntry *entry) {
 }
 
 static bool sNoRecoilOn = false;
-static u8   sNoRecoilMode = 1;
-void NoRecoil(MenuEntry *entry) {
-    if (!IsSupportedBuild())
-        return;
-    if (entry->IsActivated()) {
-        PatchToggle(entry, sNoRecoilSet, sNoRecoilOn);
-        Process::Write8(Addr::FlagNoRecoil, sNoRecoilMode);
-    } else {
-        Process::Write8(Addr::FlagNoRecoil, 0);
-        PatchToggle(entry, sNoRecoilSet, sNoRecoilOn);
-    }
-}
-
-void NoRecoilMenu(MenuEntry *entry) {
-    static const char *kNames[] = {"A", "B", "C"};
-    int r = Keyboard("無反動の方式（試してください）",
-                     {"A: 移動・反動の設定だけ消す", "B: 動作の再生だけ消す", "C: 元の方式（エフェクトも消える）"})
-                .Open();
-    if (r < 0)
-        return;
-    sNoRecoilMode = static_cast<u8>(r + 1);
-    SetEntrySuffix(entry, kNames[r]);
-}
+void NoRecoil(MenuEntry *entry) { FlagToggle(entry, sNoRecoilSet, sNoRecoilOn, Addr::FlagNoRecoil); }
 
 // 即技発動: 攻撃判定を即出す + 技モーションを記録+0x918 の速度で一瞬で再生
-static float sSkillSpeed = 100.0f;
+static float sSkillSpeed = 15.0f;
 static bool  sInstantOn = false;
 void InstantSkill(MenuEntry *entry) {
     if (!IsSupportedBuild())
@@ -297,7 +271,7 @@ void InstantSkill(MenuEntry *entry) {
 
 void InstantSkillMenu(MenuEntry *entry) {
     float v = sSkillSpeed;
-    if (Keyboard("技モーションの再生速度（標準 100.0）").Open(v, sSkillSpeed) >= 0 && v > 0.0f) {
+    if (Keyboard("技モーションの再生速度（標準 15.0）").Open(v, sSkillSpeed) >= 0 && v > 0.0f) {
         sSkillSpeed = v;
         SetEntrySuffix(entry, Utils::Format("×%.0f", sSkillSpeed));
     }

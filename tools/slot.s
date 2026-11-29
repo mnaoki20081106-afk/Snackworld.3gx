@@ -1,5 +1,5 @@
-@ 無反動 C: replaces `ldrb r0,[r5]` at 0x62F294 (BL). r5 = action slot
-@ mode 3 (0x8B8F0A == 3): force state 2 for the player's slots (skip the whole start processing)
+@ 無反動: replaces `ldrb r0,[r5]` at 0x62F294 (BL). r5 = action slot of a movement component
+@ forces state 2 (skip the start processing) for the player's slots. Attack effects are skipped too.
 .arm
 .syntax unified
 slot:
@@ -7,8 +7,8 @@ slot:
   push {r1-r4,r12,lr}
   ldr r1,=0x8B8F0A
   ldrb r1,[r1]
-  cmp r1,#3
-  bne out
+  cmp r1,#0
+  beq out
   mov r4,r0
   bl isplayerslot
   cmp r0,#0
