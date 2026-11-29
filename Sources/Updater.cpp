@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "RootCAs.hpp"
+#include "csvc.h"
 #include "curl/curl.h"
 
 namespace SW {
