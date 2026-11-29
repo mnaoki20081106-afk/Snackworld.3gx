@@ -86,13 +86,11 @@ static CodePatch sCritHook(0x0048DFBC, {MakeBL(0x0048DFBC, kCritCaveAddr)});
 static CodePatch sCritNop2(0x0048DFC0, {0xE320F000});
 static PatchSet  sCritSet{&sCritCave, &sCritNop1, &sCritHook, &sCritNop2};
 
-// 無反動: 移動コンポーネントの動作スロット処理 0x62F294 で自分のスロットの状態を2に固定する。
-// 技の段階処理 0x4E2384 も監視し、自分の技が段階3/4になったら一時停止（攻撃の開始処理とエフェクトを残す）
+// 無反動: 移動コンポーネントの動作スロット処理 0x62F294 で、自分のスロットの状態を2に固定して開始処理を飛ばす。
+// 固定するのは被弾直後（ダメージのケーブが 0x8B8F0D を立てる）だけなので、攻撃の動作には触らない
 static CodePatch sSlotCave(kSlotCaveAddr, kSlotCave, COUNT_OF(kSlotCave));
 static CodePatch sSlotHook(0x0062F294, {MakeBL(0x0062F294, kSlotCaveAddr)});
-static CodePatch sStageCave(kStageCaveAddr, kStageCave, COUNT_OF(kStageCave));
-static CodePatch sStageHook(0x004E2384, {MakeBL(0x004E2384, kStageCaveAddr)});
-static PatchSet  sNoRecoilSet{&sSlotCave, &sSlotHook, &sStageCave, &sStageHook};
+static PatchSet  sNoRecoilSet{&sSlotCave, &sSlotHook};
 
 // 攻撃判定タイマーの登録 (BL 0x3D7988) 3か所 → ケーブ（自分の技なら登録せず即コールバック）
 static CodePatch sSkipCave(kSkipCaveAddr, kSkipCave, COUNT_OF(kSkipCave));
@@ -256,44 +254,31 @@ void SelfDestruct(MenuEntry *entry) {
         Process::Write32(chara + 0x196C, 0);
 }
 
-static bool sNoRecoilOn = false;
-static int  sNoRecoilPause = 0;
-static constexpr u32 kSkillEvent = 0x008B8F0C; // 技の段階3/4（ケーブが立てる）
-static constexpr u32 kPause      = 0x008B8F0D; // 無反動の一時停止
-static constexpr int kPauseFrames = 60;         // 技の開始から約2秒（30FPS）
+static bool sNoRecoilOn = false, sNoRecoilDmgOn = false;
+static int  sHitWindow = 0;
+static constexpr u32 kHitNow    = 0x008B8F0D; // 被弾直後（この間だけ固定）
+static constexpr u32 kHitEvent  = 0x008B8F0E; // 被弾イベント（ダメージのケーブが立てる）
+static constexpr int kHitFrames = 10;         // 被弾から約0.3秒（30FPS）
 void NoRecoil(MenuEntry *entry) {
     FlagToggle(entry, sNoRecoilSet, sNoRecoilOn, Addr::FlagNoRecoil);
+    PatchToggle(entry, sDmgSet, sNoRecoilDmgOn); // 被弾を知るためにダメージのケーブも使う
     if (!IsSupportedBuild())
         return;
     if (!entry->IsActivated()) {
-        sNoRecoilPause = 0;
-        Process::Write8(kSkillEvent, 0);
-        Process::Write8(kPause, 0);
+        sHitWindow = 0;
+        Process::Write8(kHitEvent, 0);
+        Process::Write8(kHitNow, 0);
         return;
     }
     u8 ev = 0;
-    if (Process::Read8(kSkillEvent, ev) && ev) {
-        Process::Write8(kSkillEvent, 0);
-        sNoRecoilPause = kPauseFrames;
-    } else if (sNoRecoilPause > 0 && --sNoRecoilPause == 0) {
-        Process::Write8(kPause, 0);
+    if (Process::Read8(kHitEvent, ev) && ev) {
+        Process::Write8(kHitEvent, 0);
+        sHitWindow = kHitFrames;
+    } else if (sHitWindow > 0 && --sHitWindow == 0) {
+        Process::Write8(kHitNow, 0);
+    } else if (sHitWindow == 0) {
+        Process::Write8(kHitNow, 0);
     }
-}
-
-// 調査用: 自分のスロットで動作が始まるたびに通知する（無反動 ON のときだけ記録される）
-void NoRecoilProbe(MenuEntry *entry) {
-    static u32 last = 0;
-    if (!IsSupportedBuild() || !entry->IsActivated())
-        return;
-    u32 count = 0, slot = 0, type = 0, a = 0, b = 0;
-    if (!Process::Read32(0x008B8F40, count) || count == last)
-        return;
-    last = count;
-    Process::Read32(0x008B8F44, slot);
-    Process::Read32(0x008B8F48, type);
-    Process::Read32(0x008B8F4C, a);
-    Process::Read32(0x008B8F50, b);
-    OSD::Notify(Utils::Format("開始 枠%lu 種類%02lX(%lX) %08lX %08lX", slot, type & 0xFF, type & 0xF, a, b));
 }
 
 // 即技発動: 攻撃判定を即出す + 技モーションを記録+0x918 の速度で一瞬で再生

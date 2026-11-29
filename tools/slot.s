@@ -1,5 +1,5 @@
 @ no-recoil: replaces `ldrb r0,[r5]` at 0x62F294 (BL). r5 = action slot, r4 = action data, r9 = slot index, r10 = action set
-@ forces state 2 (skip start processing) for the player's slots, unless paused (0x8B8F0D)
+@ forces state 2 (skip start processing) for the player's slots, only right after the player was hit (0x8B8F0D, set by the damage cave)
 @ also logs every start (state 1) of the player's slots to 0x8B8F40 for investigation
 .arm
 .syntax unified
@@ -45,10 +45,10 @@ slot:
   ldrne r2,[r3,#4]
   str r2,[r1,#0x10]
 decide:
-  ldr r1,=0x8B8F0D          @ 技の最中は止める
+  ldr r1,=0x8B8F0D          @ 被弾直後だけ固定する
   ldrb r1,[r1]
   cmp r1,#0
-  bne restore
+  beq restore
   mov r0,#2
   b out
 restore:
