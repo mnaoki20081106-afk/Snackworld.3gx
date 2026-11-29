@@ -66,7 +66,10 @@ static void InitMenu(PluginMenu &menu) {
                                        "自分の技だけ。攻撃判定を即出し、技モーションを一瞬で再生する。\n"
                                        "モーションの再生速度は歯車から変更（標準100）"),
                          "×100");
-    *skill += new MenuEntry("無反動", NoRecoil, "自分の被弾リアクション（のけぞり）を止める。\n被弾した直後（約0.3秒）に始まる動作だけ止めるので、攻撃のエフェクトは出る");
+    *skill += WithOption(new MenuEntry("無反動", NoRecoil, NoRecoilMenu,
+                                       "自分の攻撃時のモーション（反動）を消す。\n"
+                                       "歯車で方式を選べる（調査中）:\nA 移動・反動の設定だけ / B 動作の再生だけ / C 元の方式"),
+                         "A");
     *skill += new MenuEntry("技クールタイム無し（技連射）", NoCooldown, "技ゲージも減らない");
     *skill += new MenuEntry("JP常にMAX", MaxJp);
     *skill += new MenuEntry("チャージ不要（溜め技が即最大）", NoCharge);

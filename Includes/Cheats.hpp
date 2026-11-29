@@ -27,6 +27,7 @@ void HpDrain(MenuEntry *entry);
 void InfiniteHp(MenuEntry *entry);
 void SelfDestruct(MenuEntry *entry);
 void NoRecoil(MenuEntry *entry);
+void NoRecoilMenu(MenuEntry *entry);
 void InstantSkill(MenuEntry *entry);
 void InstantSkillMenu(MenuEntry *entry);
 void NoCooldown(MenuEntry *entry);
