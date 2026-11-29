@@ -367,10 +367,18 @@ void SetMoney(MenuEntry *entry) {
 }
 
 void SetMoneyMenu(MenuEntry *entry) {
-    u32 v = sMoney;
+    int r = Keyboard("ギラン", {"金額を入力（0〜99999999）", "表示しない（限界値 FFFFFFFF）"}).Open();
+    if (r < 0)
+        return;
+    if (r == 1) {
+        sMoney = 0xFFFFFFFF;
+        SetEntrySuffix(entry, "表示しない");
+        return;
+    }
+    u32 v = sMoney > 99999999 ? 99999999 : sMoney;
     Keyboard kb("ギラン（0〜99999999）");
     kb.IsHexadecimal(false);
-    if (kb.Open(v, sMoney) >= 0) {
+    if (kb.Open(v, v) >= 0) {
         sMoney = v > 99999999 ? 99999999 : v;
         SetEntrySuffix(entry, std::to_string(sMoney));
     }
@@ -405,7 +413,11 @@ void MaterialCountMenu(MenuEntry *entry) { sMaterialCount = AskCount(entry, sMat
 static CodePatch sItemConsume(0x005151E4, {0xE1A01001});
 static PatchSet  sItemConsumeSet{&sItemConsume};
 static bool      sItemConsumeOn = false;
-void NoItemConsume(MenuEntry *entry) { PatchToggle(entry, sItemConsumeSet, sItemConsumeOn); }
+void ItemExclusive(MenuEntry *entry);
+void NoItemConsume(MenuEntry *entry) {
+    ItemExclusive(entry);
+    PatchToggle(entry, sItemConsumeSet, sItemConsumeOn);
+}
 
 void SnackStatusMax(MenuEntry *entry) {
     if (!IsSupportedBuild() || !entry->IsActivated())
@@ -485,6 +497,8 @@ MenuEntry *MakePatchEntry(const std::string &name, u32 address, std::initializer
     return entry;
 }
 
+static MenuEntry *sItem999Entry = nullptr;
+
 // FD 型のコード（D3 アドレス + FD サイズ）: 中身をケーブに置き、そのアドレスの命令を BL でケーブへ飛ばす。
 // ケーブは 0x792600〜0x7929FF に順番に割り当てる
 static u32 sNextHookCave = 0x00792600;
@@ -497,6 +511,8 @@ struct HookEntryData {
 static void HookEntryFunc(MenuEntry *e) {
     if (!IsSupportedBuild())
         return;
+    if (e == sItem999Entry)
+        ItemExclusive(e);
     auto *d = reinterpret_cast<HookEntryData *>(e->GetArg());
     if (e->IsActivated()) {
         d->cave->Apply();
@@ -566,5 +582,109 @@ void AllEnemiesAggro(MenuEntry *entry) { PatchToggle(entry, sAggroSet, sAggroOn)
 void MaxCarbonara(MenuEntry *entry) {
     if (IsSupportedBuild() && entry->IsActivated())
         Process::Write32(Addr::Money + 0x10D88, 999999);
+}
+
+// ---------------------------------------------------------------------------
+// 理想の構成から追加したコード
+// ---------------------------------------------------------------------------
+
+// 回転: ホットキーを押している間、向き 0x0BF43460（float、固定ヒープ）に +0.75
+void Rotate(MenuEntry *entry) {
+    if (IsSupportedBuild() && entry->IsActivated() && entry->Hotkeys[0].IsDown())
+        AddFloat(0x0BF43460, 0.75f);
+}
+
+// 空中歩行: 0x0BF43570 = 0（元はスタック経由のポインタ。固定アドレスに置換、未検証）
+void AirWalk(MenuEntry *entry) {
+    if (IsSupportedBuild() && entry->IsActivated())
+        Process::Write32(0x0BF43570, 0);
+}
+
+// 上画面・下画面真っ黒（固定ヒープの float に -1.0）
+void BlackTopScreen(MenuEntry *entry) {
+    if (IsSupportedBuild() && entry->IsActivated())
+        Process::Write32(0x0BBE9984, 0xBF800000);
+}
+void BlackBottomScreen(MenuEntry *entry) {
+    if (IsSupportedBuild() && entry->IsActivated())
+        Process::Write32(0x0BBE9A10, 0xBF800000);
+}
+
+// 世界がバグる: 0x858540（bss）= 0x30F85B00。OFF で元の値に戻す
+void WorldGlitch(MenuEntry *entry) {
+    static bool saved = false;
+    static u32  original = 0;
+    if (!IsSupportedBuild())
+        return;
+    if (entry->IsActivated()) {
+        if (!saved)
+            saved = Process::Read32(0x00858540, original);
+        Process::Write32(0x00858540, 0x30F85B00);
+    } else if (saved) {
+        Process::Write32(0x00858540, original);
+        saved = false;
+    }
+}
+
+// ボス座標移動: Cスティックでボスの座標（固定ヒープ 0x0BF44A34 X / 0x0BF44A3C Z）を動かす
+void BossMove(MenuEntry *entry) {
+    if (!IsSupportedBuild() || !entry->IsActivated())
+        return;
+    if (Controller::IsKeyDown(Key::CStickRight)) AddFloat(0x0BF44A34, 11.0f);
+    if (Controller::IsKeyDown(Key::CStickLeft))  AddFloat(0x0BF44A34, -11.0f);
+    if (Controller::IsKeyDown(Key::CStickDown))  AddFloat(0x0BF44A3C, 11.0f);
+    if (Controller::IsKeyDown(Key::CStickUp))    AddFloat(0x0BF44A3C, -11.0f);
+}
+
+// 攻撃効かない: [0x0BFE4ED8] + 0x524 = 0x800（固定ヒープのポインタ、未検証）
+void NoDamageTaken(MenuEntry *entry) {
+    if (!IsSupportedBuild() || !entry->IsActivated())
+        return;
+    u32 p = 0;
+    if (Process::Read32(0x0BFE4ED8, p) && p)
+        Process::Write32(p + 0x524, 0x800);
+}
+
+// グレイトポイントMAX: バトル用ステータス + 0x2740 = 300（深淵ダンジョンのみ）
+void MaxGreatPoint(MenuEntry *entry) {
+    if (!IsSupportedBuild() || !entry->IsActivated())
+        return;
+    u32 base = 0;
+    if (Process::Read32(Addr::BattleStatus, base) && base)
+        Process::Write32(base + 0x2740, 300);
+}
+
+// フレン度MAX: 0x0BE92A2C から 0xD7 件（2バイトおき）に 0xFF、最後に 0x0BE92BC4 = 0x001C001A（固定ヒープ）
+void MaxFriendship(MenuEntry *entry) {
+    if (!IsSupportedBuild() || !entry->IsActivated())
+        return;
+    for (u32 i = 0; i < 0xD7; i++)
+        Process::Write8(0x0BE92A2C + i * 2, 0xFF);
+    Process::Write32(0x0BE92BC4, 0x001C001A);
+}
+
+// アイテムが減らない（0x5151E4 を mov r1,r1）と アイテム使用後999（0x5151E4 を BL ケーブ）は同じ場所なので、
+// 片方を ON にしたらもう片方を OFF にする
+static MenuEntry *sItemNoConsumeEntry = nullptr;
+void RegisterItemEntries(MenuEntry *noConsume, MenuEntry *use999) {
+    sItemNoConsumeEntry = noConsume;
+    sItem999Entry = use999;
+}
+void ItemExclusive(MenuEntry *entry) {
+    if (!entry->IsActivated())
+        return;
+    MenuEntry *other = (entry == sItemNoConsumeEntry) ? sItem999Entry : sItemNoConsumeEntry;
+    if (other == nullptr || !other->IsActivated())
+        return;
+    // 自分のパッチを当てる前に、相手のパッチをその場で外してから OFF にする
+    if (other == sItem999Entry) {
+        auto *d = reinterpret_cast<HookEntryData *>(other->GetArg());
+        d->hook->Restore();
+        d->cave->Restore();
+    } else if (sItemConsumeOn) {
+        sItemConsumeSet.Release();
+        sItemConsumeOn = false;
+    }
+    other->Disable();
 }
 } // namespace SW

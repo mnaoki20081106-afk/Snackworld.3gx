@@ -78,6 +78,18 @@ MenuEntry *MakePatchEntry(const std::string &name, u32 address, std::initializer
 MenuEntry *MakeHookEntry(const std::string &name, u32 site, std::initializer_list<u32> body,
                          const std::string &note = "");
 
+// 理想の構成から追加
+void Rotate(MenuEntry *entry);
+void AirWalk(MenuEntry *entry);
+void BlackTopScreen(MenuEntry *entry);
+void BlackBottomScreen(MenuEntry *entry);
+void WorldGlitch(MenuEntry *entry);
+void BossMove(MenuEntry *entry);
+void NoDamageTaken(MenuEntry *entry);
+void MaxGreatPoint(MenuEntry *entry);
+void MaxFriendship(MenuEntry *entry);
+void RegisterItemEntries(MenuEntry *noConsume, MenuEntry *use999);
+
 // 共通: エントリ名の末尾に今の設定を表示する
 void SetEntrySuffix(MenuEntry *entry, const std::string &suffix);
 } // namespace SW
