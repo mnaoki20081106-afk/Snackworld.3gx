@@ -1,4 +1,4 @@
-@ damage cave @ 0x792C00, hooked from 0x499B20 (BL). r4 = victim record, r5 = damage info, r6 = mgr, r8 = damage
+@ damage cave @ 0x792C00, hooked from 0x499B20 (BL)
 .arm
 .syntax unified
 dmg:
@@ -17,6 +17,12 @@ dmg:
   strb r0,[r3,#0x10]        @ +10 type
   ldrsh r1,[r5,#8]
   strh r1,[r3,#0x12]        @ +12 attacker idx
+  cmp r0,#1
+  cmpne r0,#3
+  cmpne r0,#7
+  bne out
+  cmp r8,#0
+  ble out
   bl getplayer
   str r0,[r3,#0x14]         @ +14 player rec (global)
   cmp r0,#0
@@ -28,17 +34,7 @@ dmg:
   ldr r3,=0x8B8F00          @ flags
   cmp r1,r2
   bne notme
-  @ victim is player: 被弾イベント（無反動が直後の動作開始だけ止める）
-  mov r12,#1
-  strb r12,[r3,#0xD]        @ 0x8B8F0D 被弾直後
-  strb r12,[r3,#0xE]        @ 0x8B8F0E 被弾イベント（プラグインが時間で閉じる）
-  ldrb r0,[r5,#0xA]
-  cmp r0,#1
-  cmpne r0,#3
-  cmpne r0,#7
-  bne out
-  cmp r8,#0
-  ble out
+  @ victim is player
   ldrb r12,[r3,#3]
   cmp r12,#0
   ldrbne r12,[r5,#0x32]
@@ -49,13 +45,6 @@ dmg:
   movne r8,#0
   b out
 notme:
-  ldrb r0,[r5,#0xA]
-  cmp r0,#1
-  cmpne r0,#3
-  cmpne r0,#7
-  bne out
-  cmp r8,#0
-  ble out
   ldrsh r2,[r5,#8]          @ attacker idx
   cmp r2,r1
   bne out                   @ only player's own attacks

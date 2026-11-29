@@ -1,5 +1,5 @@
 @ no-recoil: replaces `ldrb r0,[r5]` at 0x62F294 (BL). r5 = action slot, r4 = action data, r9 = slot index, r10 = action set
-@ forces state 2 (skip start processing) for the player's slots, only right after the player was hit (0x8B8F0D, set by the damage cave)
+@ forces state 2 (skip start processing) for the player's slots, only right after the player was hit (0x8B8F0D, set by the hit cave at 0x48D854)
 @ also logs every start (state 1) of the player's slots to 0x8B8F40 for investigation
 .arm
 .syntax unified

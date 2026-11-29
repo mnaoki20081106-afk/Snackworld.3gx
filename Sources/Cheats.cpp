@@ -87,10 +87,12 @@ static CodePatch sCritNop2(0x0048DFC0, {0xE320F000});
 static PatchSet  sCritSet{&sCritCave, &sCritNop1, &sCritHook, &sCritNop2};
 
 // 無反動: 移動コンポーネントの動作スロット処理 0x62F294 で、自分のスロットの状態を2に固定して開始処理を飛ばす。
-// 固定するのは被弾直後（ダメージのケーブが 0x8B8F0D を立てる）だけなので、攻撃の動作には触らない
+// 固定するのは被弾直後だけ。被弾はヒット計算 0x48D854（ダメージ処理より前）で検知するので、攻撃の動作には触らない
 static CodePatch sSlotCave(kSlotCaveAddr, kSlotCave, COUNT_OF(kSlotCave));
 static CodePatch sSlotHook(0x0062F294, {MakeBL(0x0062F294, kSlotCaveAddr)});
-static PatchSet  sNoRecoilSet{&sSlotCave, &sSlotHook};
+static CodePatch sHitCave(kHitCaveAddr, kHitCave, COUNT_OF(kHitCave));
+static CodePatch sHitHook(0x0048D854, {MakeBL(0x0048D854, kHitCaveAddr)});
+static PatchSet  sNoRecoilSet{&sSlotCave, &sSlotHook, &sHitCave, &sHitHook};
 
 // 攻撃判定タイマーの登録 (BL 0x3D7988) 3か所 → ケーブ（自分の技なら登録せず即コールバック）
 static CodePatch sSkipCave(kSkipCaveAddr, kSkipCave, COUNT_OF(kSkipCave));
@@ -254,14 +256,13 @@ void SelfDestruct(MenuEntry *entry) {
         Process::Write32(chara + 0x196C, 0);
 }
 
-static bool sNoRecoilOn = false, sNoRecoilDmgOn = false;
+static bool sNoRecoilOn = false;
 static int  sHitWindow = 0;
-static constexpr u32 kHitNow    = 0x008B8F0D; // 被弾直後（この間だけ固定）
-static constexpr u32 kHitEvent  = 0x008B8F0E; // 被弾イベント（ダメージのケーブが立てる）
+static constexpr u32 kHitNow    = 0x008B8F0D; // 被弾直後（この間だけ固定。ケーブが立てる）
+static constexpr u32 kHitEvent  = 0x008B8F0E; // 被弾イベント（ケーブが立てる）
 static constexpr int kHitFrames = 10;         // 被弾から約0.3秒（30FPS）
 void NoRecoil(MenuEntry *entry) {
     FlagToggle(entry, sNoRecoilSet, sNoRecoilOn, Addr::FlagNoRecoil);
-    PatchToggle(entry, sDmgSet, sNoRecoilDmgOn); // 被弾を知るためにダメージのケーブも使う
     if (!IsSupportedBuild())
         return;
     if (!entry->IsActivated()) {
@@ -275,8 +276,6 @@ void NoRecoil(MenuEntry *entry) {
         Process::Write8(kHitEvent, 0);
         sHitWindow = kHitFrames;
     } else if (sHitWindow > 0 && --sHitWindow == 0) {
-        Process::Write8(kHitNow, 0);
-    } else if (sHitWindow == 0) {
         Process::Write8(kHitNow, 0);
     }
 }
