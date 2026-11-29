@@ -113,6 +113,11 @@ static void InitMenu(PluginMenu &menu) {
     *mission += new MenuEntry("全ミッションクリア", AllMissionsClear, "一度だけ実行。セーブデータに残るので注意");
     *mission += new MenuEntry("ストーリースキップ", StorySkip, "一度だけ実行。セーブデータに残るので注意");
     *battle += mission;
+
+    *battle += MakePatchEntry("戦闘系アイテムを使っても減らない", 0x004A44EC, {0xE1A00000},
+                              "コロン・ドリンクを使っても数がそのまま（0x4A44EC の -1 を消す）");
+    *battle += new MenuEntry("コロン減らない", InfiniteColon, "常に最大数に書き戻す");
+    *battle += new MenuEntry("ドリンク減らない", InfiniteDrink, "常に最大数に書き戻す");
     menu += battle;
 
     // ----- ジャラ（所持しているジャラを変更する。これから作る） -----
@@ -131,9 +136,6 @@ static void InitMenu(PluginMenu &menu) {
     *item += WithOption(new MenuEntry("全アイテム数変更", ItemCount, ItemCountMenu, "個数は歯車から"), "999個");
     *item += WithOption(new MenuEntry("全素材数変更", MaterialCount, MaterialCountMenu, "個数は歯車から"), "999個");
     *item += new MenuEntry("アイテムが減らない", NoItemConsume);
-    *item += MakePatchEntry("戦闘系アイテムを使っても減らない", 0x004A4504, {0xE1A00003, 0xEA000001});
-    *item += new MenuEntry("コロン減らない", InfiniteColon);
-    *item += new MenuEntry("ドリンク減らない", InfiniteDrink);
     *item += MakePatchEntry("CP最大", 0x003F5964, {0xE5801084});
     *item += new MenuEntry("カルボナーラポイントMAX", MaxCarbonara, "アドレスはギランの位置からの推定（未検証）");
     menu += item;
