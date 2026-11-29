@@ -86,10 +86,13 @@ static CodePatch sCritHook(0x0048DFBC, {MakeBL(0x0048DFBC, kCritCaveAddr)});
 static CodePatch sCritNop2(0x0048DFC0, {0xE320F000});
 static PatchSet  sCritSet{&sCritCave, &sCritNop1, &sCritHook, &sCritNop2};
 
-// 被弾リアクションの設定 0x4A85E8 の入口 → ケーブ（自分宛てなら何もせず戻る）
-static CodePatch sNoRecoilCave(kNoRecoilCaveAddr, kNoRecoilCave, COUNT_OF(kNoRecoilCave));
-static CodePatch sNoRecoilHook(0x004A85E8, {MakeB(0x004A85E8, kNoRecoilCaveAddr)});
-static PatchSet  sNoRecoilSet{&sNoRecoilCave, &sNoRecoilHook};
+// 無反動: 移動コンポーネントの動作スロット処理 0x62F294 で自分のスロットの状態を2に固定する。
+// 技の段階処理 0x4E2384 も監視し、自分の技が段階3/4になったら一時停止（攻撃の開始処理とエフェクトを残す）
+static CodePatch sSlotCave(kSlotCaveAddr, kSlotCave, COUNT_OF(kSlotCave));
+static CodePatch sSlotHook(0x0062F294, {MakeBL(0x0062F294, kSlotCaveAddr)});
+static CodePatch sStageCave(kStageCaveAddr, kStageCave, COUNT_OF(kStageCave));
+static CodePatch sStageHook(0x004E2384, {MakeBL(0x004E2384, kStageCaveAddr)});
+static PatchSet  sNoRecoilSet{&sSlotCave, &sSlotHook, &sStageCave, &sStageHook};
 
 // 攻撃判定タイマーの登録 (BL 0x3D7988) 3か所 → ケーブ（自分の技なら登録せず即コールバック）
 static CodePatch sSkipCave(kSkipCaveAddr, kSkipCave, COUNT_OF(kSkipCave));
@@ -254,7 +257,28 @@ void SelfDestruct(MenuEntry *entry) {
 }
 
 static bool sNoRecoilOn = false;
-void NoRecoil(MenuEntry *entry) { FlagToggle(entry, sNoRecoilSet, sNoRecoilOn, Addr::FlagNoRecoil); }
+static int  sNoRecoilPause = 0;
+static constexpr u32 kSkillEvent = 0x008B8F0C; // 技の段階3/4（ケーブが立てる）
+static constexpr u32 kPause      = 0x008B8F0D; // 無反動の一時停止
+static constexpr int kPauseFrames = 60;         // 技の開始から約2秒（30FPS）
+void NoRecoil(MenuEntry *entry) {
+    FlagToggle(entry, sNoRecoilSet, sNoRecoilOn, Addr::FlagNoRecoil);
+    if (!IsSupportedBuild())
+        return;
+    if (!entry->IsActivated()) {
+        sNoRecoilPause = 0;
+        Process::Write8(kSkillEvent, 0);
+        Process::Write8(kPause, 0);
+        return;
+    }
+    u8 ev = 0;
+    if (Process::Read8(kSkillEvent, ev) && ev) {
+        Process::Write8(kSkillEvent, 0);
+        sNoRecoilPause = kPauseFrames;
+    } else if (sNoRecoilPause > 0 && --sNoRecoilPause == 0) {
+        Process::Write8(kPause, 0);
+    }
+}
 
 // 即技発動: 攻撃判定を即出す + 技モーションを記録+0x918 の速度で一瞬で再生
 static float sSkillSpeed = 100.0f;
