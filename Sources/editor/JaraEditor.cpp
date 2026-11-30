@@ -257,7 +257,7 @@ bool ColorSelect(const JaraRecord &rec, const JaraColors &cols, ColorChoice &out
             out.level = std::max<u32>(rec.Level(), (u32)cursor + 1);
             return true;
         }
-        if (!rd.Need()) { OSD::SwapBuffers(); continue; }
+        if (!rd.Need()) { EndFrame(); continue; }
 
         DrawWindow(bot);
         DrawTitle(bot, "ジャラカラー選択", 140);
@@ -299,7 +299,7 @@ bool ColorSelect(const JaraRecord &rec, const JaraColors &cols, ColorChoice &out
         DrawTopRows(top, JaraTopRows(rec, cols));
         top.Present(OSD::GetTopScreen());
         rd.Done();
-        OSD::SwapBuffers();
+        EndFrame();
     }
 }
 
@@ -393,7 +393,7 @@ void EditJara(JaraAccess &acc, JaraSlot s)
         default: break;
         }
         if (act >= 0) rd.Mark();
-        if (!rd.Need()) { OSD::SwapBuffers(); continue; }
+        if (!rd.Need()) { EndFrame(); continue; }
 
         // ---------- bottom ----------
         const JaraRecord &r = s.rec;
@@ -436,7 +436,7 @@ void EditJara(JaraAccess &acc, JaraSlot s)
         DrawTopRows(top, JaraTopRows(r, cols));
         top.Present(OSD::GetTopScreen());
         rd.Done();
-        OSD::SwapBuffers();
+        EndFrame();
     }
 }
 

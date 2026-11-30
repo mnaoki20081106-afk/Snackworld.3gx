@@ -159,7 +159,7 @@ GridResult RunGrid(const GridSpec &sp, const GridHooks &hk, const std::vector<Gr
         }
         if (cursor != before) rd.Mark();
 
-        if (!rd.Need()) { OSD::SwapBuffers(); continue; }
+        if (!rd.Need()) { EndFrame(); continue; }
 
         // ---------- bottom ----------
         page = view.empty() ? 0 : cursor / per;
@@ -214,7 +214,7 @@ GridResult RunGrid(const GridSpec &sp, const GridHooks &hk, const std::vector<Gr
         if (hk.drawTop) hk.drawTop(top, view.empty() ? nullptr : &cells[view[cursor]], st.sort);
         top.Present(OSD::GetTopScreen());
         rd.Done();
-        OSD::SwapBuffers();
+        EndFrame();
     }
 }
 

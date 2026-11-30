@@ -87,6 +87,9 @@ private:
     std::vector<TextCmd> _text;
 };
 
+// 1フレーム分の描画を画面に出す（Snackworld.3gx: CTRPF 0.7.4 の Renderer::EndFrame）
+void EndFrame();
+
 // ---- widgets (layout constants come from the approved mock, 320x240) ----
 void DrawWindow(Canvas &c);
 void DrawTitle(Canvas &c, const std::string &title, int underlineRight);

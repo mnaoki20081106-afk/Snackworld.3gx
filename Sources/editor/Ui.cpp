@@ -1,5 +1,6 @@
 // C++ / Ui.cpp / CTRPF 3gx / Snack World
 #include "Ui.hpp"
+#include "CTRPluginFrameworkImpl/Graphics/Renderer.hpp"
 #include <CTRPluginFramework.hpp>
 #include <algorithm>
 #include <cmath>
@@ -15,7 +16,7 @@ Rgb RarityColor(int r)
     return k[r < 0 ? 0 : r > 4 ? 4 : r];
 }
 
-int TextWidth(const std::string &s) { return (int)OSD::GetTextWidth(true, s); }
+int TextWidth(const std::string &s) { return (int)Renderer::GetTextSize(s.c_str()); } // 描画と同じ Renderer のフォントで測る
 
 std::string FitText(const std::string &s, int maxW)
 {
@@ -181,9 +182,13 @@ void Canvas::Tiny(int x, int y, const std::string &s, Rgb fg, Rgb outline)
     }
 }
 
-void Canvas::Present(const Screen &scr) const
+// Snackworld.3gx: CTRPF 0.7.4 の Renderer で描く（日本語キーボードと同じ仕組み）。
+// 一時停止中は CTRPF 専用の画面に描かれるので、閉じたあとゲームの画面に絵が残らない。
+// 幅 400 は上画面、それ以外は下画面。引数の Screen は使わない
+void Canvas::Present(const Screen &) const
 {
-    // Runs of equal colour become one DrawRect: flat panels cost a few calls per row.
+    Renderer::SetTarget(_w >= 400 ? TOP : BOTTOM);
+    // 同じ色の並びは1本の DrawRect にまとめる
     for (int y = 0; y < _h; ++y) {
         const u32 *row = &_px[(size_t)y * _w];
         int x = 0;
@@ -191,13 +196,19 @@ void Canvas::Present(const Screen &scr) const
             int e = x + 1;
             while (e < _w && row[e] == row[x]) ++e;
             const Rgb c = Unpack(row[x]);
-            if (e - x == 1) scr.DrawPixel(x, y, Color(c.r, c.g, c.b));
-            else scr.DrawRect(x, y, e - x, 1, Color(c.r, c.g, c.b), true);
+            Renderer::DrawRect(x, y, e - x, 1, Color(c.r, c.g, c.b), true);
             x = e;
         }
     }
-    for (const TextCmd &t : _text)
-        scr.DrawSysfont(t.s, t.x, t.y, Color(t.c.r, t.c.g, t.c.b));
+    for (const TextCmd &t : _text) {
+        int y = t.y;
+        Renderer::DrawSysString(t.s.c_str(), t.x, y, _w, Color(t.c.r, t.c.g, t.c.b));
+    }
+}
+
+void EndFrame()
+{
+    Renderer::EndFrame();
 }
 
 // ---- widgets ----
@@ -386,7 +397,7 @@ bool UiMessage(const std::string &text, bool question)
             c.Present(OSD::GetBottomScreen());
             rd.Done();
         }
-        OSD::SwapBuffers();
+        EndFrame();
     }
 }
 

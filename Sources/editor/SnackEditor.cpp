@@ -243,7 +243,7 @@ void EditSnack(SnackAccess &acc, SnackSlot s)
         default: break;
         }
         if (act >= 0) rd.Mark();
-        if (!rd.Need()) { OSD::SwapBuffers(); continue; }
+        if (!rd.Need()) { EndFrame(); continue; }
 
         // ---------- bottom ----------
         const SnackRecord &r = s.rec;
@@ -292,7 +292,7 @@ void EditSnack(SnackAccess &acc, SnackSlot s)
         DrawTopRows(top, rows);
         top.Present(OSD::GetTopScreen());
         rd.Done();
-        OSD::SwapBuffers();
+        EndFrame();
     }
 }
 
