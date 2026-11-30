@@ -187,7 +187,7 @@ int main(void) {
     menu->ShowWelcomeMessage(false);
 
     if (!IsSupportedBuild())
-        OSD::Notify("対応していないバージョンです（更新データ v5 が必要）", Color::Red);
+        OSD::Notify("Unsupported game version (update data v5 required)", Color::Red); // OSD は日本語が化けるので英字
 
     InitMenu(*menu);
     Process::SetProcessEventCallback(OnProcessEvent);

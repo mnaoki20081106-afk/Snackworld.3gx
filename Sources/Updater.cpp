@@ -318,7 +318,7 @@ void Run(MenuEntry *entry) {
         return;
     }
 
-    OSD::Notify("ダウンロード中...");
+    OSD::Notify("Downloading..."); // OSD は日本語が化けるので英字
     Sha256 hash;
     sink = Sink();
     sink.file = &file;

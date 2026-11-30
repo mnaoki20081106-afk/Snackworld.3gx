@@ -292,7 +292,7 @@ void InstantSkill(MenuEntry *entry) {
     u32 kept = 0;
     if (Process::Read32(Addr::InstantKeptLog, kept) && kept != sLastKept) {
         if (sLastKept != 0 || kept == 1)
-            OSD::Notify(Utils::Format("即技: 技の終わりで止めずに残した (%u)", kept));
+            OSD::Notify(Utils::Format("[Instant] kept at skill end (%u)", kept)); // OSD は日本語が化けるので英字
         sLastKept = kept;
     }
 }
