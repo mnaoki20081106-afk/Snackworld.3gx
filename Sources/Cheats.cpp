@@ -104,14 +104,14 @@ static CodePatch sKeepHook2(0x004E3528, {MakeBL(0x004E3528, kKeepCaveEntry2)});
 // 技全体は記録+0x918 で ×N。段階4 で攻撃（0x4A40FC、ビーム・斬撃飛ばし）に渡す速度だけ ÷N して通常の速さに戻す
 static CodePatch sAtkCave(kAtkCaveAddr, kAtkCave, COUNT_OF(kAtkCave));
 static CodePatch sAtkHook(0x004E2C44, {MakeBL(0x004E2C44, kAtkCaveAddr)});
-// 技の終了 0x4E31C0 の 0x4E33D8: 0x5C783C は技のモーションのアクションを止めて片付ける。そのとき付いているエフェクト
-// [obj+0x34]（斬撃・ビームの見た目）もフェードで消す。自分の技なら、0x5C7894 で [obj+0x34] を外してから呼ぶので、
-// 片付け（枠の解放）はいつもどおりで、エフェクトだけが自分の長さまで残る（tools/exit.s）
+// 技の終了 0x4E31C0 の 0x4E33D8: 0x5C783C は技のモーションのアクションを止めて片付ける。このアクションが斬撃・ビームの
+// エフェクトを動かしているので、×N で技が早く終わってもすぐには止めず、キーを覚えて kCleanupDelay フレーム後に
+// 戦闘の毎フレーム処理（0x4E1BF4 の bl 0x4AB938）から止める（tools/exit.s。最大8件、あふれたら1件を先に止める）
 static CodePatch sExitCave(kExitCaveAddr, kExitCave, COUNT_OF(kExitCave));
 static CodePatch sExitHook(0x004E33D8, {MakeBL(0x004E33D8, kExitCaveAddr)});
-static CodePatch sDetachHook(0x005C7894, {MakeBL(0x005C7894, kExitDetach)});
+static CodePatch sTickHook(0x004E1BF4, {MakeBL(0x004E1BF4, kExitTick)});
 static PatchSet  sSkipSet{&sSkipCave, &sKeepCave, &sAtkCave, &sExitCave, &sSkipHook1, &sSkipHook2,
-                          &sSkipHook3, &sKeepHook1, &sKeepHook2, &sAtkHook, &sExitHook, &sDetachHook};
+                          &sSkipHook3, &sKeepHook1, &sKeepHook2, &sAtkHook, &sExitHook, &sTickHook};
 
 // ---------------------------------------------------------------------------
 // 移動・映像
@@ -278,19 +278,20 @@ void InstantSkill(MenuEntry *entry) {
     if (!IsSupportedBuild())
         return;
     Process::WriteFloat(Addr::InstantMotionSpeed, sSkillSpeed);
+    Process::Write32(Addr::InstantCleanupDelay, 120); // 技の終了から片付けまでのフレーム数
     FlagToggle(entry, sSkipSet, sInstantOn, Addr::FlagInstant);
     u32 rec = GetPlayerRecord();
     if (rec)
         Process::WriteFloat(rec + 0x918, entry->IsActivated() ? sSkillSpeed : 1.0f);
 
-    // 技の終わりに斬撃・ビームのエフェクトを残したら画面に出す（確認用）
+    // 技の終わりに片付けを後回しにしたら画面に出す（確認用）
     static u32 sLastKept = 0;
     if (!entry->IsActivated())
         return;
     u32 kept = 0;
     if (Process::Read32(Addr::InstantKeptLog, kept) && kept != sLastKept) {
         if (sLastKept != 0 || kept == 1)
-            OSD::Notify(Utils::Format("[Instant] effect kept (%u)", kept)); // OSD は日本語が化けるので英字
+            OSD::Notify(Utils::Format("[Instant] cleanup delayed (%u)", kept)); // OSD は日本語が化けるので英字
         sLastKept = kept;
     }
 }
