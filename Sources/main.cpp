@@ -160,18 +160,7 @@ static void InitMenu(PluginMenu &menu) {
 
     // ===== アイテム =====
     MenuFolder *item = new MenuFolder("アイテム");
-    *item += MakeMoneyEntry();
-    *item += MakePatchEntry("所持金最大", 0x0044A838, {0xE5842004}, "お金が増えたときに最大になる");
-    *item += MakeHookEntry("使用後99999999", 0x0044A80C, {0xE59F1000, 0xE12FFF1E, 0x05F5E0FF}, "お金が増減したあと99999999になる");
-    *item += MakeItemCountEntry();
-    *item += MakeMaterialCountEntry();
-    MenuEntry *noConsume = new MenuEntry("アイテムが減らない", NoItemConsume, "「アイテム使用後999」とは同時に使えない");
-    MenuEntry *use999 = MakeHookEntry("アイテム使用後999", 0x005151E4, {0xE59F1000, 0xE12FFF1E, 0x000003E7},
-                                      "使ったあと999個になる。「アイテムが減らない」とは同時に使えない");
-    RegisterItemEntries(noConsume, use999);
-    *item += noConsume;
-    *item += use999;
-    *item += MakePatchEntry("CP最大", 0x003F5964, {0xE5801084});
+    AddItemEntries(item);
     menu += item;
 
     // ===== その他 =====

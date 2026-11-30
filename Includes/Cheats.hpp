@@ -84,6 +84,10 @@ void SnackCallMax(MenuEntry *entry);
 void BossKill(MenuEntry *entry);
 
 // ROM パッチのエントリを作る（ON で当てて OFF で戻す）
+// フック用ケーブ（0x792600〜）を順に割り当てる
+u32 AllocHookCave(u32 bytes);
+// アイテムフォルダ（全部MAX / ギラン / アイテム / 素材 / CP）
+void AddItemEntries(CTRPluginFramework::MenuFolder *folder);
 MenuEntry *MakePatchEntry(const std::string &name, u32 address, std::initializer_list<u32> words,
                           const std::string &note = "");
 

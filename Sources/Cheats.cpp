@@ -535,6 +535,12 @@ static void HookEntryFunc(MenuEntry *e) {
     }
 }
 
+u32 AllocHookCave(u32 bytes) {
+    const u32 cave = sNextHookCave;
+    sNextHookCave += ((bytes + 0xF) & ~0xFu);
+    return cave;
+}
+
 MenuEntry *MakeHookEntry(const std::string &name, u32 site, std::initializer_list<u32> body,
                          const std::string &note) {
     u32 cave = sNextHookCave;

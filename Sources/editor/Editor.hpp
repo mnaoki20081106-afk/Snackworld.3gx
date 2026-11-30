@@ -14,7 +14,7 @@ CTRPluginFramework::MenuEntry *CreateEditorEntry();
 CTRPluginFramework::MenuEntry *CreateJaraEditorEntry();
 CTRPluginFramework::MenuEntry *CreateSnackEditorEntry();
 
-// 一括変更（ON にしてメニューを閉じると 1 回実行し、自動で OFF に戻る）
+// 一括変更（⚙️ = メニュー関数。A でその場で実行）
 // field: 0 ジャラ 1 レベル 2 ワザ 3 ブレイク 4 おまけ1 5 おまけ2
 CTRPluginFramework::MenuEntry *CreateBulkJaraEntry(const std::string &name, int field);
 // field: 0 スナック 1 きずな
