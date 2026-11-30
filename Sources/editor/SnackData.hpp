@@ -3,6 +3,7 @@
 
 #include <3ds/types.h>
 #include <array>
+#include <string>
 #include <vector>
 
 namespace sw {
@@ -38,6 +39,8 @@ public:
     // Writes only +0x08 (param id), +0x0F bits4-6 (limit) and +0x10 bits0-9 (kizuna), after re-reading
     // the slot and checking that vtable, handle and address are unchanged.
     bool Write(const SnackSlot &s) const;
+    // For the debug notify: "cap pool use vt h" of one slot (raw reads, no checks)
+    std::string Peek(u32 slot) const;
 private:
     bool SlotInUse(u32 slot) const;
     u32 _pool = 0, _cap = 0, _stride = 0, _bits = 0;

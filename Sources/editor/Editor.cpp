@@ -69,6 +69,7 @@ void SplitEntry(MenuEntry *entry, bool forJara)
     // カーソルの物が分からない画面（アイテムリスト等）: 所持一覧から選ぶ。両方 ON のときはジャラ側が担当
     if (!forJara && otherOn) return;
     OSD::Notify("Cursor not found: " + CursorDebugLine());   // OSD は日本語が化けるので英字。報告用の値
+    if (!g_openWhy.empty()) { OSD::Notify("Open refused: " + g_openWhy); g_openWhy.clear(); }
     bool jara = forJara;
     if (otherOn) {   // 両方 ON: どちらの一覧か選ぶ
         Keyboard kb("カーソルの物が分かりませんでした。\n所持一覧から選びます。", { "ジャラ", "スナック" });

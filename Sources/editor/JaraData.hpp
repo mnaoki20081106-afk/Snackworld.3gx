@@ -60,6 +60,8 @@ public:
     bool ReadColors(u32 masterId, JaraColors &out) const;  // from master +0x30 / +0x34 (WEAPON only)
     u32  Inventory() const { return _inv; }
     u32  Db() const { return _db; }
+    // For the debug notify: "cap pool use vt h" of one slot (raw reads, no checks)
+    std::string Peek(u32 slot) const;
 private:
     bool SlotInUse(u32 slot) const;
     u32 _inv = 0, _db = 0, _pool = 0, _cap = 0, _stride = 0, _bits = 0, _nbits = 0;

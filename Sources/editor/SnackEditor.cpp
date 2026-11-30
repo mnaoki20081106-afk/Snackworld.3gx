@@ -307,7 +307,13 @@ bool OpenSnackEditorAt(const CursorTarget &ct)
     A.Load();
     SnackAccess acc;
     SnackSlot ss;
-    if (!acc.Refresh() || !acc.Read(ct.Slot(), ss) || ss.rec.Get32(snack::Handle) != ct.handle) return false;
+    g_openWhy.clear();
+    if (!acc.Refresh()) { g_openWhy = "snack: inventory not found"; return false; }
+    if (!acc.Read(ct.Slot(), ss)) { g_openWhy = Utils::Format("snack: slot %lu ", (unsigned long)ct.Slot()) + acc.Peek(ct.Slot()); return false; }
+    if ((ss.rec.Get32(snack::Handle) & 0xFFFF) != (ct.handle & 0xFFFF)) {
+        g_openWhy = Utils::Format("snack: handle %08lX != %08lX", (unsigned long)ss.rec.Get32(snack::Handle), (unsigned long)ct.handle);
+        return false;
+    }
     if (!A.t.snack.Loaded()) MessageBox("snack.csv が読めません: " + std::string(kDataDir))();
     Process::Pause();
     EditSnack(acc, ss);

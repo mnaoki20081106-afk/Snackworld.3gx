@@ -104,4 +104,13 @@ bool SnackAccess::Write(const SnackSlot &s) const
     return ok;
 }
 
+std::string SnackAccess::Peek(u32 slot) const
+{
+    u32 vt = 0, h = 0;
+    const u32 obj = _pool + slot * _stride;
+    if (_pool) { Process::Read32(obj, vt); Process::Read32(obj + 4, h); }
+    return CTRPluginFramework::Utils::Format("cap%lu use%d vt%08lX h%08lX", (unsigned long)_cap, SlotInUse(slot) ? 1 : 0,
+                                             (unsigned long)vt, (unsigned long)h);
+}
+
 } // namespace sw

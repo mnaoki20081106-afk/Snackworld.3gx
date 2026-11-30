@@ -140,6 +140,8 @@ static bool ReadCursorTargetHook(CursorTarget &out)
     return true;
 }
 
+std::string g_openWhy;
+
 std::string CursorDebugLine()
 {
     const u32 screen = g_swCursor.screen, index = g_swCursor.index, kind = g_swCursor.kind;

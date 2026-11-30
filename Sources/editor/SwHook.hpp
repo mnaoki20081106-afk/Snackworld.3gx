@@ -32,5 +32,7 @@ bool ReadCursorTarget(CursorTarget &out);
 
 // One line for an OSD notify (English): what the hooks recorded and why it was rejected.
 std::string CursorDebugLine();
+// Why the last OpenJaraEditorAt / OpenSnackEditorAt refused (empty = it did not refuse).
+extern std::string g_openWhy;
 
 } // namespace sw

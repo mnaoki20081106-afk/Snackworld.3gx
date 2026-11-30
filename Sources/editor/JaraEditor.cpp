@@ -451,7 +451,14 @@ bool OpenJaraEditorAt(const CursorTarget &ct)
     A.Load();
     JaraAccess acc;
     JaraSlot js;
-    if (!acc.Refresh() || !acc.Read(ct.Slot(), js) || js.rec.Get32(jara::Handle) != ct.handle) return false;
+    g_openWhy.clear();
+    if (!acc.Refresh()) { g_openWhy = "jara: inventory not found"; return false; }
+    if (!acc.Read(ct.Slot(), js)) { g_openWhy = Utils::Format("jara: slot %lu ", (unsigned long)ct.Slot()) + acc.Peek(ct.Slot()); return false; }
+    // list entries carry the same handle; the serial (bits 17-31) is only reported, slot + category already matched in Read
+    if ((js.rec.Get32(jara::Handle) & 0xFFFF) != (ct.handle & 0xFFFF)) {
+        g_openWhy = Utils::Format("jara: handle %08lX != %08lX", (unsigned long)js.rec.Get32(jara::Handle), (unsigned long)ct.handle);
+        return false;
+    }
     if (!A.t.jara.Loaded()) MessageBox("表データが読めません: " + std::string(kDataDir) + "\n" + A.MissingList())();
     Process::Pause();
     EditJara(acc, js);
