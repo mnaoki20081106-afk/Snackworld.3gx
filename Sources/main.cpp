@@ -179,7 +179,7 @@ static void InitMenu(PluginMenu &menu) {
     MenuFolder *settings = new MenuFolder("設定");
     MenuEntry *bossKeep = new MenuEntry("ボス技・ボススナック保存", BossKeep,
         "ON の間、ロード時にボス技（技表に無いワザ / ブレイク）が振り直されない。\n"
-        "ボススナックが消える処理はまだ解析中で、今はボス技だけに効く。最初から ON");
+        "ボスにしたスナックが一覧から外れない。最初から ON");
     *settings += bossKeep;
     menu += settings;
     bossKeep->Enable();
