@@ -104,13 +104,14 @@ static CodePatch sKeepHook2(0x004E3528, {MakeBL(0x004E3528, kKeepCaveEntry2)});
 // 技全体は記録+0x918 で ×N。段階4 で攻撃（0x4A40FC、ビーム・斬撃飛ばし）に渡す速度だけ ÷N して通常の速さに戻す
 static CodePatch sAtkCave(kAtkCaveAddr, kAtkCave, COUNT_OF(kAtkCave));
 static CodePatch sAtkHook(0x004E2C44, {MakeBL(0x004E2C44, kAtkCaveAddr)});
-// 技の終了 0x4E31C0 の 0x4E33D8: 0x5C783C は技のモーションのアクション（と付いている音・タイマー・エフェクト）を止める。
-// 自分の技で、モーションが自然に終わったときだけ呼ばない（ビームが付いていても切れない）。
-// 連発や回避で上書きされたときは普通に止めるので、古いモーションが残らない
+// 技の終了 0x4E31C0 の 0x4E33D8: 0x5C783C は技のモーションのアクションを止めて片付ける。そのとき付いているエフェクト
+// [obj+0x34]（斬撃・ビームの見た目）もフェードで消す。自分の技なら、0x5C7894 で [obj+0x34] を外してから呼ぶので、
+// 片付け（枠の解放）はいつもどおりで、エフェクトだけが自分の長さまで残る（tools/exit.s）
 static CodePatch sExitCave(kExitCaveAddr, kExitCave, COUNT_OF(kExitCave));
 static CodePatch sExitHook(0x004E33D8, {MakeBL(0x004E33D8, kExitCaveAddr)});
+static CodePatch sDetachHook(0x005C7894, {MakeBL(0x005C7894, kExitDetach)});
 static PatchSet  sSkipSet{&sSkipCave, &sKeepCave, &sAtkCave, &sExitCave, &sSkipHook1, &sSkipHook2,
-                          &sSkipHook3, &sKeepHook1, &sKeepHook2, &sAtkHook, &sExitHook};
+                          &sSkipHook3, &sKeepHook1, &sKeepHook2, &sAtkHook, &sExitHook, &sDetachHook};
 
 // ---------------------------------------------------------------------------
 // 移動・映像
@@ -282,17 +283,14 @@ void InstantSkill(MenuEntry *entry) {
     if (rec)
         Process::WriteFloat(rec + 0x918, entry->IsActivated() ? sSkillSpeed : 1.0f);
 
-    // 試験: 技の終わりにモーションのアクション（付いているエフェクト）を常に止めない。止めなかったら画面に出す
+    // 技の終わりに斬撃・ビームのエフェクトを残したら画面に出す（確認用）
     static u32 sLastKept = 0;
-    if (!entry->IsActivated()) {
-        Process::Write8(Addr::InstantKeepTest, 0);
+    if (!entry->IsActivated())
         return;
-    }
-    Process::Write8(Addr::InstantKeepTest, 1);
     u32 kept = 0;
     if (Process::Read32(Addr::InstantKeptLog, kept) && kept != sLastKept) {
         if (sLastKept != 0 || kept == 1)
-            OSD::Notify(Utils::Format("[Instant] kept at skill end (%u)", kept)); // OSD は日本語が化けるので英字
+            OSD::Notify(Utils::Format("[Instant] effect kept (%u)", kept)); // OSD は日本語が化けるので英字
         sLastKept = kept;
     }
 }

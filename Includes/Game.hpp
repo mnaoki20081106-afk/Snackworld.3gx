@@ -27,8 +27,7 @@ namespace Addr {
     constexpr u32 FlagNoRecoil   = 0x008B8F0A;
     constexpr u32 FlagInstant    = 0x008B8F0B;
     constexpr u32 InstantMotionSpeed = 0x008B8F10; // float: 即技発動の倍率 N（攻撃を ÷N で戻すのに使う）
-    constexpr u32 InstantKeepTest    = 0x008B8F30; // u8: 1 = 技の終わりでモーションのアクションを常に止めない（試験）
-    constexpr u32 InstantKeptLog     = 0x008B8FDC; // u32: exit.s が止めずに残した回数
+    constexpr u32 InstantKeptLog     = 0x008B8FDC; // u32: exit.s が斬撃・ビームのエフェクトを残した回数
 
     // プレイヤー（固定ヒープ）
     constexpr u32 PosX      = 0x0BF8D644;

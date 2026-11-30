@@ -1,11 +1,14 @@
-@ 即技発動: let the player's attacks outlive the skill, without breaking rapid fire.
-@ cave @ 0x792500. replaces `bl 0x5C783C` at 0x4E33D8 in the skill exit 0x4E31C0.
-@ 0x5C783C(action mgr, key, 1) stops the one action with this key = the skill's motion action
-@ (and its sounds, timers and effects). r4 = owner record, r6 = key, r8 = battle mgr.
-@ skip it only when 即技 is on, the owner is the player, and the motion ended by itself
-@ (the chara's current motion 0x6F0A1C(mgr+0x7EA5C, record+0x10) still has this key, same test as 0x4ABDD8).
-@ if the motion was overridden (rapid fire, dodge, hit), stop it as usual.
-@ test: [0x8B8F30] != 0 -> skip without the natural-end check. log 0x8B8FE4 = player skill exits reaching here.
+@ 即技発動: keep the player's slashes/beams alive past the skill end, but still clean up the motion action.
+@ cave @ 0x792500.
+@ exitcave: replaces `bl 0x5C783C` at 0x4E33D8 in the skill exit 0x4E31C0.
+@   0x5C783C(action mgr, key, 1) stops the skill's motion action: fades/kills its effect [obj+0x34]
+@   (the slash/beam visual), cancels its timer, removes it from the table (frees the slot).
+@   r4 = owner record, r8 = battle mgr. if 即技 is on and the owner is the player:
+@   call it with 0x8B8F31 = 1, so detach (below) keeps the effect.
+@ detach: replaces `ldr r8,[r0]` at 0x5C7894 inside 0x5C783C (r5 = the action).
+@   if 0x8B8F31 is set: [r5+0x34] = 0, so 0x5C783C skips the effect fade/kill (beq 0x5C7A84)
+@   and only does the cleanup. the effect then plays to its own end.
+@ log: 0x8B8FDC = effects kept.
 .arm
 .syntax unified
 exitcave:
@@ -23,31 +26,36 @@ exitcave:
   ldrsh r1,[r4]
   cmp r0,r1
   bne call
-  ldr r12,=0x8B8F00
-  ldr r0,[r12,#0xE4]        @ 0x8B8FE4 log: player skill exits seen
-  add r0,r0,#1
-  str r0,[r12,#0xE4]
-  ldrb r0,[r12,#0x30]       @ 0x8B8F30 test switch: 1 = never stop (ignore the natural-end check)
-  cmp r0,#0
-  bne skip
-  ldr r0,=0x7EA5C
-  add r0,r8,r0
-  add r1,r4,#0x10
-  ldr r12,=0x6F0A1C
+  pop {r0-r3,r12,lr}
+  push {r4,lr}              @ keep sp 8-aligned for the call
+  ldr r12,=0x8B8F31
+  mov r4,#1
+  strb r4,[r12]
+  ldr r12,=0x5C783C
   blx r12
-  cmp r0,#0
-  beq call
-  ldr r0,[r0]
-  cmp r0,r6
-  bne call
-skip:
-  ldr r0,=0x8B8FDC          @ log: skipped
-  ldr r1,[r0]
-  add r1,r1,#1
-  str r1,[r0]
-  pop {r0-r3,r12,pc}
+  ldr r12,=0x8B8F31
+  mov r1,#0
+  strb r1,[r12]
+  pop {r4,pc}
 call:
   pop {r0-r3,r12,lr}
   ldr r12,=0x5C783C
   bx r12
+
+detach:
+  ldr r8,[r0]
+  push {r0,r1}
+  ldr r0,=0x8B8F31
+  ldrb r1,[r0]
+  cmp r1,#0
+  beq dend
+  mov r1,#0
+  str r1,[r5,#0x34]
+  ldr r0,=0x8B8FDC          @ log: effects kept
+  ldr r1,[r0]
+  add r1,r1,#1
+  str r1,[r0]
+dend:
+  pop {r0,r1}
+  bx lr
 .ltorg
