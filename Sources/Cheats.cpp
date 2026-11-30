@@ -101,17 +101,16 @@ static CodePatch sSkipHook3(0x004BD494, {MakeBL(0x004BD494, kSkipCaveAddr)});
 static CodePatch sKeepCave(kKeepCaveAddr, kKeepCave, COUNT_OF(kKeepCave));
 static CodePatch sKeepHook1(0x004E3438, {MakeBL(0x004E3438, kKeepCaveEntry1)});
 static CodePatch sKeepHook2(0x004E3528, {MakeBL(0x004E3528, kKeepCaveEntry2)});
-// 技モーションの再生速度だけを上げる: CmdUseTime 0x490A40 でモーションの要求(+0x68)に入れる速度 [技コマンド+0x5C] を
-// 自分の技なら ×[0x8B8F10] にする。攻撃(段階4 0x4A40FC)は [技コマンド+0x5C] のままなので、ビームなどは通常の長さ
-static CodePatch sMotionCave(kMotionCaveAddr, kMotionCave, COUNT_OF(kMotionCave));
-static CodePatch sMotionHook(0x004911F8, {MakeBL(0x004911F8, kMotionCaveAddr)});
+// 技全体は記録+0x918 で ×N。段階4 で攻撃（0x4A40FC、ビーム・斬撃飛ばし）に渡す速度だけ ÷N して通常の速さに戻す
+static CodePatch sAtkCave(kAtkCaveAddr, kAtkCave, COUNT_OF(kAtkCave));
+static CodePatch sAtkHook(0x004E2C44, {MakeBL(0x004E2C44, kAtkCaveAddr)});
 // 技の終了 0x4E31C0 の 0x4E33D8: 0x5C783C は技のモーションのアクション（と付いている音・タイマー・エフェクト）を止める。
 // 自分の技で、モーションが自然に終わったときだけ呼ばない（ビームが付いていても切れない）。
 // 連発や回避で上書きされたときは普通に止めるので、古いモーションが残らない
 static CodePatch sExitCave(kExitCaveAddr, kExitCave, COUNT_OF(kExitCave));
 static CodePatch sExitHook(0x004E33D8, {MakeBL(0x004E33D8, kExitCaveAddr)});
-static PatchSet  sSkipSet{&sSkipCave, &sKeepCave, &sMotionCave, &sExitCave, &sSkipHook1, &sSkipHook2,
-                          &sSkipHook3, &sKeepHook1, &sKeepHook2, &sMotionHook, &sExitHook};
+static PatchSet  sSkipSet{&sSkipCave, &sKeepCave, &sAtkCave, &sExitCave, &sSkipHook1, &sSkipHook2,
+                          &sSkipHook3, &sKeepHook1, &sKeepHook2, &sAtkHook, &sExitHook};
 
 // ---------------------------------------------------------------------------
 // 移動・映像
@@ -271,7 +270,7 @@ void SelfDestruct(MenuEntry *entry) {
 static bool sNoRecoilOn = false;
 void NoRecoil(MenuEntry *entry) { FlagToggle(entry, sNoRecoilSet, sNoRecoilOn, Addr::FlagNoRecoil); }
 
-// 即技発動: 攻撃判定を即出す + 技モーションだけを sSkillSpeed 倍で再生（攻撃・エフェクトは通常速度）
+// 即技発動: 攻撃判定を即出す + 技全体（モーションは最初から最後まで）を sSkillSpeed 倍。攻撃は通常速度
 static float sSkillSpeed = 15.0f;
 static bool  sInstantOn = false;
 void InstantSkill(MenuEntry *entry) {
@@ -279,10 +278,9 @@ void InstantSkill(MenuEntry *entry) {
         return;
     Process::WriteFloat(Addr::InstantMotionSpeed, sSkillSpeed);
     FlagToggle(entry, sSkipSet, sInstantOn, Addr::FlagInstant);
-    // 以前の版は技全体の速度(記録+0x918)を上げていたので、標準の 1.0 に戻しておく
     u32 rec = GetPlayerRecord();
     if (rec)
-        Process::WriteFloat(rec + 0x918, 1.0f);
+        Process::WriteFloat(rec + 0x918, entry->IsActivated() ? sSkillSpeed : 1.0f);
 }
 
 void InstantSkillMenu(MenuEntry *entry) {

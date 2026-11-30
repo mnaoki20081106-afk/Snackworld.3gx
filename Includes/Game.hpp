@@ -26,7 +26,7 @@ namespace Addr {
     constexpr u32 FlagCritical   = 0x008B8F08;
     constexpr u32 FlagNoRecoil   = 0x008B8F0A;
     constexpr u32 FlagInstant    = 0x008B8F0B;
-    constexpr u32 InstantMotionSpeed = 0x008B8F10; // float: 即技発動のモーション倍率
+    constexpr u32 InstantMotionSpeed = 0x008B8F10; // float: 即技発動の倍率 N（攻撃を ÷N で戻すのに使う）
 
     // プレイヤー（固定ヒープ）
     constexpr u32 PosX      = 0x0BF8D644;
