@@ -174,6 +174,15 @@ static void InitMenu(PluginMenu &menu) {
     *misc += new MenuEntry("3gxを更新", nullptr, Updater::Run,
                            std::string("GitHub Releases から最新版（と変換辞書）を取得して差し替える\n今のバージョン: ") + PLUGIN_VERSION);
     menu += misc;
+
+    // ===== 設定（いちばん下） =====
+    MenuFolder *settings = new MenuFolder("設定");
+    MenuEntry *bossKeep = new MenuEntry("ボス技・ボススナック保存", BossKeep,
+        "ON の間、ロード時にボス技（技表に無いワザ / ブレイク）が振り直されない。\n"
+        "ボススナックが消える処理はまだ解析中で、今はボス技だけに効く。最初から ON");
+    *settings += bossKeep;
+    menu += settings;
+    bossKeep->Enable();
 }
 
 int main(void) {
