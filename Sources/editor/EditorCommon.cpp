@@ -95,9 +95,10 @@ const char *TribeName(int t)
     return t >= 0 && t <= 12 ? k[t] : "?";
 }
 
+// CHARA_BASE_BATTLE_INFO p16. 0 = プチレア は実機の詳細画面で確認（ゴーレム）。1 / 2 の表示名はまだ確認していないので値のまま出す。
 const char *SnackRareName(int r)
 {
-    static const char *k[] = { "銀", "金", "最上位" };
+    static const char *k[] = { "プチレア", "レア値1 (名前未確認)", "レア値2 (名前未確認)" };
     return r >= 0 && r <= 2 ? k[r] : "?";
 }
 

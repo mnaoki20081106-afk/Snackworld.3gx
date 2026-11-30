@@ -25,6 +25,15 @@ const TableEntry *SE(u32 id) { return Assets().t.snack.Find(id); }
 std::string SnackName(u32 id) { const TableEntry *e = SE(id); return e ? e->name : "未登録 " + Hex8(id); }
 int Kind(const TableEntry *e) { return ExtraInt(e, col::SKind, 2); }              // 1 人物, 2 モンスター
 bool IsBoss(const TableEntry *e) { return e && e->category == "ボス"; }
+// 図鑑の区分: 人物 0 / モンスター 1 / ボス 2 / 図鑑外 3。番号（snap）はこの区分ごとに 1 から振られている
+int Group(const TableEntry *e)
+{
+    if (!e) return 3;
+    if (e->category == "人物") return 0;
+    if (e->category == "モンスター") return 1;
+    if (e->category == "ボス") return 2;
+    return 3;
+}
 
 void DrawFace(Canvas &c, u32 id, int x, int y)
 {
@@ -48,7 +57,7 @@ std::vector<std::pair<std::string, std::string>> SnackKindRows(u32 id)
         { "種類", e ? e->category : "-" },
         { "図鑑No.", no ? std::to_string(no) : "図鑑外" },
         { "種族", e ? TribeName(ExtraInt(e, col::STribe)) : "-" },
-        { "レア", e ? (IsBoss(e) ? std::string("ボス") : SnackRareName(ExtraInt(e, col::SRare))) : "-" },
+        { "レア", e ? std::string(SnackRareName(ExtraInt(e, col::SRare))) : "-" },
         { "ID", Hex8(id) + (e && e->flags.find("DLC") != std::string::npos ? "  [DLC]" : "") },
     };
 }
@@ -57,7 +66,9 @@ bool SnackLess(u32 a, u32 b, int sort)
 {
     const TableEntry *x = SE(a), *y = SE(b);
     const int na = ExtraInt(x, col::SSnap), nb = ExtraInt(y, col::SSnap);
-    auto byNo = [&]() { return na != nb ? na < nb : a < b; };
+    const int ga = Group(x), gb = Group(y);
+    // 番号は区分ごと: 人物 → モンスター → ボス → 図鑑外 の順に、区分の中で番号順
+    auto byNo = [&]() { return ga != gb ? ga < gb : na != nb ? na < nb : a < b; };
     switch (sort) {
     case 1: { const int p = ExtraInt(x, col::STribe), q = ExtraInt(y, col::STribe); return p != q ? p < q : byNo(); }
     case 2: {   // ボス above 最上位, then 最上位 > 金 > 銀
@@ -100,12 +111,16 @@ bool PickSnackKind(u32 current, u32 &out)
     sp.unit = "体";
     sp.subBar = true;
     sp.fromName = SnackName(current);
-    sp.tabs = { "人物", "モンスター" };
-    if (SE(current)) g_changeState.tab = Kind(SE(current)) == 1 ? 0 : 1;
+    sp.tabs = { "人物", "モンスター", "ボス" };
+    if (SE(current)) g_changeState.tab = IsBoss(SE(current)) ? 2 : Kind(SE(current)) == 1 ? 0 : 1;
     GridHooks hk;
     hk.drawCell = [](Canvas &c, const GridCell &g, int x, int y) { DrawFace(c, g.id, x + 1, y + 1); };
     hk.less = [](const GridCell &a, const GridCell &b, int s) { return SnackLess(a.id, b.id, s); };
-    hk.inTab = [](const GridCell &g, int tab) { return Kind(SE(g.id)) == (tab == 0 ? 1 : 2); };
+    hk.inTab = [](const GridCell &g, int tab) {
+        const TableEntry *e = SE(g.id);
+        if (tab == 2) return IsBoss(e);
+        return !IsBoss(e) && Kind(e) == (tab == 0 ? 1 : 2);
+    };
     hk.name = [](const GridCell &g) { return SnackName(g.id); };
     hk.drawTop = [](Canvas &top, const GridCell *g, int) { if (g) DrawTopRows(top, SnackKindRows(g->id)); };
     const GridResult r = RunGrid(sp, hk, cells, g_changeState, current);

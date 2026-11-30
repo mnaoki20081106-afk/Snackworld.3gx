@@ -37,7 +37,7 @@ void ReleaseEditorMemory();
 const char *ColorName(u32 colorId);       // 1 レッド .. 11 シルバー
 const char *RarityName(int idx);          // 0 プチレア .. 4 レジェンドレア
 const char *TribeName(int tribe);         // 1 ビースト .. 12 フレンド
-const char *SnackRareName(int rare);      // 0 銀 1 金 2 最上位
+const char *SnackRareName(int rare);      // CHARA_BASE p16: 0 プチレア (実機確認), 1 / 2 は名前未確認
 
 // Top screen: label column at x 10, value column at x 110, 20 px per row (mock).
 void DrawTopRows(Canvas &top, const std::vector<std::pair<std::string, std::string>> &rows);
