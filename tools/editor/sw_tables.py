@@ -29,6 +29,9 @@ JARA_TYPE = {1: 'ソード', 2: 'アックス', 3: 'ボウ', 4: 'スタッフ', 
 
 # Ver.5 魔王ワザ tables (魔斬スラッシュ / 魔撃ブレイク / 魔刃ストライク / 魔閃ジャベリン / 魔弓ショット / 魔弾ジェノサイド).
 # No jara points at them, but they are real (not cut) techniques.
+# Their HACKSLASH_TECHNIC p4 is 1..6, but the icons are the magenta set w126..w131 of rpg_common00 002.xi (p4 + 125),
+# matched by shape against w1/w7/... on the sheet (not traced in code).
+MAOU_ICON_BASE = 125
 MAOU_WAZA_TABLES = {0xC629990A, 0xC73EA638, 0xB6C118F0, 0xDB2CA9B2, 0x07800E70, 0x7478E442}
 
 # Parameter positions per cfg layout (detected by parameter count).
@@ -218,6 +221,11 @@ def main(root, out):
         n = base(tnoun.get(e.values[1], ''))
         waza_rows.append(['%08X' % e.values[0], 'その他(敵・ボス・没) 区分%02d' % e.values[4], n or '%08X' % e.values[0],
                           'other' + ('' if n else ' noname'), '', yomi(tnoun.get(e.values[1], '')), str(e.values[4])])
+    maou_ids = {'%08X' % xid for t in MAOU_WAZA_TABLES if t in tables for xid, _ in tables[t]}
+    maou_names = {r[2] for r in waza_rows if r[0] in maou_ids}
+    for r in waza_rows + break_rows:                     # same names under other IDs (enemy copies) get the same icons
+        if (r[0] in maou_ids or r[2] in maou_names) and r[-1].isdigit() and 1 <= int(r[-1]) <= 6:
+            r[-1] = str(int(r[-1]) + MAOU_ICON_BASE)
     write(os.path.join(out, 'waza.csv'), waza_rows, 'id,category,name,flags,weight,yomi,icon(rpg_common00 002.xi 20px n%12,n/12)')
     write(os.path.join(out, 'break.csv'), break_rows, 'id,category,name,flags,weight,yomi,icon')
 
