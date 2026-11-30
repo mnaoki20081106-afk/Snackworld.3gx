@@ -58,6 +58,7 @@ jobs:
           make_latest: "true"
           files: |
             Snackworld.3gx
+            Snackworld.elf
             latest.txt
             dict/kanji-list.txt
             data-manifest.txt

@@ -1,0 +1,98 @@
+// C++20 / Sources/CtrpfData.cpp / CTRPF 3gx (libctrpf 0.7.4) / Snack World
+#include "CtrpfData.hpp"
+
+#include <3ds.h>
+#include <CTRPluginFramework.hpp>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+
+extern "C" char __start__[];      // 3gx.ld: 先頭のコード
+extern "C" char __text_end__[];   // 3gx.ld: .text の終わり
+
+namespace SW {
+namespace CtrpfData {
+using namespace CTRPluginFramework;
+
+namespace {
+
+constexpr const char *kDataFile = "CTRPFData.bin";
+constexpr const char *kAbortLog = "abort_log.txt";
+
+// libctrpf 0.7.4 Preferences::HeaderV11（SETTINGS_VERSION11）と同じ並び
+struct __attribute__((packed)) Header {
+    u8  sig[8];
+    u32 version;
+    u32 pluginVersion;
+    u64 size;
+    u64 flags;
+    u32 hotkeys;
+    u64 lcdbacklights;
+    u32 enabledCheatsCount;
+    u64 enabledCheatsOffset;
+    u32 favoritesCount;
+    u64 favoritesOffset;
+    u32 hotkeysCount;
+    u64 hotkeysOffset;
+    u32 reserved[100];
+};
+static_assert(sizeof(Header) == 480, "CTRPF 0.7.4 settings header");
+
+constexpr u8  kSig[8] = {'C', 'T', 'R', 'P', 'F', 0, 0, 0};
+constexpr u32 kSettingsVersion = SYSTEM_VERSION(1, 1, 0);
+
+// abort の中では new が失敗している可能性があるので、バッファは全部 static
+Header   sHeader;
+char     sLog[1536];
+volatile bool sInAbort = false;
+
+void WriteAbortLog() {
+    u32 *sp;
+    asm volatile("mov %0, sp" : "=r"(sp));
+    const u32 lo = reinterpret_cast<u32>(__start__), hi = reinterpret_cast<u32>(__text_end__);
+    int n = std::snprintf(sLog, sizeof(sLog), "abort  build=%s  sp=%08lX  text=%08lX-%08lX\n", PLUGIN_VERSION,
+                          (unsigned long)reinterpret_cast<u32>(sp), (unsigned long)lo, (unsigned long)hi);
+    // スタックを上に向かって見て、プラグインのコード範囲に入る値（戻り先の候補）だけ書く
+    for (u32 i = 0; i < 256 && n > 0 && n < (int)sizeof(sLog) - 12; ++i) {
+        const u32 addr = reinterpret_cast<u32>(sp + i);
+        if ((addr & 0xFFF) == 0 && !Process::CheckAddress(addr, MEMPERM_READ)) break;   // 次のページが読めない
+        const u32 v = sp[i];
+        if (v >= lo && v < hi) n += std::snprintf(sLog + n, sizeof(sLog) - n, "%08lX\n", (unsigned long)v);
+    }
+    File f;
+    if (n > 0 && File::Open(f, kAbortLog, File::RWC | File::TRUNCATE) == 0) {
+        f.Write(sLog, (u32)n);
+        f.Flush();
+        f.Close();
+    }
+}
+
+// 前回 ON のエントリだけ消す。中身の並びは変えず、件数を 0 にするだけ（CTRPF は件数 0 なら読まない）
+void ClearSavedEnabledEntries() {
+    File f;
+    if (File::Open(f, kDataFile, File::READ | File::WRITE) != 0) return;
+    if (f.GetSize() >= sizeof(Header) && f.Read(&sHeader, sizeof(Header)) == 0 &&
+        std::memcmp(sHeader.sig, kSig, sizeof(kSig)) == 0 && sHeader.version == kSettingsVersion &&
+        sHeader.enabledCheatsCount != 0) {
+        sHeader.enabledCheatsCount = 0;
+        sHeader.enabledCheatsOffset = 0;
+        f.Rewind();
+        f.Write(&sHeader, sizeof(Header));
+        f.Flush();
+    }
+    f.Close();
+}
+
+void OnAbort() {
+    if (sInAbort) return;   // 書き込み中にもう一度 abort したら何もしない
+    sInAbort = true;
+    ClearSavedEnabledEntries();
+    WriteAbortLog();
+}
+
+} // namespace
+
+void InstallAbortGuard() { System::OnAbort = OnAbort; }
+
+} // namespace CtrpfData
+} // namespace SW

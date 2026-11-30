@@ -37,6 +37,7 @@ SECTIONS
 		/* .fini */
 		KEEP( *(.fini) )
 		. = ALIGN(4);
+		__text_end__ = .;
 	} : code
 
 	/* =========== RODATA section =========== */

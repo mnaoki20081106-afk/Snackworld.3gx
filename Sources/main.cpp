@@ -3,6 +3,7 @@
 #include <CTRPluginFramework.hpp>
 
 #include "Cheats.hpp"
+#include "CtrpfData.hpp"
 #include "Game.hpp"
 #include "Updater.hpp"
 #include "Editor.hpp"
@@ -186,6 +187,7 @@ static void InitMenu(PluginMenu &menu) {
 }
 
 int main(void) {
+    CtrpfData::InstallAbortGuard();   // abort したら CTRPFData.bin の「前回 ON」を消して abort_log.txt を書く
     PluginMenu *menu = new PluginMenu("Snack World", 1, 0, 0,
                                       std::string("スナックワールド (JP) 更新データ v5 用\nバージョン: ") + PLUGIN_VERSION +
                                           "\nhttps://github.com/mnaoki20081106-afk/Snackworld.3gx");

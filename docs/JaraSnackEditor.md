@@ -373,3 +373,18 @@ RAM 検索で見つけた値を直接読む（実測 2026-11-30、開き直し�
 - 「ボス技・ボススナック保存」をエントリの ON / OFF（実行ループ + CTRPFData.bin に保存される）から、⚙️ だけのエントリに変更。
   InitMenu で 1 回パッチを当てる（既定 ON）、A で ON / OFF を切り替えてその場で当てる / 戻す。名前の後ろに ON / OFF を表示。
   `Enable()` は使わない。
+
+## v1.0.52: 起動直後の赤画面（v1.0.46〜51）
+
+- 実機: v1.0.45 は起動する。v1.0.46 以降（報告は 48〜51）は起動時に青 → 上画面 → 下画面の順に赤くなり、プラグインだけ止まる
+  （libctrpf 0.7.4 の `abort()` = `Flash(255,69,0)` 上 → 下 → `ThreadExit`）。
+- 原因: `SetEntrySuffix` が「元の名前」をエントリの Arg に `std::string*` として入れていた。v1.0.46 の `MakeSelectEntry`
+  （SelectArg）、v1.0.47 の `MakeValueEntry`（ValueArg）/ `MakeSiteMode`（SiteMode）は Arg に自分の構造体を入れてから
+  `SetEntrySuffix` を呼ぶので、その構造体を文字列として読む。SelectArg は 2 ワード目（opts の先頭ポインタ ≒ 0x07xxxxxx）、
+  ValueArg は value（ギラン 99999999）が文字列の長さになり、`*base + " ("` が 100MB 級のコピー → new 失敗 → abort。
+  InitMenu の中なので毎回起動時に落ちる。CTRPFData.bin の中身とは無関係。
+- 対策: 元の名前は `MenuEntry*` → 名前の表（Cheats.cpp `BaseNames()`）で持つ。Arg には触らない。
+- 追加: `System::OnAbort`（Sources/CtrpfData.cpp）。abort したら CTRPFData.bin の「前回 ON のエントリ」の件数を 0 にする
+  （次の起動で同じエントリが自動 ON → また abort、を防ぐ。設定・お気に入り・ホットキーは残す）。
+  同時に `abort_log.txt` にスタック上のプラグインのコードアドレスを書く。Release に `Snackworld.elf` も上げるので
+  `arm-none-eabi-addr2line -fCe Snackworld.elf <アドレス>` で場所が引ける。

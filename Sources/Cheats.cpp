@@ -1,6 +1,7 @@
 #include "Cheats.hpp"
 
 #include <cstring>
+#include <unordered_map>
 
 #include "Caves.hpp"
 #include "Game.hpp"
@@ -12,13 +13,20 @@ using namespace CTRPluginFramework;
 // ---------------------------------------------------------------------------
 // 共通
 // ---------------------------------------------------------------------------
+// 元の名前（値を付ける前）はエントリごとにここで持つ。Arg は SelectArg / ValueArg / SiteMode などが自分のデータに
+// 使っているので、ここで Arg を std::string として読むと別の構造体を文字列扱いして巨大なコピー → new 失敗 → 起動時 abort になる
+// （v1.0.46〜51 の起動直後の赤画面の原因）
+static std::unordered_map<MenuEntry *, std::string> &BaseNames() {
+    static std::unordered_map<MenuEntry *, std::string> names;
+    return names;
+}
+
 void SetEntrySuffix(MenuEntry *entry, const std::string &suffix) {
-    auto *base = reinterpret_cast<std::string *>(entry->GetArg());
-    if (base == nullptr) {
-        base = new std::string(entry->Name());
-        entry->SetArg(base);
-    }
-    entry->Name() = suffix.empty() ? *base : (*base + " (" + suffix + ")");
+    auto &names = BaseNames();
+    auto it = names.find(entry);
+    if (it == names.end())
+        it = names.emplace(entry, entry->Name()).first;
+    entry->Name() = suffix.empty() ? it->second : (it->second + " (" + suffix + ")");
 }
 
 static u32 FloatBits(float f) {
