@@ -2,6 +2,7 @@
 #pragma once
 
 #include <3ds/types.h>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -25,5 +26,11 @@ struct PickItem {
 // Shows `items` with a "[検索]" row at the top. Returns the chosen index into `items`, or -1.
 // Search filters by every whitespace-separated word (AND), over label + haystack.
 int PickWithSearch(const std::string &title, const std::vector<PickItem> &items);
+
+// Same, without building every row up front: label(i) / haystack(i) are asked for when needed, and the list
+// is shown kPickPage rows at a time (前のページ / 次のページ rows), so big tables fit in the plugin heap.
+constexpr int kPickPage = 60;
+int PickWithSearch(const std::string &title, size_t count, const std::function<std::string(size_t)> &label,
+                   const std::function<std::string(size_t)> &haystack);
 
 } // namespace sw

@@ -140,22 +140,31 @@ std::string Mark(const TableEntry *e)
 std::string Haystack(const TableEntry &e)
 {
     std::string h = Hex8(e.id) + " " + e.category + " " + e.flags;
-    for (const std::string &x : e.extra) h += " " + x;
+    for (const Str &x : e.extra) h += " " + x;
     return h;
 }
 }
 
 bool PickSkill(const std::string &title, std::vector<std::pair<std::string, const Table *>> sources, u32 current, u32 &out)
 {
-    std::vector<const TableEntry *> all;
-    std::vector<std::string> allCat, cats;
+    if (FreeHeapBytes() < 160u * 1024) {
+        MessageBox(Utils::Format("メモリが足りないので一覧を開けません (空き %u KB)", (unsigned)(FreeHeapBytes() / 1024)))();
+        return false;
+    }
+    // index only: no per-entry strings (waza.csv alone is ~1100 rows; the heap is small)
+    struct Ref { const TableEntry *e; u16 cat; };
+    std::vector<Ref> all;
+    std::vector<std::string> cats;
+    size_t total = 0;
+    for (auto &src : sources) if (src.second->Loaded()) total += src.second->All().size();
+    all.reserve(total);
     for (auto &src : sources) {
         if (!src.second->Loaded()) continue;
         for (const TableEntry &e : src.second->All()) {
-            const std::string c = src.first + " / " + (e.category.empty() ? "(未分類)" : e.category);
-            all.push_back(&e);
-            allCat.push_back(c);
-            if (std::find(cats.begin(), cats.end(), c) == cats.end()) cats.push_back(c);
+            const std::string c = src.first + " / " + (e.category.empty() ? Str("(未分類)") : e.category);
+            auto it = std::find(cats.begin(), cats.end(), c);
+            if (it == cats.end()) { cats.push_back(c); it = cats.end() - 1; }
+            all.push_back({ &e, (u16)(it - cats.begin()) });
         }
     }
     const std::string head = title + "\n現在: " + Hex8(current);
@@ -176,19 +185,20 @@ bool PickSkill(const std::string &title, std::vector<std::pair<std::string, cons
             return true;
         }
         if (ci == (int)cItems.size() - 1) { out = 0; return true; }
-        std::vector<PickItem> items;
-        std::vector<const TableEntry *> ref;
-        for (size_t i = 0; i < all.size(); ++i) {
-            if (ci != 0 && allCat[i] != cats[ci - 1]) continue;
-            const TableEntry *e = all[i];
-            items.push_back({ std::string(e->id == current ? "> " : "  ") + e->name + Mark(e) + "  " + Hex8(e->id)
-                                  + (ci == 0 ? "  <" + allCat[i] + ">" : ""),
-                              Haystack(*e) + " " + allCat[i] });
-            ref.push_back(e);
-        }
-        const int ei = PickWithSearch(head + "\n" + cItems[ci].label, items);
+        std::vector<u16> pick;                       // indices into all
+        for (size_t i = 0; i < all.size(); ++i)
+            if (ci == 0 || all[i].cat == (u16)(ci - 1)) pick.push_back((u16)i);
+        const std::string catTitle = cItems[ci].label;
+        std::vector<PickItem>().swap(cItems);
+        auto label = [&](size_t k) {
+            const Ref &r = all[pick[k]];
+            return std::string(r.e->id == current ? "> " : "  ") + r.e->name + Mark(r.e) + "  " + Hex8(r.e->id)
+                   + (ci == 0 ? "  <" + cats[r.cat] + ">" : "");
+        };
+        auto hay = [&](size_t k) { const Ref &r = all[pick[k]]; return Haystack(*r.e) + " " + cats[r.cat]; };
+        const int ei = PickWithSearch(head + "\n" + catTitle, pick.size(), label, hay);
         if (ei < 0) continue;
-        out = ref[ei]->id;
+        out = all[pick[ei]].e->id;
         return true;
     }
 }

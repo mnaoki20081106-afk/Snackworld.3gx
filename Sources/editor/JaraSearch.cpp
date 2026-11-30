@@ -1,6 +1,7 @@
 // C++ / JaraSearch.cpp / CTRPF 3gx / Snack World
 #include "JaraSearch.hpp"
 #include <CTRPluginFramework.hpp>
+#include <algorithm>
 
 using namespace CTRPluginFramework;
 
@@ -73,25 +74,40 @@ std::string FoldForSearch(const std::string &s)
     return o;
 }
 
-int PickWithSearch(const std::string &title, const std::vector<PickItem> &items)
+int PickWithSearch(const std::string &title, size_t count, const std::function<std::string(size_t)> &label,
+                   const std::function<std::string(size_t)> &haystack)
 {
     std::string query;
-    std::vector<int> view(items.size());
-    for (size_t i = 0; i < items.size(); ++i) view[i] = (int)i;
+    std::vector<u16> view;            // filtered indices; empty + !filtered = all
+    bool filtered = false;
+    size_t page = 0;
+    auto viewSize = [&]() { return filtered ? view.size() : count; };
+    auto viewAt = [&](size_t i) { return filtered ? (size_t)view[i] : i; };
 
     for (;;) {
-        std::vector<std::string> rows;
-        rows.push_back(query.empty() ? "[検索]" : "[検索] \"" + query + "\"  (" + std::to_string(view.size()) + "件)");
-        for (int idx : view) rows.push_back(items[idx].label);
-        if (view.empty()) rows.push_back("(該当なし)");
+        const size_t n = viewSize();
+        const size_t pages = n ? (n + kPickPage - 1) / kPickPage : 1;
+        if (page >= pages) page = pages - 1;
+        const size_t from = page * kPickPage, to = std::min(n, from + (size_t)kPickPage);
 
-        Keyboard k(title, rows);
-        const int r = k.Open();
+        std::vector<std::string> rows;
+        rows.reserve(to - from + 4);
+        rows.push_back((query.empty() ? std::string("[検索]") : "[検索] \"" + query + "\"")
+                       + "  (" + std::to_string(n) + "件" + (pages > 1 ? "  " + std::to_string(page + 1) + "/" + std::to_string(pages) : "") + ")");
+        const bool hasPrev = page > 0, hasNext = page + 1 < pages;
+        if (hasPrev) rows.push_back("▲ 前のページ");
+        for (size_t i = from; i < to; ++i) rows.push_back(label(viewAt(i)));
+        if (hasNext) rows.push_back("▼ 次のページ");
+        if (n == 0) rows.push_back("(該当なし)");
+
+        int r;
+        {
+            Keyboard k(title, rows);
+            r = k.Open();
+        }
         if (r < 0) {
-            if (!query.empty()) {                       // B on a filtered list clears the filter first
-                query.clear();
-                view.resize(items.size());
-                for (size_t i = 0; i < items.size(); ++i) view[i] = (int)i;
+            if (filtered) {                             // B on a filtered list clears the filter first
+                query.clear(); filtered = false; std::vector<u16>().swap(view); page = 0;
                 continue;
             }
             return -1;
@@ -100,18 +116,30 @@ int PickWithSearch(const std::string &title, const std::vector<PickItem> &items)
             std::string q = query;
             if (!InputText(title + "\n検索 (名前・よみ・ID・カテゴリ、スペース区切りで AND)", q)) continue;
             query = q;
-            view.clear();
+            page = 0;
             const std::vector<std::string> ws = Words(query);
-            for (size_t i = 0; i < items.size(); ++i) {
-                const std::string hay = FoldForSearch(items[i].label + " " + items[i].haystack);
+            std::vector<u16>().swap(view);
+            filtered = !ws.empty();
+            if (!filtered) continue;
+            for (size_t i = 0; i < count && i < 0xFFFF; ++i) {
+                const std::string hay = FoldForSearch(label(i) + " " + haystack(i));
                 bool ok = true;
                 for (const std::string &w : ws) if (hay.find(w) == std::string::npos) { ok = false; break; }
-                if (ok) view.push_back((int)i);
+                if (ok) view.push_back((u16)i);
             }
             continue;
         }
-        if ((size_t)(r - 1) < view.size()) return view[r - 1];
+        size_t k = (size_t)r - 1;
+        if (hasPrev) { if (k == 0) { --page; continue; } --k; }
+        if (from + k < to) return (int)viewAt(from + k);
+        if (hasNext && from + k == to) { ++page; continue; }
     }
+}
+
+int PickWithSearch(const std::string &title, const std::vector<PickItem> &items)
+{
+    return PickWithSearch(title, items.size(), [&](size_t i) { return items[i].label; },
+                          [&](size_t i) { return items[i].haystack; });
 }
 
 } // namespace sw
