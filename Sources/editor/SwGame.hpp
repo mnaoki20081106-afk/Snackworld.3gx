@@ -119,8 +119,8 @@ namespace snack {
 
 // Hooks that remember which list entry is under the cursor (JaraHook).
 namespace hook {
-    constexpr u32 ItemListVt   = 0x007DF4DC;       // ywCLoopMenuItem
-    constexpr u32 HolderVt     = 0x007E195C;       // NOT the jara holder (BP 0x5AEF3C never hit on hardware)
+    constexpr u32 ItemListVt   = 0x007DF4D0;       // ywCLoopMenuItem (object's vptr; first virtual at +0xC = 0x481E78)
+    constexpr u32 HolderVt     = 0x007E1950;       // NOT the jara holder (BP 0x5AEF3C never hit on hardware)
     // Jara holder (ジャラホルダー) is driven by the menu script (seq/menu/jyara_holder_menu.xq); no C++ cursor hook.
     // 実測 2026-11-30 (RAM search, cursor 6 -> 1): fixed script-variable area, same address after reopening.
     constexpr u32 HolderCursorVar = 0x0C1C5928;    // u32 0..7 (0 drink, 1-3 / 5-7 jara, 4 colon)
@@ -132,7 +132,7 @@ namespace hook {
     constexpr u32 PartyHandleTag  = 0x0C1B5568;    // u32 == 2
     constexpr u32 PartyHandleVar  = 0x0C1B556C;    // u32 handle of the snack under the cursor (e.g. 0x00AC60AB)
     constexpr u32 HolderHandleCopy = 0x0C19CFB4;   // same handle, heap copy that only holds it while the holder is open (要確認)
-    constexpr u32 MemberVt     = 0x007DFEAC;       // ywCLoopMenuMember
+    constexpr u32 MemberVt     = 0x007DFEA0;       // ywCLoopMenuMember (実測 vptr 0x7DFEA0 on hardware; 3 zero words, first virtual at +0xC)
     constexpr u32 ScreenCount  = 0xCD4;            // u32 entries
     constexpr u32 ScreenItems  = 0xCD8;            // u32 item pointers, item+0 = handle
 }
