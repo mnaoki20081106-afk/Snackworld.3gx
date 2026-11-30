@@ -56,7 +56,7 @@ namespace CTRPluginFramework
         const char *const kKana[5][12] = {
             {"わ", "ら", "や", "ま", "は", "な", "た", "さ", "か", "あ", "BS", ""},
             {"を", "り", "ゆ", "み", "ひ", "に", "ち", "し", "き", "い", "゛", "゜"},
-            {"ん", "る", "よ", "む", "ふ", "ぬ", "つ", "す", "く", "う", "小", "変換"},
+            {"ん", "る", "よ", "む", "ふ", "ぬ", "つ", "す", "く", "う", "小", "変"},
             {"ー", "れ", "「", "め", "へ", "ね", "て", "せ", "け", "え", "、", "。"},
             {"～", "ろ", "」", "も", "ほ", "の", "と", "そ", "こ", "お", "！", "？"},
         };
@@ -72,16 +72,18 @@ namespace CTRPluginFramework
             {"「", "」", "『", "』", "（", "）", "【", "】", "［", "］", "＜", "＞"},
             {"・", "…", "～", "ー", "―", "／", "＼", "｜", "：", "；", "、", "。"},
             {"←", "→", "↑", "↓", "○", "●", "◎", "△", "▲", "□", "■", "☆"},
-            {"★", "♪", "※", "〒", "°", "±", "×", "÷", "￥", "＿", "＾", "全空"},
+            {"★", "♪", "※", "〒", "°", "±", "×", "÷", "￥", "＿", "＾", "空"},
         };
         const char *const kTabNames[4] = {"かな", "カナ", "英数", "記号"};
 
-        // 画面の配置（下画面 320×240）
-        const int kInputY = 2,  kInputH = 20;
-        const int kCandY = 24,  kCandH = 20;
-        const int kGridX = 4,   kGridY = 46, kKeyW = 26, kKeyH = 28;
-        const int kBarY = 188,  kBarH = 26;
-        const int kBoxX = 4,    kBoxW = 312;
+        // 画面の配置。CTRPF の元のキーボードと同じ (20,20)-(300,220) の中だけに描く
+        // （外に描くと、キーボードを閉じたあとメニューの外側に残ってしまう）
+        const IntRect kArea(20, 20, 280, 200);
+        const int kBoxX = 22,   kBoxW = 276;
+        const int kInputY = 22, kInputH = 18;
+        const int kCandY = 42,  kCandH = 18;
+        const int kGridX = 22,  kGridY = 62, kKeyW = 23, kKeyH = 22;
+        const int kBarY = 174,  kBarH = 22;
 
         class DictReader : public JpIme::Reader
         {
@@ -235,7 +237,7 @@ namespace CTRPluginFramework
                     else if (label == "゛") k.action = A_DAKUTEN;
                     else if (label == "゜") k.action = A_HANDAKUTEN;
                     else if (label == "小") k.action = A_SMALL;
-                    else if (label == "変換") k.action = A_CONVERT;
+                    else if (label == "変") k.action = A_CONVERT;
                     else if (label == "Aa") k.action = A_CAPS;
                     else if (label == "全空") k.text = "　";
                     else
@@ -255,12 +257,12 @@ namespace CTRPluginFramework
             int x = kBoxX;
             for (int t = 0; t < 4; t++)
             {
-                _keys.push_back({IntRect(x, kBarY, 39, kBarH), kTabNames[t], "", A_TAB, t});
-                x += 40;
+                _keys.push_back({IntRect(x, kBarY, 33, kBarH), kTabNames[t], "", A_TAB, t});
+                x += 34;
             }
-            _keys.push_back({IntRect(x, kBarY, 29, kBarH), "←", "", A_LEFT, 0}); x += 30;
-            _keys.push_back({IntRect(x, kBarY, 29, kBarH), "→", "", A_RIGHT, 0}); x += 30;
-            _keys.push_back({IntRect(x, kBarY, 39, kBarH), "空白", "", A_SPACE, 0}); x += 40;
+            _keys.push_back({IntRect(x, kBarY, 25, kBarH), "←", "", A_LEFT, 0}); x += 26;
+            _keys.push_back({IntRect(x, kBarY, 25, kBarH), "→", "", A_RIGHT, 0}); x += 26;
+            _keys.push_back({IntRect(x, kBarY, 37, kBarH), "空白", "", A_SPACE, 0}); x += 38;
             _keys.push_back({IntRect(x, kBarY, kBoxX + kBoxW - x, kBarH), "決定", "", A_ENTER, 0});
         }
 
@@ -625,7 +627,7 @@ namespace CTRPluginFramework
         {
             const auto &theme = Preferences::Settings.Keyboard;
             Renderer::SetTarget(BOTTOM);
-            Renderer::DrawRect(IntRect(0, 0, 320, 240), theme.Background);
+            Renderer::DrawRect(kArea, theme.Background);
 
             _RenderInput();
             _RenderCandidates();
@@ -641,8 +643,8 @@ namespace CTRPluginFramework
                 DrawCentered(k.label, k.rect, on ? theme.KeyTextPressed : theme.KeyText);
             }
 
-            int y = kBarY + kBarH + 4;
-            Renderer::DrawSysString("X:変換  A長押し+←→:選択  START:決定", kBoxX, y, 316, Color::Gray);
+            int y = kBarY + kBarH + 2;
+            Renderer::DrawSysString("X:変換 A+←→:選択 START:決定", kBoxX, y, kBoxX + kBoxW, Color::Gray);
         }
 
         void _RenderInput(void)
@@ -683,7 +685,7 @@ namespace CTRPluginFramework
                     Renderer::DrawRect(IntRect(x, kInputY + 2, widths[i], kInputH - 4), Color(60, 60, 60));
                     Renderer::DrawLine(x, kInputY + kInputH - 3, widths[i], Color::White, 1);
                 }
-                int y = kInputY + 2;
+                int y = kInputY + 1;
                 Renderer::DrawSysString(JpIme::Encode(_text[i]).c_str(), x, y, right + 20, theme.Input);
                 if (i + 1 == _cursor)
                     cursorX = x + widths[i];
@@ -699,7 +701,7 @@ namespace CTRPluginFramework
         {
             IntRect box(kBoxX, kCandY, kBoxW, kCandH);
             Renderer::DrawRect(box, Color(20, 20, 40));
-            int y = kCandY + 2;
+            int y = kCandY + 1;
             if (!_converting)
             {
                 Renderer::DrawSysString("Xで変換", kBoxX + 4, y, kBoxX + kBoxW, Color::Gray);
@@ -736,7 +738,7 @@ namespace CTRPluginFramework
                     break;
                 IntRect r(pos, kCandY + 1, w, kCandH - 2);
                 Renderer::DrawRect(r, i == _candIndex ? Color(40, 90, 200) : Color(45, 45, 70));
-                int ty = kCandY + 2;
+                int ty = kCandY + 1;
                 Renderer::DrawSysString(s.c_str(), pos + 5, ty, pos + w + 20, Color::White);
                 pos += w + 2;
             }

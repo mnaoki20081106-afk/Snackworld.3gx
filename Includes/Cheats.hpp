@@ -70,6 +70,18 @@ void AllEnemiesAggro(MenuEntry *entry);
 void MaxCarbonara(MenuEntry *entry);
 void AutoRapid(MenuEntry *entry);
 
+// 選択肢グループ（同じグループでは1つだけ ON）
+MenuEntry *MakeGameSpeedEntry(const std::string &name, float v, const std::string &note = "");
+MenuEntry *MakeFpsEntry(const std::string &name, u32 v);
+MenuEntry *MakeMoneyEntry(const std::string &name, u32 v);
+MenuEntry *MakeItemCountEntry(const std::string &name, u32 v);
+MenuEntry *MakeMaterialCountEntry(const std::string &name, u32 v);
+MenuEntry *MakeFairyponEntry(const std::string &name, u32 v);
+// まだ作っていないコード
+MenuEntry *MakePlaceholder(const std::string &name, const std::string &note = "");
+void SnackCallMax(MenuEntry *entry);
+void BossKill(MenuEntry *entry);
+
 // ROM パッチのエントリを作る（ON で当てて OFF で戻す）
 MenuEntry *MakePatchEntry(const std::string &name, u32 address, std::initializer_list<u32> words,
                           const std::string &note = "");

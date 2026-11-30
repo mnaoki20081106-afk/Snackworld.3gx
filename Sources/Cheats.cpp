@@ -700,3 +700,148 @@ void ItemExclusive(MenuEntry *entry) {
     other->Disable();
 }
 } // namespace SW
+
+// ---------------------------------------------------------------------------
+// 選択肢グループ（ゲームスピード×1/×2…のように、同じグループでは1つだけ ON）
+// ---------------------------------------------------------------------------
+namespace SW {
+using namespace CTRPluginFramework;
+
+enum class ChoiceKind { GameSpeed, Fps, Money, ItemCount, MaterialCount, Fairypon };
+
+struct ChoiceArg {
+    ChoiceKind               kind;
+    u32                      value;
+    std::vector<MenuEntry *> *group;
+};
+
+static std::vector<MenuEntry *> sChoiceGroups[6];
+
+static bool OtherChoiceActive(MenuEntry *e, ChoiceArg *a) {
+    for (MenuEntry *o : *a->group)
+        if (o != e && o->IsActivated())
+            return true;
+    return false;
+}
+
+static void ChoiceFunc(MenuEntry *e) {
+    if (!IsSupportedBuild())
+        return;
+    auto *a = reinterpret_cast<ChoiceArg *>(e->GetArg());
+
+    if (e->IsActivated()) {
+        // 同じグループのほかの選択肢を OFF にする
+        for (MenuEntry *o : *a->group)
+            if (o != e && o->IsActivated())
+                o->Disable();
+    }
+
+    switch (a->kind) {
+    case ChoiceKind::GameSpeed: {
+        u32 app = GetApp();
+        if (app && (e->IsActivated() || !OtherChoiceActive(e, a)))
+            Process::Write32(app + 0xA68, e->IsActivated() ? a->value : FloatBits(1.0f));
+        break;
+    }
+    case ChoiceKind::Fps: {
+        u32 app = GetApp();
+        if (app && (e->IsActivated() || !OtherChoiceActive(e, a)))
+            Process::Write32(app + 0x624, e->IsActivated() ? a->value : 0x201);
+        break;
+    }
+    case ChoiceKind::Money:
+        if (e->IsActivated())
+            Process::Write32(Addr::Money, a->value);
+        break;
+    case ChoiceKind::ItemCount:
+        if (e->IsActivated())
+            for (u32 i = 0; i < 0x4D; i++)
+                Process::Write32(Addr::Items + i * 0x10, a->value);
+        break;
+    case ChoiceKind::MaterialCount:
+        if (e->IsActivated())
+            for (u32 i = 0; i < 0xDF; i++)
+                Process::Write16(Addr::Materials + i * 0x10, static_cast<u16>(a->value));
+        break;
+    case ChoiceKind::Fairypon: {
+        // フェアリポンを開いたときの遷移先 0x3F8FE0（元 0x7E4）
+        static const u32 kOriginal = 0x000007E4;
+        u32 cur = 0;
+        Process::Read32(0x003F8FE0, cur);
+        if (e->IsActivated()) {
+            if (cur != a->value)
+                Process::Patch(0x003F8FE0, a->value);
+        } else if (!OtherChoiceActive(e, a) && cur != kOriginal) {
+            Process::Patch(0x003F8FE0, kOriginal);
+        }
+        break;
+    }
+    }
+}
+
+MenuEntry *MakeChoiceEntry(const std::string &name, int kind, u32 value, const std::string &note) {
+    MenuEntry *entry = new MenuEntry(name, ChoiceFunc, note);
+    auto *a = new ChoiceArg{static_cast<ChoiceKind>(kind), value, &sChoiceGroups[kind]};
+    a->group->push_back(entry);
+    entry->SetArg(a);
+    return entry;
+}
+
+MenuEntry *MakeGameSpeedEntry(const std::string &name, float v, const std::string &note) { return MakeChoiceEntry(name, 0, FloatBits(v), note); }
+MenuEntry *MakeFpsEntry(const std::string &name, u32 v)                 { return MakeChoiceEntry(name, 1, v, ""); }
+MenuEntry *MakeMoneyEntry(const std::string &name, u32 v)               { return MakeChoiceEntry(name, 2, v, ""); }
+MenuEntry *MakeItemCountEntry(const std::string &name, u32 v)           { return MakeChoiceEntry(name, 3, v, ""); }
+MenuEntry *MakeMaterialCountEntry(const std::string &name, u32 v)       { return MakeChoiceEntry(name, 4, v, ""); }
+MenuEntry *MakeFairyponEntry(const std::string &name, u32 v)            { return MakeChoiceEntry(name, 5, v, ""); }
+
+// ---------------------------------------------------------------------------
+// まだ作っていないコード（押すと「未実装」と出して OFF に戻る）
+// ---------------------------------------------------------------------------
+static void PlaceholderFunc(MenuEntry *e) {
+    if (!e->IsActivated())
+        return;
+    e->Disable();
+    MessageBox(e->Name(), "まだ作っていません（解析中）")();
+}
+
+MenuEntry *MakePlaceholder(const std::string &name, const std::string &note) {
+    return new MenuEntry(name, PlaceholderFunc, note.empty() ? "未実装（解析中）" : note);
+}
+
+// ---------------------------------------------------------------------------
+// スナックよびだしMAX（仮）: ユーザーの RAM コード 0x0C202A44 = 360.0。固定ヒープなのでポインタ化はこれから
+// ---------------------------------------------------------------------------
+void SnackCallMax(MenuEntry *entry) {
+    if (IsSupportedBuild() && entry->IsActivated())
+        Process::WriteFloat(0x0C202A44, 360.0f);
+}
+
+// ---------------------------------------------------------------------------
+// ボスしぬHP0（未検証）: 自分以外のキャラで最大HPが一番大きいものの HP を 0 にする。一度だけ実行
+// ---------------------------------------------------------------------------
+void BossKill(MenuEntry *entry) {
+    if (!RunOnce(entry))
+        return;
+    u32 mgr = GetBattleManager(), player = GetPlayerRecord();
+    if (mgr == 0)
+        return;
+    using GetCharaFn = u32 (*)(u32, u32);
+    u32 best = 0, bestMax = 0;
+    for (u32 i = 0; i < 42; i++) {
+        u32 rec = mgr + 0x18160 + i * 0xA70;
+        u16 idx = 0;
+        if (rec == player || !Process::Read16(rec, idx) || idx == 0xFFFF)
+            continue;
+        u32 chara = reinterpret_cast<GetCharaFn>(Addr::FnGetChara)(mgr + 0x35050, rec + 8);
+        u32 maxHp = 0;
+        if (chara == 0 || !Process::CheckAddress(chara) || !Process::Read32(chara + 0x60, maxHp))
+            continue;
+        if (maxHp > bestMax && maxHp < 100000000) {
+            bestMax = maxHp;
+            best = chara;
+        }
+    }
+    if (best)
+        Process::Write32(best + 0x196C, 0);
+}
+} // namespace SW
