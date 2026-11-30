@@ -5,6 +5,7 @@
 @ skip it only when 即技 is on, the owner is the player, and the motion ended by itself
 @ (the chara's current motion 0x6F0A1C(mgr+0x7EA5C, record+0x10) still has this key, same test as 0x4ABDD8).
 @ if the motion was overridden (rapid fire, dodge, hit), stop it as usual.
+@ test: [0x8B8F30] != 0 -> skip without the natural-end check. log 0x8B8FE4 = player skill exits reaching here.
 .arm
 .syntax unified
 exitcave:
@@ -22,6 +23,13 @@ exitcave:
   ldrsh r1,[r4]
   cmp r0,r1
   bne call
+  ldr r12,=0x8B8F00
+  ldr r0,[r12,#0xE4]        @ 0x8B8FE4 log: player skill exits seen
+  add r0,r0,#1
+  str r0,[r12,#0xE4]
+  ldrb r0,[r12,#0x30]       @ 0x8B8F30 test switch: 1 = never stop (ignore the natural-end check)
+  cmp r0,#0
+  bne skip
   ldr r0,=0x7EA5C
   add r0,r8,r0
   add r1,r4,#0x10
@@ -32,6 +40,7 @@ exitcave:
   ldr r0,[r0]
   cmp r0,r6
   bne call
+skip:
   ldr r0,=0x8B8FDC          @ log: skipped
   ldr r1,[r0]
   add r1,r1,#1
