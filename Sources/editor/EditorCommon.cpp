@@ -3,6 +3,10 @@
 #include "JaraSearch.hpp"
 #include <CTRPluginFramework.hpp>
 #include <algorithm>
+#include <malloc.h>
+#include <unistd.h>
+
+extern "C" char *fake_heap_end;
 
 using namespace CTRPluginFramework;
 
@@ -14,6 +18,25 @@ EditorAssets &Assets()
 {
     static EditorAssets a;
     return a;
+}
+
+size_t FreeHeapBytes()
+{
+    const struct mallinfo mi = mallinfo();
+    const char *top = static_cast<const char *>(sbrk(0));
+    const size_t tail = (top != (const char *)-1 && fake_heap_end > top) ? (size_t)(fake_heap_end - top) : 0;
+    return tail + (size_t)mi.fordblks;
+}
+
+bool EnsureEditorMemory()
+{
+    // first open: tables + screen buffers + picture cache; later opens: picture cache + working memory
+    const size_t need = Assets().tried ? 450u * 1024 : 1900u * 1024;
+    const size_t freeB = FreeHeapBytes();
+    if (freeB >= need) return true;
+    MessageBox(Utils::Format("メモリが足りないので開けません\n空き %u KB / 必要 約 %u KB\n"
+                             "他の大きい機能を閉じてから試してください", (unsigned)(freeB / 1024), (unsigned)(need / 1024)))();
+    return false;
 }
 
 void EditorAssets::Load()

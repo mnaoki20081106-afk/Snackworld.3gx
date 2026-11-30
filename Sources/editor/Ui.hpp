@@ -57,7 +57,12 @@ std::string FitText(const std::string &s, int maxW);        // cuts and appends 
 
 class Canvas {
 public:
+    // Pixels live in one shared RGB565 buffer per size (400x240 / 320x240), not per screen: nested screens
+    // reuse it, which keeps the editor inside the plugin heap. Draw everything again before each Present.
     Canvas(int w, int h);
+    ~Canvas();
+    Canvas(const Canvas &) = delete;
+    Canvas &operator=(const Canvas &) = delete;
     int W() const { return _w; }
     int H() const { return _h; }
     void Clear(Rgb c);
@@ -83,7 +88,7 @@ private:
     void Mix(int x, int y, Rgb c, u8 a);
     struct TextCmd { int x, y; std::string s; Rgb c; };
     int _w, _h;
-    std::vector<u32> _px;
+    u16 *_px;
     std::vector<TextCmd> _text;
 };
 
@@ -117,11 +122,16 @@ struct Input {
 int MoveFocus(const std::vector<Rect> &rects, int cur, int dx, int dy);
 
 // Draw-twice helper for the double-buffered OSD.
+// Bumped whenever a Canvas goes away (a nested screen closed): the screens share one pixel buffer per size,
+// so the screen underneath has to draw itself again.
+u32 CanvasEpoch();
+
 struct Redraw {
     int left = 2;
+    u32 seen = CanvasEpoch();
     void Mark() { left = 2; }
-    bool Need() const { return left > 0; }
-    void Done() { if (left > 0) --left; }
+    bool Need() const { return left > 0 || seen != CanvasEpoch(); }
+    void Done() { seen = CanvasEpoch(); if (left > 0) --left; }
 };
 
 // Shows a message on the bottom screen in the editor style until A/B/tap. Yes/No when `question`.

@@ -449,6 +449,7 @@ bool OpenJaraEditorAt(const CursorTarget &ct)
 {
     if (ct.Category() != inv::CatJara) return false;
     EditorAssets &A = Assets();
+    if (!EnsureEditorMemory()) return true;   // handled: message shown
     A.Load();
     JaraAccess acc;
     JaraSlot js;

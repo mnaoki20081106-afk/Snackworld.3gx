@@ -1,6 +1,7 @@
 // C++ / Ui.cpp / CTRPF 3gx / Snack World
 #include "Ui.hpp"
 #include "CTRPluginFrameworkImpl/Graphics/Renderer.hpp"
+#include "CTRPluginFrameworkImpl/System/Screen.hpp"
 #include <CTRPluginFramework.hpp>
 #include <algorithm>
 #include <cmath>
@@ -32,19 +33,45 @@ std::string FitText(const std::string &s, int maxW)
     return dots;
 }
 
-static u32 Pack(Rgb c) { return ((u32)c.r << 16) | ((u32)c.g << 8) | c.b; }
-static Rgb Unpack(u32 v) { return { (u8)(v >> 16), (u8)(v >> 8), (u8)v }; }
+// RGB565, the format CTRPF's own screens use while the game is paused
+static u16 Pack(Rgb c) { return (u16)(((c.r & 0xF8) << 8) | ((c.g & 0xFC) << 3) | (c.b >> 3)); }
+static Rgb Unpack(u16 v)
+{
+    const u8 r = (u8)((v >> 11) & 0x1F), g = (u8)((v >> 5) & 0x3F), b = (u8)(v & 0x1F);
+    return { (u8)((r << 3) | (r >> 2)), (u8)((g << 2) | (g >> 4)), (u8)((b << 3) | (b >> 2)) };
+}
 
-Canvas::Canvas(int w, int h) : _w(w), _h(h), _px((size_t)w * h, 0) {}
+namespace {
+u32 g_canvasEpoch = 0;
+struct SharedBuf { int w = 0, h = 0; std::vector<u16> px; };
+SharedBuf g_bufs[3];
 
-void Canvas::Clear(Rgb c) { std::fill(_px.begin(), _px.end(), Pack(c)); _text.clear(); }
+u16 *SharedPixels(int w, int h)
+{
+    for (SharedBuf &b : g_bufs)
+        if (b.w == w && b.h == h) return b.px.data();
+    for (SharedBuf &b : g_bufs)
+        if (b.px.empty()) { b.w = w; b.h = h; b.px.assign((size_t)w * h, 0); return b.px.data(); }
+    // more than 3 sizes never happens in this editor; reuse the last slot
+    SharedBuf &b = g_bufs[2];
+    b.w = w; b.h = h; b.px.assign((size_t)w * h, 0);
+    return b.px.data();
+}
+} // namespace
+
+u32 CanvasEpoch() { return g_canvasEpoch; }
+
+Canvas::Canvas(int w, int h) : _w(w), _h(h), _px(SharedPixels(w, h)) {}
+Canvas::~Canvas() { ++g_canvasEpoch; }
+
+void Canvas::Clear(Rgb c) { std::fill(_px, _px + (size_t)_w * _h, Pack(c)); _text.clear(); }
 
 void Canvas::Put(int x, int y, Rgb c) { if (x >= 0 && y >= 0 && x < _w && y < _h) _px[(size_t)y * _w + x] = Pack(c); }
 
 void Canvas::Mix(int x, int y, Rgb c, u8 a)
 {
     if (x < 0 || y < 0 || x >= _w || y >= _h || !a) return;
-    u32 &d = _px[(size_t)y * _w + x];
+    u16 &d = _px[(size_t)y * _w + x];
     if (a == 255) { d = Pack(c); return; }
     const Rgb o = Unpack(d);
     d = Pack({ (u8)((c.r * a + o.r * (255 - a)) / 255), (u8)((c.g * a + o.g * (255 - a)) / 255), (u8)((c.b * a + o.b * (255 - a)) / 255) });
@@ -53,8 +80,9 @@ void Canvas::Mix(int x, int y, Rgb c, u8 a)
 void Canvas::Fill(const Rect &r, Rgb c)
 {
     const int x0 = std::max(0, r.x), y0 = std::max(0, r.y), x1 = std::min(_w, r.R()), y1 = std::min(_h, r.B());
-    const u32 v = Pack(c);
-    for (int y = y0; y < y1; ++y) std::fill(&_px[(size_t)y * _w + x0], &_px[(size_t)y * _w + x0] + std::max(0, x1 - x0), v);
+    if (x1 <= x0) return;
+    const u16 v = Pack(c);
+    for (int y = y0; y < y1; ++y) std::fill(_px + (size_t)y * _w + x0, _px + (size_t)y * _w + x1, v);
 }
 
 void Canvas::HLine(int x, int y, int w, Rgb c) { Fill({ x, y, w, 1 }, c); }
@@ -187,22 +215,35 @@ void Canvas::Tiny(int x, int y, const std::string &s, Rgb fg, Rgb outline)
 // 幅 400 は上画面、それ以外は下画面。引数の Screen は使わない
 void Canvas::Present(const Screen &) const
 {
-    Renderer::SetTarget(_w >= 400 ? TOP : BOTTOM);
-    // 同じ色の並びは1本の DrawRect にまとめる
-    for (int y = 0; y < _h; ++y) {
-        const u32 *row = &_px[(size_t)y * _w];
-        int x = 0;
-        while (x < _w) {
-            int e = x + 1;
-            while (e < _w && row[e] == row[x]) ++e;
-            const Rgb c = Unpack(row[x]);
-            Renderer::DrawRect(x, y, e - x, 1, Color(c.r, c.g, c.b), true);
-            x = e;
+    const bool top = _w >= 400;
+    Renderer::SetTarget(top ? TOP : BOTTOM);
+    ScreenImpl *scr = top ? ScreenImpl::Top : ScreenImpl::Bottom;
+    const int sw = top ? 400 : 320;
+    if (scr && scr->GetFormat() == GSP_RGB565_OES && scr->GetBytesPerPixel() == 2) {
+        // paused CTRPF screen: 240-pixel columns, y grows towards lower addresses
+        const int w = std::min(_w, sw), h = std::min(_h, 240);
+        for (int x = 0; x < w; ++x) {
+            u16 *col = reinterpret_cast<u16 *>(scr->GetLeftFrameBuffer(x, 0));
+            const u16 *src = _px + x;
+            for (int y = 0; y < h; ++y, src += _w) col[-y] = *src;
+        }
+    } else {
+        for (int y = 0; y < _h && y < 240; ++y) {
+            const u16 *row = _px + (size_t)y * _w;
+            int x = 0;
+            while (x < _w && x < sw) {
+                int e = x + 1;
+                while (e < _w && e < sw && row[e] == row[x]) ++e;
+                const Rgb c = Unpack(row[x]);
+                Renderer::DrawRect(x, y, e - x, 1, Color(c.r, c.g, c.b), true);
+                x = e;
+            }
         }
     }
     for (const TextCmd &t : _text) {
+        if (t.y < 0 || t.y >= 240 || t.x >= sw) continue;
         int y = t.y;
-        Renderer::DrawSysString(t.s.c_str(), t.x, y, _w, Color(t.c.r, t.c.g, t.c.b));
+        Renderer::DrawSysString(t.s.c_str(), std::max(0, t.x), y, sw, Color(t.c.r, t.c.g, t.c.b));
     }
 }
 

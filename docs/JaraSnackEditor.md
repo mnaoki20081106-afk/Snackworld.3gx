@@ -187,3 +187,16 @@ RAM 検索で見つけた値を直接読む（実測 2026-11-30、開き直し�
 
 種類が 1 と 2、カーソル 0〜31、ハンドルのカテゴリが 6、その枠のスナックのハンドルと完全に一致した時だけ開く。
 画面を閉じた後もこの値が残るかは未確認（残る場合は他の画面で古いスナックが開いてしまうので、見分ける値を追加する）。
+
+## v1.0.34: 開いた瞬間に両画面が赤くなって落ちる件
+
+- 赤い両画面は CTRPF の `abort()`（`ScreenImpl::Flash(255,69,0)` → `ThreadExit`）。プラグインのスレッドが abort した後、
+  一時停止中のゲームスレッドが OSD フック（`OSDImpl::MainCallback`）から `HookContext::OriginalFunction` を呼び、
+  `HookManager::GetAsmWrapper` が見つからず `svcBreak`（Luma: PC=070E9540 svcBreak, LR=07038E80 GetAsmWrapper+0x2C）。
+- abort の元はヒープ不足（`operator new` 失敗）と判断: 3gx は MemorySize 5MiB、newlib ヒープは CTRPF 自身の分を引くと残りが少ない。
+  旧実装は画面ごとに u32 の Canvas（上 384KB + 下 307KB）を持ち、EditJara → GridPicker で二重になっていた（約 1.4MB）。
+- 対策:
+  - Canvas の画素を RGB565 の共有バッファ（サイズごとに 1 つ、計 約 346KB）にした。入れ子の画面が閉じたら `CanvasEpoch` が進み、下の画面は描き直す。
+  - Present は一時停止中の CTRPF 画面（RGB565 / 240px 列）へ直接コピー。
+  - 絵のキャッシュを 48/64/64/4 → 32/48/32/2 枚に減らした。
+  - 開く前に空きヒープを測り（`mallinfo().fordblks` + `fake_heap_end - sbrk(0)`）、足りなければ数値付きのメッセージを出して開かない。

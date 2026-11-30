@@ -14,15 +14,21 @@ extern const char *const kDataDir;        // /luma/plugins/00040000001C1800/jara
 
 struct EditorAssets {
     JaraTables t;
-    SpritePack jaraIcons{ 48 };           // jara_icons.bin  44x44 per jara id
-    SpritePack parts{ 64 };               // ui_parts.bin    tags, hearts, orbs, beans, technic icons
-    SpritePack faces{ 64 };               // snack_faces.bin 32x32 per param id
-    SpritePack cards{ 4 };                // snack_cards.bin 92x64 per param id
+    SpritePack jaraIcons{ 32 };           // jara_icons.bin  44x44 per jara id
+    SpritePack parts{ 48 };               // ui_parts.bin    tags, hearts, orbs, beans, technic icons
+    SpritePack faces{ 32 };               // snack_faces.bin 32x32 per param id
+    SpritePack cards{ 2 };                // snack_cards.bin 92x64 per param id
     bool tried = false;
     void Load();                          // once; missing files only disable their pictures
     std::string MissingList() const;
 };
 EditorAssets &Assets();
+
+// Free bytes left in the plugin heap (top of heap + free chunks). The editor needs about
+// 1.0 MB of tables, 0.35 MB of screen buffers and up to 0.5 MB of picture cache.
+size_t FreeHeapBytes();
+// false = not enough memory: shows a message with the numbers instead of letting an allocation abort the plugin
+bool EnsureEditorMemory();
 
 const char *ColorName(u32 colorId);       // 1 レッド .. 11 シルバー
 const char *RarityName(int idx);          // 0 プチレア .. 4 レジェンドレア

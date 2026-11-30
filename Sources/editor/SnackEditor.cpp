@@ -304,6 +304,7 @@ bool OpenSnackEditorAt(const CursorTarget &ct)
 {
     if (ct.Category() != snack::Category) return false;
     EditorAssets &A = Assets();
+    if (!EnsureEditorMemory()) return true;   // handled: message shown
     A.Load();
     SnackAccess acc;
     SnackSlot ss;
