@@ -5,7 +5,7 @@
 #include <string>
 
 extern "C" {
-    struct SwCursorRecord { u32 screen, index, kind; };
+    struct SwCursorRecord { u32 screen, index, kind, hitsItem, hitsMember, clears; };   // hits/clears: debug counters
     extern volatile SwCursorRecord g_swCursor;
 }
 

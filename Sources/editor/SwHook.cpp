@@ -8,7 +8,7 @@
 using CTRPluginFramework::Process;
 
 extern "C" {
-    volatile SwCursorRecord g_swCursor = { 0, 0, 0 };
+    volatile SwCursorRecord g_swCursor = { 0, 0, 0, 0, 0, 0 };
     void sw_stub_itemlist();
     void sw_stub_member();
     void sw_stub_dtor();
@@ -152,7 +152,8 @@ std::string CursorDebugLine()
         if (index < 4096) Process::Read32(screen + hook::ScreenItems + index * 4, item);
         if (IsHeapPtr(item)) Process::Read32(item, w0);
     }
-    return CTRPluginFramework::Utils::Format("hk%d k%lu scr%08lX vt%08lX i%lu/%lu it%08lX w%08lX", g_installed ? 1 : 0,
+    return CTRPluginFramework::Utils::Format("n%lu/%lu/%lu hk%d k%lu scr%08lX vt%08lX i%lu/%lu it%08lX w%08lX",
+        (unsigned long)g_swCursor.hitsItem, (unsigned long)g_swCursor.hitsMember, (unsigned long)g_swCursor.clears, g_installed ? 1 : 0,
         (unsigned long)kind, (unsigned long)screen, (unsigned long)vt, (unsigned long)index, (unsigned long)count,
         (unsigned long)item, (unsigned long)w0);
 }

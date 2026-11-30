@@ -15,6 +15,9 @@ sw_stub_itemlist:                      @ 0x47D4C8: r0 = cursor, r5 = screen
     str     r0, [r1, #4]
     mov     r2, #1
     str     r2, [r1, #8]
+    ldr     r2, [r1, #12]              @ hitsItem++
+    add     r2, r2, #1
+    str     r2, [r1, #12]
     pop     {r1, r2}
     add     r0, r5, r0, lsl #2         @ E0850100
     ldr     r5, [r0, #0xCD8]           @ E5905CD8
@@ -28,6 +31,9 @@ sw_stub_member:                        @ 0x523C20: r0 = cursor, r4 = screen
     str     r0, [r1, #4]
     mov     r2, #3
     str     r2, [r1, #8]
+    ldr     r2, [r1, #16]              @ hitsMember++
+    add     r2, r2, #1
+    str     r2, [r1, #16]
     pop     {r1, r2}
     add     r1, r4, #0xCD0             @ E2841ECD
     add     r0, r1, r0, lsl #2         @ E0810100
@@ -44,6 +50,9 @@ sw_stub_dtor:                          @ 0x40F944 (common screen destructor entr
     mov     r2, #0
     str     r2, [r1, #0]               @ recorded screen is being destroyed -> forget it
     str     r2, [r1, #8]
+    ldr     r2, [r1, #20]              @ clears++
+    add     r2, r2, #1
+    str     r2, [r1, #20]
     pop     {r1, r2}
 1:
     push    {r4, r5, r6, lr}           @ E92D4070
