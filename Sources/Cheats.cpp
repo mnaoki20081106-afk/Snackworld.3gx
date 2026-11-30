@@ -281,6 +281,20 @@ void InstantSkill(MenuEntry *entry) {
     u32 rec = GetPlayerRecord();
     if (rec)
         Process::WriteFloat(rec + 0x918, entry->IsActivated() ? sSkillSpeed : 1.0f);
+
+    // 試験: 技の終わりにモーションのアクション（付いているエフェクト）を常に止めない。止めなかったら画面に出す
+    static u32 sLastKept = 0;
+    if (!entry->IsActivated()) {
+        Process::Write8(Addr::InstantKeepTest, 0);
+        return;
+    }
+    Process::Write8(Addr::InstantKeepTest, 1);
+    u32 kept = 0;
+    if (Process::Read32(Addr::InstantKeptLog, kept) && kept != sLastKept) {
+        if (sLastKept != 0 || kept == 1)
+            OSD::Notify(Utils::Format("即技: 技の終わりで止めずに残した (%u)", kept));
+        sLastKept = kept;
+    }
 }
 
 void InstantSkillMenu(MenuEntry *entry) {
