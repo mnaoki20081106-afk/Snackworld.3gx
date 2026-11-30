@@ -54,19 +54,20 @@ MenuEntry *sSnackEntry = nullptr;
 void SplitEntry(MenuEntry *entry, bool forJara)
 {
     if (!CursorHooksInstalled()) InstallCursorHooks();
+    MenuEntry *other = forJara ? sSnackEntry : sJaraEntry;
+    bool otherOn = other != nullptr && other->IsActivated();
+    if (forJara || !otherOn) PollCursorSources();          // 両方 ON のときはジャラ側だけが数える（1 フレーム 1 回）
     if (!entry->Hotkeys[0].IsPressed()) return;
     if (!IsSupportedBuild()) { MessageBox("非対応のバージョンです (Update版 code.bin 専用)")(); return; }
 
-    MenuEntry *other = forJara ? sSnackEntry : sJaraEntry;
-    bool otherOn = other != nullptr && other->IsActivated();
-
-    CursorTarget ct;
-    if (ReadCursorTarget(ct)) {
+    // 最後に動いた所（一覧のフック / ホルダー / おとも）から順に試す。開けなければ次へ
+    const std::vector<CursorTarget> targets = ReadCursorTargets();
+    for (const CursorTarget &ct : targets) {
         if (forJara && ct.Category() == inv::CatJara && OpenJaraEditorAt(ct)) return;
         if (!forJara && ct.Category() == snack::Category && OpenSnackEditorAt(ct)) return;
-        // もう片方のエディターが開く物なら、そっちに任せる
-        if (otherOn && ct.Category() == (forJara ? snack::Category : inv::CatJara)) return;
     }
+    // いちばん新しいものがもう片方のエディターの物なら、そっちに任せる
+    if (otherOn && !targets.empty() && targets[0].Category() == (forJara ? snack::Category : inv::CatJara)) return;
     // カーソルの物が分からない画面（アイテムリスト等）: 所持一覧から選ぶ。両方 ON のときはジャラ側が担当
     if (!forJara && otherOn) return;
     OSD::Notify("Cursor not found: " + CursorDebugLine());   // OSD は日本語が化けるので英字。報告用の値

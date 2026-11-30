@@ -3,6 +3,7 @@
 
 #include <3ds/types.h>
 #include <string>
+#include <vector>
 
 extern "C" {
     struct SwCursorRecord { u32 screen, index, kind, hitsItem, hitsMember, clears, hitsParty; };   // hits/clears: debug counters
@@ -29,6 +30,13 @@ bool CursorHooksInstalled();
 // Reads the screen recorded by the hooks, else the jara holder's script variables (hook::Holder*): vtable must match the kind, index < +0xCD4,
 // handle = *(u32 *)items[index]. False when nothing usable is recorded.
 bool ReadCursorTarget(CursorTarget &out);
+
+// Call every frame (entry function): notes which source changed most recently
+// (hook stubs fired / holder variables changed / party variables changed).
+void PollCursorSources();
+// Every source that currently gives a target, most recently changed first. The caller tries them in order:
+// a list screen left alive behind the holder must not win over the holder the player is looking at.
+std::vector<CursorTarget> ReadCursorTargets();
 
 // One line for an OSD notify (English): what the hooks recorded and why it was rejected.
 std::string CursorDebugLine();

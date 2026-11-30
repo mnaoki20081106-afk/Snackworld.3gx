@@ -3,6 +3,7 @@
 #include "JaraData.hpp"
 #include "SwGame.hpp"
 #include <CTRPluginFramework.hpp>
+#include <algorithm>
 #include <cstdint>
 
 using CTRPluginFramework::Process;
@@ -144,10 +145,55 @@ static bool ReadCursorTargetHook(CursorTarget &out)
     return true;
 }
 
+namespace {
+u32 sFrame = 0;
+u32 sLastHits = 0xFFFFFFFF, sLastHolder = 0xFFFFFFFF, sLastHolderCur = 0xFFFFFFFF, sLastParty = 0xFFFFFFFF;
+u32 sStamp[3] = { 0, 0, 0 };   // 0 hook, 1 holder, 2 party
+}
+
+void PollCursorSources()
+{
+    ++sFrame;
+    const u32 hits = g_swCursor.hitsItem + g_swCursor.hitsMember + g_swCursor.hitsParty;
+    if (hits != sLastHits) { if (sLastHits != 0xFFFFFFFF) sStamp[0] = sFrame; sLastHits = hits; }
+    u32 h = 0, c = 0;
+    Process::Read32(hook::HolderHandleVar, h);
+    Process::Read32(hook::HolderCursorVar, c);
+    if (h != sLastHolder || c != sLastHolderCur) {
+        if (sLastHolder != 0xFFFFFFFF) sStamp[1] = sFrame;
+        sLastHolder = h; sLastHolderCur = c;
+    }
+    u32 p = 0;
+    Process::Read32(hook::PartyHandleVar, p);
+    if (p != sLastParty) { if (sLastParty != 0xFFFFFFFF) sStamp[2] = sFrame; sLastParty = p; }
+}
+
+std::vector<CursorTarget> ReadCursorTargets()
+{
+    struct Cand { u32 stamp; CursorTarget t; };
+    std::vector<Cand> c;
+    CursorTarget t;
+    if (ReadCursorTargetHook(t)) c.push_back({ sStamp[0], t });
+    if (ReadHolderTarget(t)) c.push_back({ sStamp[1], t });
+    if (ReadPartyTarget(t)) c.push_back({ sStamp[2], t });
+    std::stable_sort(c.begin(), c.end(), [](const Cand &a, const Cand &b) { return a.stamp > b.stamp; });
+    std::vector<CursorTarget> out;
+    for (const Cand &x : c) {
+        bool dup = false;
+        for (const CursorTarget &y : out) if (y.handle == x.t.handle) dup = true;
+        if (!dup) out.push_back(x.t);
+    }
+    return out;
+}
+
 std::string g_openWhy;
 
 std::string CursorDebugLine()
 {
+    u32 hc = 0, hh = 0, hcopy = 0;
+    Process::Read32(hook::HolderCursorVar, hc); Process::Read32(hook::HolderHandleVar, hh); Process::Read32(hook::HolderHandleCopy, hcopy);
+    const std::string holder = CTRPluginFramework::Utils::Format(" | hold c%lu h%08lX cp%08lX st%lu/%lu/%lu", (unsigned long)hc,
+        (unsigned long)hh, (unsigned long)hcopy, (unsigned long)sStamp[0], (unsigned long)sStamp[1], (unsigned long)sStamp[2]);
     const u32 screen = g_swCursor.screen, index = g_swCursor.index, kind = g_swCursor.kind;
     u32 vt = 0, count = 0, item = 0, w0 = 0;
     if (screen && IsHeapPtr(screen)) {
@@ -160,7 +206,7 @@ std::string CursorDebugLine()
         (unsigned long)g_swCursor.hitsItem, (unsigned long)g_swCursor.hitsMember, (unsigned long)g_swCursor.clears,
         (unsigned long)g_swCursor.hitsParty, g_installed ? 1 : 0,
         (unsigned long)kind, (unsigned long)screen, (unsigned long)vt, (unsigned long)index, (unsigned long)count,
-        (unsigned long)item, (unsigned long)w0);
+        (unsigned long)item, (unsigned long)w0) + holder;
 }
 
 } // namespace sw
