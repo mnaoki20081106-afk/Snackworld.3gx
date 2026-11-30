@@ -2,6 +2,7 @@
 #pragma once
 
 #include <3ds/types.h>
+#include <string>
 
 extern "C" {
     struct SwCursorRecord { u32 screen, index, kind; };
@@ -28,5 +29,8 @@ bool CursorHooksInstalled();
 // Reads the screen recorded by the hooks, else the jara holder's script variables (hook::Holder*): vtable must match the kind, index < +0xCD4,
 // handle = *(u32 *)items[index]. False when nothing usable is recorded.
 bool ReadCursorTarget(CursorTarget &out);
+
+// One line for an OSD notify (English): what the hooks recorded and why it was rejected.
+std::string CursorDebugLine();
 
 } // namespace sw

@@ -442,8 +442,6 @@ void EditJara(JaraAccess &acc, JaraSlot s)
 
 } // namespace
 
-// 所持ジャラ一覧から選ぶ画面（PickOwned）は残してあるが、今は呼ばない。
-[[maybe_unused]] static int (*const kOwnedListUnused)(const std::vector<JaraSlot> &, u32) = PickOwned;
 
 bool OpenJaraEditorAt(const CursorTarget &ct)
 {
@@ -459,6 +457,30 @@ bool OpenJaraEditorAt(const CursorTarget &ct)
     EditJara(acc, js);
     Process::Play();
     return true;
+}
+
+void OpenJaraEditorFromList()
+{
+    EditorAssets &A = Assets();
+    if (!EnsureEditorMemory()) return;
+    A.Load();
+    JaraAccess acc;
+    std::vector<JaraSlot> owned;
+    if (!acc.Refresh() || !acc.ListOwned(owned) || owned.empty()) {
+        MessageBox("所持ジャラが読めません")();
+        return;
+    }
+    Process::Pause();
+    u32 last = 0;
+    for (;;) {
+        const int i = PickOwned(owned, last);
+        if (i < 0) break;
+        last = owned[i].slot + 1;
+        EditJara(acc, owned[i]);
+        owned.clear();
+        if (!acc.Refresh() || !acc.ListOwned(owned) || owned.empty()) break;   // re-read: the edit may have changed it
+    }
+    Process::Play();
 }
 
 } // namespace sw

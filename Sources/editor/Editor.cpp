@@ -66,10 +66,18 @@ void SplitEntry(MenuEntry *entry, bool forJara)
         // もう片方のエディターが開く物なら、そっちに任せる
         if (otherOn && ct.Category() == (forJara ? snack::Category : inv::CatJara)) return;
     }
-    // 両方 ON のときは、通知はジャラ側だけが出す
+    // カーソルの物が分からない画面（アイテムリスト等）: 所持一覧から選ぶ。両方 ON のときはジャラ側が担当
     if (!forJara && otherOn) return;
-    OSD::Notify(forJara ? (otherOn ? "Put the cursor on a jara or a snack first" : "Put the cursor on a jara first")
-                        : "Put the cursor on a snack first"); // OSD は日本語が化けるので英字
+    OSD::Notify("Cursor not found: " + CursorDebugLine());   // OSD は日本語が化けるので英字。報告用の値
+    bool jara = forJara;
+    if (otherOn) {   // 両方 ON: どちらの一覧か選ぶ
+        Keyboard kb("カーソルの物が分かりませんでした。\n所持一覧から選びます。", { "ジャラ", "スナック" });
+        const int r = kb.Open();
+        if (r < 0) return;
+        jara = r == 0;
+    }
+    if (jara) OpenJaraEditorFromList();
+    else OpenSnackEditorFromList();
 }
 
 void JaraEditorEntry(MenuEntry *entry)  { SplitEntry(entry, true); }

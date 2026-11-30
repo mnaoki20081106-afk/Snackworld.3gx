@@ -298,7 +298,6 @@ void EditSnack(SnackAccess &acc, SnackSlot s)
 
 } // namespace
 
-[[maybe_unused]] static int (*const kOwnedSnackUnused)(const std::vector<SnackSlot> &, u32) = PickOwnedSnack;
 
 bool OpenSnackEditorAt(const CursorTarget &ct)
 {
@@ -314,6 +313,30 @@ bool OpenSnackEditorAt(const CursorTarget &ct)
     EditSnack(acc, ss);
     Process::Play();
     return true;
+}
+
+void OpenSnackEditorFromList()
+{
+    EditorAssets &A = Assets();
+    if (!EnsureEditorMemory()) return;
+    A.Load();
+    SnackAccess acc;
+    std::vector<SnackSlot> owned;
+    if (!acc.Refresh() || !acc.ListOwned(owned) || owned.empty()) {
+        MessageBox("所持スナックが読めません")();
+        return;
+    }
+    Process::Pause();
+    u32 last = 0;
+    for (;;) {
+        const int i = PickOwnedSnack(owned, last);
+        if (i < 0) break;
+        last = owned[i].slot + 1;
+        EditSnack(acc, owned[i]);
+        owned.clear();
+        if (!acc.Refresh() || !acc.ListOwned(owned) || owned.empty()) break;
+    }
+    Process::Play();
 }
 
 } // namespace sw

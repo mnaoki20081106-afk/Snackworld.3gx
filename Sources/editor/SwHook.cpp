@@ -140,4 +140,19 @@ static bool ReadCursorTargetHook(CursorTarget &out)
     return true;
 }
 
+std::string CursorDebugLine()
+{
+    const u32 screen = g_swCursor.screen, index = g_swCursor.index, kind = g_swCursor.kind;
+    u32 vt = 0, count = 0, item = 0, w0 = 0;
+    if (screen && IsHeapPtr(screen)) {
+        Process::Read32(screen, vt);
+        Process::Read32(screen + hook::ScreenCount, count);
+        if (index < 4096) Process::Read32(screen + hook::ScreenItems + index * 4, item);
+        if (IsHeapPtr(item)) Process::Read32(item, w0);
+    }
+    return CTRPluginFramework::Utils::Format("hk%d k%lu scr%08lX vt%08lX i%lu/%lu it%08lX w%08lX", g_installed ? 1 : 0,
+        (unsigned long)kind, (unsigned long)screen, (unsigned long)vt, (unsigned long)index, (unsigned long)count,
+        (unsigned long)item, (unsigned long)w0);
+}
+
 } // namespace sw
