@@ -105,8 +105,9 @@ static CodePatch sKeepHook2(0x004E3528, {MakeBL(0x004E3528, kKeepCaveEntry2)});
 // 自分の技なら ×[0x8B8F10] にする。攻撃(段階4 0x4A40FC)は [技コマンド+0x5C] のままなので、ビームなどは通常の長さ
 static CodePatch sMotionCave(kMotionCaveAddr, kMotionCave, COUNT_OF(kMotionCave));
 static CodePatch sMotionHook(0x004911F8, {MakeBL(0x004911F8, kMotionCaveAddr)});
-// 技の終了 0x4E31C0 の 0x4E33D8 で、技のアクション（モーションと攻撃）をまとめて止める 0x5C783C を、自分の技なら呼ばない。
-// 技はモーションの終わりで終わるので、モーションを速くしてもビームや斬撃飛ばしは自分の長さまで残る
+// 技の終了 0x4E31C0 の 0x4E33D8: 0x5C783C は技のモーションのアクション（と付いている音・タイマー・エフェクト）を止める。
+// 自分の技で、モーションが自然に終わったときだけ呼ばない（ビームが付いていても切れない）。
+// 連発や回避で上書きされたときは普通に止めるので、古いモーションが残らない
 static CodePatch sExitCave(kExitCaveAddr, kExitCave, COUNT_OF(kExitCave));
 static CodePatch sExitHook(0x004E33D8, {MakeBL(0x004E33D8, kExitCaveAddr)});
 static PatchSet  sSkipSet{&sSkipCave, &sKeepCave, &sMotionCave, &sExitCave, &sSkipHook1, &sSkipHook2,

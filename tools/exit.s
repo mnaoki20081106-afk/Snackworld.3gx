@@ -1,8 +1,10 @@
-@ 即技発動: let the player's attacks outlive the skill.
-@ cave @ 0x792E74. replaces `bl 0x5C783C` at 0x4E33D8 in the skill exit 0x4E31C0.
-@ 0x5C783C(action mgr, command id, 1) stops every action object of the command
-@ (the motion and the attacks made by 0x4A40FC, e.g. beams and flying slashes).
-@ r4 = owner record. if 即技 is on and the owner is the player: skip it, so the attacks run to their own end.
+@ 即技発動: let the player's attacks outlive the skill, without breaking rapid fire.
+@ cave @ 0x792500. replaces `bl 0x5C783C` at 0x4E33D8 in the skill exit 0x4E31C0.
+@ 0x5C783C(action mgr, key, 1) stops the one action with this key = the skill's motion action
+@ (and its sounds, timers and effects). r4 = owner record, r6 = key, r8 = battle mgr.
+@ skip it only when 即技 is on, the owner is the player, and the motion ended by itself
+@ (the chara's current motion 0x6F0A1C(mgr+0x7EA5C, record+0x10) still has this key, same test as 0x4ABDD8).
+@ if the motion was overridden (rapid fire, dodge, hit), stop it as usual.
 .arm
 .syntax unified
 exitcave:
@@ -11,13 +13,7 @@ exitcave:
   ldrb r12,[r12]
   cmp r12,#0
   beq call
-  ldr r0,=0x804CA8
-  ldr r0,[r0]
-  cmp r0,#0
-  beq call
-  ldr r0,[r0]
-  cmp r0,#0
-  beq call
+  mov r0,r8
   ldr r12,=0x4CA258
   blx r12
   cmp r0,#0
@@ -25,6 +21,16 @@ exitcave:
   ldrsh r0,[r0]
   ldrsh r1,[r4]
   cmp r0,r1
+  bne call
+  ldr r0,=0x7EA5C
+  add r0,r8,r0
+  add r1,r4,#0x10
+  ldr r12,=0x6F0A1C
+  blx r12
+  cmp r0,#0
+  beq call
+  ldr r0,[r0]
+  cmp r0,r6
   bne call
   ldr r0,=0x8B8FDC          @ log: skipped
   ldr r1,[r0]
