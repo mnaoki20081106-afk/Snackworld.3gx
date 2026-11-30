@@ -8,10 +8,11 @@
 using CTRPluginFramework::Process;
 
 extern "C" {
-    volatile SwCursorRecord g_swCursor = { 0, 0, 0, 0, 0, 0 };
+    volatile SwCursorRecord g_swCursor = { 0, 0, 0, 0, 0, 0, 0 };
     void sw_stub_itemlist();
     void sw_stub_member();
     void sw_stub_dtor();
+    void sw_stub_party();
 }
 
 namespace sw {
@@ -32,6 +33,7 @@ const Site kSites[] = {
     { 0x0047D4C8, 0xE0850100, 0xE5905CD8, sw_stub_itemlist, "ywCLoopMenuItem (実測)" },
     { 0x00523C20, 0xE2841ECD, 0xE0810100, sw_stub_member,   "ywCLoopMenuMember (実測: スナック一覧でだけ止まる)" },
     { 0x0040F944, 0xE92D4070, 0xE1A04000, sw_stub_dtor,     "screen dtor (ROM)" },
+    { 0x005C2B68, 0xE0850100, 0xE5905CD8, sw_stub_party,    "list 0x5C29EC (vt 0x7E1C08): おとも / ポケット候補 (ROM, 未実測)" },
 };
 
 bool g_installed = false;
@@ -40,7 +42,7 @@ bool g_installed = false;
 
 int InstallCursorHooks()
 {
-    if (g_installed) return 3;
+    if (g_installed) return (int)(sizeof(kSites) / sizeof(kSites[0]));
     if (!IsSupportedBuild()) return 0;
     for (const Site &s : kSites) {
         u32 a = 0, b = 0;
@@ -55,7 +57,7 @@ int InstallCursorHooks()
         Process::Patch(s.addr, kLdrPcPc4);
     }
     g_installed = true;
-    return 3;
+    return (int)(sizeof(kSites) / sizeof(kSites[0]));
 }
 
 void RemoveCursorHooks()
@@ -113,6 +115,7 @@ static bool ReadCursorTargetHook(CursorTarget &out)
     case CursorKind::ItemList:   want = hook::ItemListVt; break;
     case CursorKind::JaraHolder: want = hook::HolderVt;   break;
     case CursorKind::MemberList: want = hook::MemberVt;   break;
+    case CursorKind::PartyList:  want = hook::PartyListVt; break;
     default: return false;
     }
     u32 vt = 0, count = 0, item = 0, handle = 0;
@@ -133,6 +136,7 @@ static bool ReadCursorTargetHook(CursorTarget &out)
     if (IsHeapPtr(item) && Process::Read32(item, first) && catOk(first)) handle = first;
     else if (IsHeapPtr(item) && fromObj(first)) {}
     else if (fromObj(item)) {}
+    else if (IsHeapPtr(item) && Process::Read32(item + 4, first) && catOk(first)) handle = first;   // list 0x5C29EC: item+4 = handle
     else if (catOk(item)) handle = item;
     else return false;
     out.kind = (CursorKind)kind;
@@ -152,8 +156,9 @@ std::string CursorDebugLine()
         if (index < 4096) Process::Read32(screen + hook::ScreenItems + index * 4, item);
         if (IsHeapPtr(item)) Process::Read32(item, w0);
     }
-    return CTRPluginFramework::Utils::Format("n%lu/%lu/%lu hk%d k%lu scr%08lX vt%08lX i%lu/%lu it%08lX w%08lX",
-        (unsigned long)g_swCursor.hitsItem, (unsigned long)g_swCursor.hitsMember, (unsigned long)g_swCursor.clears, g_installed ? 1 : 0,
+    return CTRPluginFramework::Utils::Format("n%lu/%lu/%lu/%lu hk%d k%lu scr%08lX vt%08lX i%lu/%lu it%08lX w%08lX",
+        (unsigned long)g_swCursor.hitsItem, (unsigned long)g_swCursor.hitsMember, (unsigned long)g_swCursor.clears,
+        (unsigned long)g_swCursor.hitsParty, g_installed ? 1 : 0,
         (unsigned long)kind, (unsigned long)screen, (unsigned long)vt, (unsigned long)index, (unsigned long)count,
         (unsigned long)item, (unsigned long)w0);
 }

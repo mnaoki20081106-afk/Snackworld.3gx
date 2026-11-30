@@ -39,6 +39,22 @@ sw_stub_member:                        @ 0x523C20: r0 = cursor, r4 = screen
     add     r0, r1, r0, lsl #2         @ E0810100
     ldr     pc, =0x00523C28
 
+    .global sw_stub_party
+sw_stub_party:                         @ 0x5C2B68: r0 = cursor, r5 = screen (list class 0x5C29EC)
+    push    {r1, r2}
+    ldr     r1, =g_swCursor
+    str     r5, [r1, #0]
+    str     r0, [r1, #4]
+    mov     r2, #5
+    str     r2, [r1, #8]
+    ldr     r2, [r1, #24]              @ hitsParty++
+    add     r2, r2, #1
+    str     r2, [r1, #24]
+    pop     {r1, r2}
+    add     r0, r5, r0, lsl #2         @ E0850100
+    ldr     r5, [r0, #0xCD8]           @ E5905CD8
+    ldr     pc, =0x005C2B70
+
     .global sw_stub_dtor
 sw_stub_dtor:                          @ 0x40F944 (common screen destructor entry): r0 = this
     ldr     r12, =g_swCursor           @ r12 / flags are free at function entry (AAPCS)

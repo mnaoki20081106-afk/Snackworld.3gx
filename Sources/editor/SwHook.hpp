@@ -5,13 +5,13 @@
 #include <string>
 
 extern "C" {
-    struct SwCursorRecord { u32 screen, index, kind, hitsItem, hitsMember, clears; };   // hits/clears: debug counters
+    struct SwCursorRecord { u32 screen, index, kind, hitsItem, hitsMember, clears, hitsParty; };   // hits/clears: debug counters
     extern volatile SwCursorRecord g_swCursor;
 }
 
 namespace sw {
 
-enum class CursorKind : u32 { None = 0, ItemList = 1, JaraHolder = 2, MemberList = 3, PartySnack = 4 };
+enum class CursorKind : u32 { None = 0, ItemList = 1, JaraHolder = 2, MemberList = 3, PartySnack = 4, PartyList = 5 };
 
 struct CursorTarget {
     CursorKind kind = CursorKind::None;
@@ -21,7 +21,7 @@ struct CursorTarget {
 };
 
 // Patches the 3 sites (2 instructions each): item list 0x47D4C8, snack list 0x523C20, screen dtor 0x40F944. Every site is checked against its original words first;
-// if any differs nothing is written. Returns the number of sites installed (0 or 3).
+// if any differs nothing is written. Returns the number of sites installed (0 or all).
 int  InstallCursorHooks();
 void RemoveCursorHooks();
 bool CursorHooksInstalled();
