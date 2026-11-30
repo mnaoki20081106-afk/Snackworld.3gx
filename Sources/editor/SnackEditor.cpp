@@ -312,6 +312,7 @@ bool OpenSnackEditorAt(const CursorTarget &ct)
     Process::Pause();
     EditSnack(acc, ss);
     Process::Play();
+    ReleaseEditorMemory();
     return true;
 }
 
@@ -337,6 +338,7 @@ void OpenSnackEditorFromList()
         if (!acc.Refresh() || !acc.ListOwned(owned) || owned.empty()) break;
     }
     Process::Play();
+    ReleaseEditorMemory();
 }
 
 } // namespace sw

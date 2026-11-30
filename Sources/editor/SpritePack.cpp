@@ -34,6 +34,14 @@ bool SpritePack::Open(const std::string &path)
     return true;
 }
 
+void SpritePack::Close()
+{
+    _ok = false;
+    std::unordered_map<std::string, Entry>().swap(_index);
+    _lru.clear();
+    std::string().swap(_path);
+}
+
 const Sprite *SpritePack::Get(const std::string &key)
 {
     if (!_ok) return nullptr;

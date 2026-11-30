@@ -456,6 +456,7 @@ bool OpenJaraEditorAt(const CursorTarget &ct)
     Process::Pause();
     EditJara(acc, js);
     Process::Play();
+    ReleaseEditorMemory();
     return true;
 }
 
@@ -481,6 +482,7 @@ void OpenJaraEditorFromList()
         if (!acc.Refresh() || !acc.ListOwned(owned) || owned.empty()) break;   // re-read: the edit may have changed it
     }
     Process::Play();
+    ReleaseEditorMemory();
 }
 
 } // namespace sw

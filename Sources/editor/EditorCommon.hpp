@@ -20,6 +20,7 @@ struct EditorAssets {
     SpritePack cards{ 2 };                // snack_cards.bin 92x64 per param id
     bool tried = false;
     void Load();                          // once; missing files only disable their pictures
+    void Unload();                        // frees tables and picture caches (Load reads them again)
     std::string MissingList() const;
 };
 EditorAssets &Assets();
@@ -29,6 +30,9 @@ EditorAssets &Assets();
 size_t FreeHeapBytes();
 // false = not enough memory: shows a message with the numbers instead of letting an allocation abort the plugin
 bool EnsureEditorMemory();
+// After an editor closes (game playing again): give tables, pictures and screen buffers back to the heap,
+// so the rest of the plugin (updater, keyboard, CTRPF tools) has the memory again.
+void ReleaseEditorMemory();
 
 const char *ColorName(u32 colorId);       // 1 レッド .. 11 シルバー
 const char *RarityName(int idx);          // 0 プチレア .. 4 レジェンドレア

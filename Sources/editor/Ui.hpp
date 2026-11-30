@@ -125,6 +125,8 @@ int MoveFocus(const std::vector<Rect> &rects, int cur, int dx, int dy);
 // Bumped whenever a Canvas goes away (a nested screen closed): the screens share one pixel buffer per size,
 // so the screen underneath has to draw itself again.
 u32 CanvasEpoch();
+// Frees the shared pixel buffers. Only when no Canvas exists (editor closed).
+void ReleaseCanvasBuffers();
 
 struct Redraw {
     int left = 2;

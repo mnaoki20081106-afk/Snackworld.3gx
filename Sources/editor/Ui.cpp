@@ -61,6 +61,11 @@ u16 *SharedPixels(int w, int h)
 
 u32 CanvasEpoch() { return g_canvasEpoch; }
 
+void ReleaseCanvasBuffers()
+{
+    for (SharedBuf &b : g_bufs) { b.w = b.h = 0; std::vector<u16>().swap(b.px); }
+}
+
 Canvas::Canvas(int w, int h) : _w(w), _h(h), _px(SharedPixels(w, h)) {}
 Canvas::~Canvas() { ++g_canvasEpoch; }
 

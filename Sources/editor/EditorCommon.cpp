@@ -51,6 +51,19 @@ void EditorAssets::Load()
     cards.Open(d + "snack_cards.bin");
 }
 
+void EditorAssets::Unload()
+{
+    t = JaraTables();
+    jaraIcons.Close(); parts.Close(); faces.Close(); cards.Close();
+    tried = false;
+}
+
+void ReleaseEditorMemory()
+{
+    Assets().Unload();
+    ReleaseCanvasBuffers();
+}
+
 std::string EditorAssets::MissingList() const
 {
     std::string m;

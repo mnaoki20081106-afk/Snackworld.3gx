@@ -23,6 +23,7 @@ class SpritePack {
 public:
     explicit SpritePack(size_t cacheEntries = 64) : _cap(cacheEntries) {}
     bool Open(const std::string &path);
+    void Close();                                       // frees the index and the cache
     bool Loaded() const { return _ok; }
     bool Has(const std::string &key) const { return _index.count(key) != 0; }
     const Sprite *Get(const std::string &key);          // nullptr if missing / read error
