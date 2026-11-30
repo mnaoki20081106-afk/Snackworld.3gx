@@ -312,14 +312,12 @@ static bool DownloadVerified(const std::string &url, const std::string &dest, co
     return false;
 }
 
-// 変換辞書（kanji-list.txt）が latest.txt の内容と違うか
-static bool DictNeedsUpdate(const LatestInfo &info) {
-    if (info.dictSize == 0)
-        return false;
+// path のファイルが size / sha256 と違うか（無ければ違う）
+static bool FileDiffers(const std::string &path, u32 size, const std::string &sha256) {
     File file;
-    if (File::Open(file, kDictFile, File::READ) != File::OPResult::SUCCESS)
+    if (File::Open(file, path, File::READ) != File::OPResult::SUCCESS)
         return true;
-    if (file.GetSize() != info.dictSize)
+    if (file.GetSize() != size)
         return true;
     Sha256              hash;
     std::vector<char>   buf(0x4000);
@@ -331,7 +329,99 @@ static bool DictNeedsUpdate(const LatestInfo &info) {
         hash.Update(buf.data(), n);
         left -= n;
     }
-    return hash.HexDigest() != info.dictSha256;
+    return hash.HexDigest() != sha256;
+}
+
+// 変換辞書（kanji-list.txt）が latest.txt の内容と違うか
+static bool DictNeedsUpdate(const LatestInfo &info) {
+    return info.dictSize != 0 && FileDiffers(kDictFile, info.dictSize, info.dictSha256);
+}
+
+// ---------------------------------------------------------------------------
+// 追加データ（ジャラ / スナックエディターの表と画像）: data-manifest.txt の各行
+//   <置き場所（3gx からの相対パス）> <TAB> <SHA-256> <TAB> <サイズ>
+// ファイルは Release の同じ名前（パスの最後の部分）から取る
+// ---------------------------------------------------------------------------
+struct DataFile {
+    std::string path;
+    std::string sha256;
+    u32         size = 0;
+};
+
+static bool FetchManifest(bool verify, std::vector<DataFile> &files) {
+    std::string text;
+    Sink        sink;
+    sink.text = &text;
+    long     status = 0;
+    CURLcode res = HttpGet(std::string(kReleaseBase) + kDataManifest, sink, verify, status);
+    for (int retry = 0; retry < 2 && IsRetryable(res); retry++) {
+        svcSleepThread(1000000000LL);
+        text.clear();
+        sink = Sink();
+        sink.text = &text;
+        res = HttpGet(std::string(kReleaseBase) + kDataManifest, sink, verify, status);
+    }
+    if (res != CURLE_OK || status != 200)
+        return false;
+    size_t start = 0;
+    while (start < text.size()) {
+        size_t nl = text.find('\n', start);
+        std::string line = Trim(text.substr(start, nl == std::string::npos ? std::string::npos : nl - start));
+        start = nl == std::string::npos ? text.size() : nl + 1;
+        size_t t1 = line.find('\t'), t2 = t1 == std::string::npos ? t1 : line.find('\t', t1 + 1);
+        if (t2 == std::string::npos)
+            continue;
+        DataFile f;
+        f.path = line.substr(0, t1);
+        f.sha256 = line.substr(t1 + 1, t2 - t1 - 1);
+        ToLowerHex(f.sha256);
+        f.size = static_cast<u32>(std::strtoul(line.c_str() + t2 + 1, nullptr, 10));
+        // 3gx の場所より上や絶対パスには書かない
+        if (f.path.empty() || f.path[0] == '/' || f.path.find("..") != std::string::npos || f.sha256.size() != 64 || f.size == 0)
+            continue;
+        files.push_back(f);
+    }
+    return true;
+}
+
+static std::vector<DataFile> DataNeedingUpdate(const std::vector<DataFile> &files) {
+    std::vector<DataFile> out;
+    for (const DataFile &f : files)
+        if (FileDiffers(f.path, f.size, f.sha256))
+            out.push_back(f);
+    return out;
+}
+
+static u32 TotalSize(const std::vector<DataFile> &files) {
+    u32 n = 0;
+    for (const DataFile &f : files)
+        n += f.size;
+    return n;
+}
+
+static bool UpdateData(const std::vector<DataFile> &files, bool verify, std::string &error) {
+    for (const DataFile &f : files) {
+        size_t slash = f.path.rfind('/');
+        if (slash != std::string::npos) {
+            std::string dir = f.path.substr(0, slash);
+            if (Directory::IsExists(dir) != 1)
+                Directory::Create(dir);
+        }
+        std::string name = slash == std::string::npos ? f.path : f.path.substr(slash + 1);
+        OSD::Notify("Downloading " + name + "..."); // OSD は日本語が化けるので英字
+        if (!DownloadVerified(std::string(kReleaseBase) + name, f.path, f.sha256, f.size, verify, error)) {
+            error = name + ": " + error;
+            return false;
+        }
+        const std::string tmp = f.path + ".new";
+        if (File::Exists(f.path) == 1)
+            File::Remove(f.path);
+        if (File::Rename(tmp, f.path) != File::OPResult::SUCCESS) {
+            error = name + " を配置できませんでした";
+            return false;
+        }
+    }
+    return true;
 }
 
 static bool UpdateDict(const LatestInfo &info, bool verify, std::string &error) {
@@ -395,21 +485,31 @@ void Run(MenuEntry *entry) {
         return;
     }
 
-    // 2. バージョン確認（3gx が最新でも、変換辞書が無い・古いときは辞書だけ取る）
-    bool needDict = DictNeedsUpdate(info);
+    // 2. バージョン確認（3gx が最新でも、変換辞書や追加データが無い・古いときはそれだけ取る）
+    bool                  needDict = DictNeedsUpdate(info);
+    std::vector<DataFile> manifest, needData;
+    if (FetchManifest(verify, manifest))
+        needData = DataNeedingUpdate(manifest);
     if (info.version == PLUGIN_VERSION) {
-        if (!needDict) {
+        if (!needDict && needData.empty()) {
             MessageBox("アップデート", Utils::Format("最新版です (%s)", PLUGIN_VERSION))();
             return;
         }
-        if (!MessageBox("アップデート", "3gxは最新版です。\n日本語入力の変換辞書（kanji-list.txt）を取得しますか？\n（約2MB）",
+        u32 bytes = TotalSize(needData) + (needDict ? info.dictSize : 0);
+        if (!MessageBox("アップデート",
+                        Utils::Format("3gxは最新版です。\n変換辞書・エディターのデータ（%u件、約%luKB）を取得しますか？",
+                                      (unsigned)(needData.size() + (needDict ? 1 : 0)), (unsigned long)(bytes / 1024)),
                         DialogType::DialogYesNo)())
             return;
-        if (!UpdateDict(info, verify, error)) {
+        if (needDict && !UpdateDict(info, verify, error)) {
             MessageBox("アップデート", error)();
             return;
         }
-        MessageBox("アップデート", "kanji-list.txt を取得しました")();
+        if (!UpdateData(needData, verify, error)) {
+            MessageBox("アップデート", error)();
+            return;
+        }
+        MessageBox("アップデート", "データを取得しました")();
         return;
     }
     if (!MessageBox("アップデート",
@@ -433,13 +533,19 @@ void Run(MenuEntry *entry) {
         return;
     }
 
-    // 5. 変換辞書
+    // 5. 変換辞書と追加データ
     std::string dictNote;
     if (needDict) {
         if (UpdateDict(info, verify, error))
             dictNote = "\n変換辞書（kanji-list.txt）も更新しました";
         else
             dictNote = "\n変換辞書は更新できませんでした: " + error;
+    }
+    if (!needData.empty()) {
+        if (UpdateData(needData, verify, error))
+            dictNote += Utils::Format("\nエディターのデータ（%u件）も更新しました", (unsigned)needData.size());
+        else
+            dictNote += "\nエディターのデータは更新できませんでした: " + error;
     }
 
     if (MessageBox("アップデート",

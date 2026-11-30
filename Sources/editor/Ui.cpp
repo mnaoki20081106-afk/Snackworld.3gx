@@ -1,0 +1,393 @@
+// C++ / Ui.cpp / CTRPF 3gx / Snack World
+#include "Ui.hpp"
+#include <CTRPluginFramework.hpp>
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+
+using namespace CTRPluginFramework;
+
+namespace sw {
+
+Rgb RarityColor(int r)
+{
+    static const Rgb k[5] = { { 185, 185, 190 }, { 120, 196, 250 }, { 222, 170, 40 }, { 250, 120, 170 }, { 196, 130, 255 } };
+    return k[r < 0 ? 0 : r > 4 ? 4 : r];
+}
+
+int TextWidth(const std::string &s) { return (int)OSD::GetTextWidth(true, s); }
+
+std::string FitText(const std::string &s, int maxW)
+{
+    if (TextWidth(s) <= maxW) return s;
+    const std::string dots = "…";
+    std::string out = s;
+    while (!out.empty()) {
+        size_t n = out.size() - 1;                         // drop one UTF-8 code point
+        while (n > 0 && ((u8)out[n] & 0xC0) == 0x80) --n;
+        out.erase(n);
+        if (TextWidth(out + dots) <= maxW) return out + dots;
+    }
+    return dots;
+}
+
+static u32 Pack(Rgb c) { return ((u32)c.r << 16) | ((u32)c.g << 8) | c.b; }
+static Rgb Unpack(u32 v) { return { (u8)(v >> 16), (u8)(v >> 8), (u8)v }; }
+
+Canvas::Canvas(int w, int h) : _w(w), _h(h), _px((size_t)w * h, 0) {}
+
+void Canvas::Clear(Rgb c) { std::fill(_px.begin(), _px.end(), Pack(c)); _text.clear(); }
+
+void Canvas::Put(int x, int y, Rgb c) { if (x >= 0 && y >= 0 && x < _w && y < _h) _px[(size_t)y * _w + x] = Pack(c); }
+
+void Canvas::Mix(int x, int y, Rgb c, u8 a)
+{
+    if (x < 0 || y < 0 || x >= _w || y >= _h || !a) return;
+    u32 &d = _px[(size_t)y * _w + x];
+    if (a == 255) { d = Pack(c); return; }
+    const Rgb o = Unpack(d);
+    d = Pack({ (u8)((c.r * a + o.r * (255 - a)) / 255), (u8)((c.g * a + o.g * (255 - a)) / 255), (u8)((c.b * a + o.b * (255 - a)) / 255) });
+}
+
+void Canvas::Fill(const Rect &r, Rgb c)
+{
+    const int x0 = std::max(0, r.x), y0 = std::max(0, r.y), x1 = std::min(_w, r.R()), y1 = std::min(_h, r.B());
+    const u32 v = Pack(c);
+    for (int y = y0; y < y1; ++y) std::fill(&_px[(size_t)y * _w + x0], &_px[(size_t)y * _w + x0] + std::max(0, x1 - x0), v);
+}
+
+void Canvas::HLine(int x, int y, int w, Rgb c) { Fill({ x, y, w, 1 }, c); }
+void Canvas::VLine(int x, int y, int h, Rgb c) { Fill({ x, y, 1, h }, c); }
+
+void Canvas::Box(const Rect &r, Rgb c, int t)
+{
+    for (int i = 0; i < t; ++i) {
+        HLine(r.x + i, r.y + i, r.w - 2 * i, c);
+        HLine(r.x + i, r.B() - 1 - i, r.w - 2 * i, c);
+        VLine(r.x + i, r.y + i, r.h - 2 * i, c);
+        VLine(r.R() - 1 - i, r.y + i, r.h - 2 * i, c);
+    }
+}
+
+void Canvas::Disc(int cx, int cy, int r, Rgb c)
+{
+    for (int y = -r; y <= r; ++y)
+        for (int x = -r; x <= r; ++x) {
+            const float d = std::sqrt((float)(x * x + y * y)) - (float)r + 0.5f;
+            if (d <= 0) Put(cx + x, cy + y, c);
+            else if (d < 1) Mix(cx + x, cy + y, c, (u8)(255 * (1 - d)));
+        }
+}
+
+void Canvas::Blit(const Sprite *s, int x, int y, Mode m, Rgb tint, const Rect *clip, int sx, int sy, int sw, int sh)
+{
+    if (!s) return;
+    if (sw < 0) sw = s->w - sx;
+    if (sh < 0) sh = s->h - sy;
+    for (int j = 0; j < sh; ++j)
+        for (int i = 0; i < sw; ++i) {
+            const int dx = x + i, dy = y + j;
+            if (clip && !clip->Hit(dx, dy)) continue;
+            const u32 k = (u32)(sy + j) * s->w + (u32)(sx + i);
+            const u8 a = s->A(k);
+            if (!a) continue;
+            Rgb c{ s->R(k), s->G(k), s->B(k) };
+            switch (m) {
+            case Mode::Normal: break;
+            case Mode::Grey: {
+                const u8 l = (u8)((c.r * 77 + c.g * 150 + c.b * 29) >> 8);
+                c = { (u8)(40 + l * 45 / 100), (u8)(40 + l * 45 / 100), (u8)(42 + l * 45 / 100) };
+                break;
+            }
+            case Mode::Tint: c = tint; break;
+            case Mode::Outline: {
+                auto solid = [&](int u, int v) {
+                    if (u < 0 || v < 0 || u >= s->w || v >= s->h) return false;
+                    return s->A((u32)v * s->w + (u32)u) > 96;
+                };
+                const int u = sx + i, v = sy + j;
+                if (a <= 96 || (solid(u - 1, v) && solid(u + 1, v) && solid(u, v - 1) && solid(u, v + 1))) continue;
+                c = tint;
+                break;
+            }
+            }
+            Mix(dx, dy, c, m == Mode::Outline ? 255 : a);
+        }
+}
+
+void Canvas::Text(int x, int y, const std::string &s, Rgb c) { if (!s.empty()) _text.push_back({ x, y, s, c }); }
+
+void Canvas::TextC(const Rect &r, const std::string &s, Rgb c)
+{
+    const std::string t = FitText(s, r.w - 4);
+    Text(r.x + (r.w - TextWidth(t)) / 2, r.y + (r.h - 16) / 2, t, c);
+}
+
+void Canvas::TextR(int right, int y, const std::string &s, Rgb c) { Text(right - TextWidth(s), y, s, c); }
+
+// ---- tiny font ----
+namespace {
+struct Glyph { char ch; const char *rows[7]; };
+const Glyph kTiny[] = {
+    { '0', { ".##.", "#..#", "#..#", "#..#", "#..#", "#..#", ".##." } },
+    { '1', { ".#..", "##..", ".#..", ".#..", ".#..", ".#..", "###." } },
+    { '2', { ".##.", "#..#", "...#", "..#.", ".#..", "#...", "####" } },
+    { '3', { "###.", "...#", "...#", ".##.", "...#", "...#", "###." } },
+    { '4', { "..#.", ".##.", "#.#.", "#.#.", "####", "..#.", "..#." } },
+    { '5', { "####", "#...", "###.", "...#", "...#", "#..#", ".##." } },
+    { '6', { ".##.", "#...", "###.", "#..#", "#..#", "#..#", ".##." } },
+    { '7', { "####", "...#", "..#.", "..#.", ".#..", ".#..", ".#.." } },
+    { '8', { ".##.", "#..#", "#..#", ".##.", "#..#", "#..#", ".##." } },
+    { '9', { ".##.", "#..#", "#..#", "#..#", ".###", "...#", ".##." } },
+    { '#', { ".#.#", ".#.#", "####", ".#.#", "####", ".#.#", ".#.#" } },
+    { 'L', { "#...", "#...", "#...", "#...", "#...", "#...", "###." } },
+    { 'v', { "....", "....", "#..#", "#..#", "#..#", ".##.", ".##." } },
+    { 'S', { ".###", "#...", "#...", ".##.", "...#", "...#", "###." } },
+    { 'E', { "####", "#...", "#...", "###.", "#...", "#...", "####" } },
+    { 'T', { "###.", ".#..", ".#..", ".#..", ".#..", ".#..", ".#.." } },
+    { '/', { "...#", "...#", "..#.", "..#.", ".#..", "#...", "#..." } },
+};
+const Glyph *FindTiny(char ch)
+{
+    for (const Glyph &g : kTiny) if (g.ch == ch) return &g;
+    return nullptr;
+}
+int TinyAdv(char ch) { return ch == '1' || ch == 'L' || ch == 'T' ? 4 : 5; }
+}
+
+int Canvas::TinyWidth(const std::string &s)
+{
+    int w = 0;
+    for (char ch : s) w += TinyAdv(ch);
+    return w ? w - 1 : 0;
+}
+
+void Canvas::Tiny(int x, int y, const std::string &s, Rgb fg, Rgb outline)
+{
+    for (int pass = 0; pass < 2; ++pass) {
+        int cx = x;
+        for (char ch : s) {
+            const Glyph *g = FindTiny(ch);
+            if (g)
+                for (int r = 0; r < 7; ++r)
+                    for (int k = 0; k < 4; ++k) {
+                        if (g->rows[r][k] != '#') continue;
+                        if (pass == 0) {
+                            for (int oy = -1; oy <= 1; ++oy) for (int ox = -1; ox <= 1; ++ox) Put(cx + k + ox, y + r + oy, outline);
+                        } else Put(cx + k, y + r, fg);
+                    }
+            cx += TinyAdv(ch);
+        }
+    }
+}
+
+void Canvas::Present(const Screen &scr) const
+{
+    // Runs of equal colour become one DrawRect: flat panels cost a few calls per row.
+    for (int y = 0; y < _h; ++y) {
+        const u32 *row = &_px[(size_t)y * _w];
+        int x = 0;
+        while (x < _w) {
+            int e = x + 1;
+            while (e < _w && row[e] == row[x]) ++e;
+            const Rgb c = Unpack(row[x]);
+            if (e - x == 1) scr.DrawPixel(x, y, Color(c.r, c.g, c.b));
+            else scr.DrawRect(x, y, e - x, 1, Color(c.r, c.g, c.b), true);
+            x = e;
+        }
+    }
+    for (const TextCmd &t : _text)
+        scr.DrawSysfont(t.s, t.x, t.y, Color(t.c.r, t.c.g, t.c.b));
+}
+
+// ---- widgets ----
+void DrawWindow(Canvas &c)
+{
+    c.Clear(pal::Black);
+    c.Fill({ 5, 5, 310, 230 }, pal::Bg);
+    c.Box({ 4, 4, 312, 232 }, pal::FrameGrey);
+    c.Box({ 6, 6, 308, 228 }, pal::FrameWhite);
+}
+
+void DrawTitle(Canvas &c, const std::string &title, int underlineRight)
+{
+    c.Text(14, 9, title, pal::Title);
+    c.HLine(10, 25, underlineRight - 10, pal::FrameWhite);
+}
+
+static void Cross(Canvas &c, const Rect &r, Rgb col, int inset)
+{
+    const int n = std::min(r.w, r.h) - 2 * inset;
+    const int x0 = r.x + (r.w - n) / 2, y0 = r.y + (r.h - n) / 2;
+    for (int i = 0; i < n; ++i) {
+        c.Fill({ x0 + i, y0 + i, 1, 1 }, col);
+        c.Fill({ x0 + n - 1 - i, y0 + i, 1, 1 }, col);
+    }
+}
+
+void DrawCloseBox(Canvas &c, const Rect &r)
+{
+    c.Box(r, pal::CloseRed);
+    Cross(c, r, pal::CloseRed, 6);
+}
+
+void DrawCloseFilled(Canvas &c, const Rect &r)
+{
+    c.Fill(r, pal::CloseFill);
+    Cross(c, r, { 250, 240, 240 }, 5);
+}
+
+void DrawButton(Canvas &c, const Rect &r, const std::string &label, bool enabled)
+{
+    c.Fill(r, pal::BtnFill);
+    c.Box(r, pal::BtnEdge);
+    if (!label.empty()) c.TextC(r, label, enabled ? pal::TextDark : Rgb{ 170, 170, 170 });
+}
+
+void DrawField(Canvas &c, const Rect &r)
+{
+    c.Fill(r, pal::BtnFill);
+    c.HLine(r.x, r.B() - 1, r.w, { 116, 116, 116 });
+    c.VLine(r.R() - 1, r.y, r.h, { 116, 116, 116 });
+}
+
+void DrawGroup(Canvas &c, const Rect &r, const std::string &title)
+{
+    c.Box(r, pal::FrameWhite);
+    if (title.empty()) return;
+    const int w = TextWidth(title);
+    c.Fill({ r.x + 6, r.y - 1, w + 8, 3 }, pal::Bg);
+    c.Text(r.x + 10, r.y - 8, title, pal::Title);
+}
+
+void DrawFocus(Canvas &c, const Rect &r) { c.Box(r, pal::Focus, 2); }
+
+void DrawHeaderBar(Canvas &c, Rgb color, const std::string &title, const std::string &count)
+{
+    c.Fill({ 6, 6, 308, 20 }, color);
+    c.Text(12, 8, FitText(title, 220), { 255, 255, 255 });
+    c.TextR(277, 8, count, { 255, 255, 255 });
+    DrawCloseFilled(c, { 289, 8, 20, 17 });
+}
+
+void DrawSortPill(Canvas &c, const Rect &r, const std::string &label, int count, int index, Rgb dot)
+{
+    c.Fill(r.Inset(1), pal::PillFill);
+    c.Box(r, pal::PillEdge);
+    // rounded look: knock out the corner pixels
+    for (const auto &p : { std::pair<int, int>{ r.x, r.y }, { r.R() - 1, r.y }, { r.x, r.B() - 1 }, { r.R() - 1, r.B() - 1 } })
+        c.Fill({ p.first, p.second, 1, 1 }, pal::Bg);
+    c.TextC({ r.x, r.y - 2, r.w, r.h }, label, { 205, 205, 210 });
+    const int span = (count - 1) * 7;
+    const int x0 = r.x + r.w / 2 - span / 2 - 10, y = r.B() - 4;
+    for (int i = 0; i < count; ++i) c.Disc(x0 + i * 7, y, 2, i == index ? dot : pal::DotOff);
+}
+
+void DrawArrow(Canvas &c, const Rect &r, bool left)
+{
+    c.Fill(r, { 245, 245, 245 });
+    const int cy = r.y + r.h / 2, cx = r.x + r.w / 2;
+    for (int i = 0; i < 6; ++i) {
+        const int x = left ? cx - 3 + i : cx + 2 - i;
+        c.VLine(x, cy - i, 2 * i + 1, { 20, 20, 24 });
+    }
+}
+
+void DrawScroll(Canvas &c, const Rect &r, float from, float to)
+{
+    c.Box(r, { 83, 82, 92 });
+    const int x0 = r.x + 2 + (int)(from * (r.w - 4)), x1 = r.x + 2 + (int)(to * (r.w - 4));
+    c.Fill({ x0, r.y + 2, std::max(4, x1 - x0), r.h - 4 }, { 211, 210, 214 });
+}
+
+// ---- input ----
+Input Input::Poll()
+{
+    static bool wasDown = false;
+    Controller::Update();
+    Input in;
+    static const u32 keys[] = { Key::A, Key::B, Key::X, Key::Y, Key::L, Key::R, Key::Start, Key::Select,
+                                Key::DPadUp, Key::DPadDown, Key::DPadLeft, Key::DPadRight };
+    for (u32 k : keys) {
+        if (Controller::IsKeyPressed(static_cast<Key>(k))) in.pressed |= k; // CTRPF 0.7.4 は Key 型
+        if (Controller::IsKeyDown(static_cast<Key>(k))) in.held |= k;
+    }
+    const bool down = Touch::IsDown();
+    if (down && !wasDown) {
+        const UIntVector p = Touch::GetPosition();
+        in.tap = true; in.tx = (int)p.x; in.ty = (int)p.y;
+    }
+    wasDown = down;
+    return in;
+}
+
+int MoveFocus(const std::vector<Rect> &rs, int cur, int dx, int dy)
+{
+    if (cur < 0 || cur >= (int)rs.size()) return rs.empty() ? -1 : 0;
+    const Rect &a = rs[cur];
+    const int ax = a.x + a.w / 2, ay = a.y + a.h / 2;
+    int best = cur; long bestScore = 0x7FFFFFFF;
+    for (int i = 0; i < (int)rs.size(); ++i) {
+        if (i == cur) continue;
+        const Rect &b = rs[i];
+        const int bx = b.x + b.w / 2, by = b.y + b.h / 2;
+        int along, across;
+        bool overlap;
+        if (dx) {
+            along = (bx - ax) * dx;
+            overlap = std::min(a.B(), b.B()) - std::max(a.y, b.y) > 0;
+            across = std::abs(by - ay);
+        } else {
+            along = (by - ay) * dy;
+            overlap = std::min(a.R(), b.R()) - std::max(a.x, b.x) > 0;
+            across = std::abs(bx - ax);
+        }
+        if (along <= 0) continue;
+        // same row / column first; otherwise the nearest one that way
+        const long score = overlap ? (long)along + across / 4 : 100000L + along + 3L * across;
+        if (score < bestScore) { bestScore = score; best = i; }
+    }
+    return best;
+}
+
+bool UiMessage(const std::string &text, bool question)
+{
+    Canvas c(320, 240);
+    const Rect box{ 30, 60, 260, 120 };
+    const Rect ok = question ? Rect{ 168, 146, 100, 22 } : Rect{ 110, 146, 100, 22 };
+    const Rect no{ 52, 146, 100, 22 };
+    int focus = question ? 0 : 1;        // 0 = いいえ, 1 = はい / OK
+    Redraw rd;
+    for (;;) {
+        const Input in = Input::Poll();
+        if (in.pressed & (Key::DPadLeft | Key::DPadRight)) { if (question) { focus ^= 1; rd.Mark(); } }
+        if (in.pressed & Key::A) return question ? focus == 1 : true;
+        if (in.pressed & Key::B) return false;
+        if (in.tap) {
+            if (ok.Hit(in.tx, in.ty)) return true;
+            if (question && no.Hit(in.tx, in.ty)) return false;
+        }
+        if (rd.Need()) {
+            c.Clear(pal::Black);
+            c.Fill(box, pal::Bg);
+            c.Box(box, pal::FrameGrey);
+            c.Box(box.Inset(2), pal::FrameWhite);
+            // up to 4 lines, split at '\n'
+            int y = box.y + 12; size_t p = 0;
+            while (p <= text.size() && y < box.y + 80) {
+                size_t e = text.find('\n', p);
+                if (e == std::string::npos) e = text.size();
+                c.Text(box.x + 12, y, FitText(text.substr(p, e - p), box.w - 24), pal::Text);
+                y += 18; p = e + 1;
+            }
+            DrawButton(c, ok, question ? "はい" : "OK");
+            if (question) DrawButton(c, no, "いいえ");
+            DrawFocus(c, focus == 1 ? ok : no);
+            c.Present(OSD::GetBottomScreen());
+            rd.Done();
+        }
+        OSD::SwapBuffers();
+    }
+}
+
+} // namespace sw

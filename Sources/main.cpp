@@ -5,6 +5,7 @@
 #include "Cheats.hpp"
 #include "Game.hpp"
 #include "Updater.hpp"
+#include "Editor.hpp"
 
 namespace CTRPluginFramework {
 using namespace SW;
@@ -143,9 +144,9 @@ static void InitMenu(PluginMenu &menu) {
     *battle += other;
     menu += battle;
 
-    // ===== ジャラ（これから作る） =====
+    // ===== ジャラ =====
     MenuFolder *jara = new MenuFolder("ジャラ");
-    *jara += MakePlaceholder("Jara Editor");
+    *jara += sw::CreateJaraEditorEntry();
     *jara += MakePlaceholder("ぜんジャラへんこう");
     *jara += MakePlaceholder("ぜんジャラレベルへんこう");
     *jara += MakePlaceholder("ぜんジャラワザへんこう");
@@ -156,7 +157,7 @@ static void InitMenu(PluginMenu &menu) {
 
     // ===== スナック =====
     MenuFolder *snack = new MenuFolder("スナック");
-    *snack += MakePlaceholder("Snack Editor");
+    *snack += sw::CreateSnackEditorEntry();
     *snack += new MenuEntry("全スナックステータス9999", SnackStatusMax);
     *snack += MakePlaceholder("ぜんスナックへんこう");
     *snack += MakePlaceholder("ぜんスナックきずなへんこう");

@@ -1,0 +1,463 @@
+// C++ / JaraEditor.cpp / CTRPF 3gx / Snack World Update build — jara edit / colour select / jara grids
+#include "JaraEditor.hpp"
+#include "EditorCommon.hpp"
+#include "GridPicker.hpp"
+#include "JaraData.hpp"
+#include "JaraSearch.hpp"
+#include "SwGame.hpp"
+#include "SwHook.hpp"
+#include <CTRPluginFramework.hpp>
+#include <algorithm>
+#include <string>
+#include <vector>
+
+using namespace CTRPluginFramework;
+
+namespace sw {
+
+namespace {
+
+GridState g_changeState;      // jara change grid: sort / tab / query kept between openings
+GridState g_ownedState;
+
+const char *const kTypeTabs[] = { "すべて", "ソード", "アックス", "スピア", "ボウ", "スタッフ", "ナイフ", "シールド",
+                                  "コロン", "ドリンク", "その他" };
+
+const TableEntry *JE(u32 id) { return Assets().t.jara.Find(id); }
+
+// ---------------- shared jara drawing ----------------
+
+void DrawJaraIcon(Canvas &c, u32 id, int x, int y)
+{
+    const Sprite *s = Assets().jaraIcons.Get(Hex8(id));
+    if (s) c.Blit(s, x, y);
+    else { c.Disc(x + 22, y + 22, 19, { 90, 90, 96 }); c.TextC({ x, y, 44, 44 }, "?", pal::Text); }
+}
+
+const Sprite *OrbFor(u32 limit)
+{
+    if (limit == 1) return Assets().parts.Get("orb1");
+    if (limit >= 2) return Assets().parts.Get("orb2");
+    return nullptr;
+}
+
+// header block shared by the edit and colour screens: icon box, name, rarity
+void DrawJaraHeader(Canvas &c, u32 id)
+{
+    const TableEntry *e = JE(id);
+    c.Box({ 9, 29, 47, 47 }, { 90, 89, 95 });
+    DrawJaraIcon(c, id, 11, 31);
+    c.Text(62, 30, FitText(e ? JaraDisplayName(e) : "未登録 " + Hex8(id), 220), pal::Text);
+    const int r = ExtraInt(e, col::JRarIdx, -1);
+    if (r >= 0) c.Text(62, 45, RarityName(r), RarityColor(r));
+}
+
+std::vector<std::pair<std::string, std::string>> JaraTopRows(const JaraRecord &r, const JaraColors &cols)
+{
+    EditorAssets &A = Assets();
+    const TableEntry *e = JE(r.MasterId());
+    const int rar = ExtraInt(e, col::JRarIdx, -1);
+    std::string unlocked, next = "-";
+    for (u32 i = 0; i < cols.count; ++i) {
+        if (r.Level() >= i + 1) unlocked += std::string(unlocked.empty() ? "" : "・") + ColorName(cols.id[i]);
+        else if (next == "-") next = "Lv" + std::to_string(i + 1) + " " + ColorName(cols.id[i]);
+    }
+    return {
+        { "ジャラ", e ? JaraDisplayName(e) : "未登録 " + Hex8(r.MasterId()) },
+        { "レア度", rar >= 0 ? RarityName(rar) : "-" },
+        { "ジャラレベル", std::to_string(r.Level()) + (r.Limit() ? " (限界突破 " + std::to_string(r.Limit()) + ")" : "") },
+        { "ジャラカラー", ColorName(r.ColorId()) },
+        { "解放済み色", unlocked.empty() ? "-" : unlocked },
+        { "次の解放", next },
+        { "ジャラワザ", SkillName(r.Get32(map::Waza), A.t.waza, A.t.jbreak) },
+        { "ジャラブレイク", SkillName(r.Get32(map::JaraBreak), A.t.jbreak, A.t.waza) },
+        { "おまけパワー1", SkillName(r.Get32(map::Omake1), A.t.omake, A.t.omake) },
+        { "おまけパワー2", SkillName(r.Get32(map::Omake2), A.t.omake, A.t.omake) },
+    };
+}
+
+// ---------------- jara grids ----------------
+
+std::string TypeOf(const TableEntry *e) { return ExtraStr(e, col::JType); }
+
+bool JaraLess(u32 a, u32 b, int sort)
+{
+    const TableEntry *x = JE(a), *y = JE(b);
+    const int sa = ExtraInt(x, col::JSnap), sb = ExtraInt(y, col::JSnap);
+    auto bySnap = [&]() { return sa != sb ? sa < sb : a < b; };
+    switch (sort) {
+    case 1: { const int p = ExtraInt(x, col::JBrand, 99), q = ExtraInt(y, col::JBrand, 99); return p != q ? p < q : bySnap(); }
+    case 2: { const int p = ExtraInt(x, col::JRarIdx), q = ExtraInt(y, col::JRarIdx); return p != q ? p > q : bySnap(); }
+    case 3: {
+        auto ti = [](const TableEntry *e) { for (int i = 1; i < 10; ++i) if (TypeOf(e) == kTypeTabs[i]) return i; return 10; };
+        const int p = ti(x), q = ti(y); return p != q ? p < q : bySnap();
+    }
+    case 4: {
+        const std::string p = FoldYomi(ExtraStr(x, col::JYomi)), q = FoldYomi(ExtraStr(y, col::JYomi));
+        return p != q ? p < q : bySnap();
+    }
+    default: return bySnap();
+    }
+}
+
+std::vector<std::pair<std::string, std::string>> JaraKindRows(u32 id)
+{
+    const TableEntry *e = JE(id);
+    const int r = ExtraInt(e, col::JRarIdx, -1);
+    const int no = ExtraInt(e, col::JSnap);
+    return {
+        { "ジャラ", e ? JaraDisplayName(e) : "未登録" },
+        { "レア度", r >= 0 ? RarityName(r) : "-" },
+        { "種類", e ? TypeOf(e) : "-" },
+        { "ブランド", e ? ExtraStr(e, col::JBrandName) : "-" },
+        { "図鑑No.", no ? std::to_string(no) : "図鑑外" },
+        { "つよさ(推定)", e ? ExtraStr(e, col::JPower) : "-" },
+        { "JP(推定)", e ? ExtraStr(e, col::JJp) : "-" },
+        { "バスター", e ? ExtraStr(e, col::JBuster) : "-" },
+        { "ID", Hex8(id) + (e && e->Unused() ? "  [没]" : "") + (e && e->flags.find("DLC") != std::string::npos ? "  [DLC]" : "") },
+    };
+}
+
+// All kinds: jara.csv + live master DB entries the csv does not know.
+bool PickJaraKind(const JaraAccess &acc, u32 current, u32 &out)
+{
+    std::vector<MasterRec> master;
+    acc.ListMaster(master);
+    auto inDb = [&](u32 id) { for (const MasterRec &m : master) if (m.id == id) return true; return false; };
+    std::vector<GridCell> cells;
+    for (const TableEntry &e : Assets().t.jara.All()) {
+        GridCell g;
+        g.id = e.id;
+        g.search = FoldForSearch(e.name + " " + ExtraStr(&e, col::JYomi) + " " + TypeOf(&e) + " " + ExtraStr(&e, col::JBrandName)
+                                 + " " + e.category + " " + Hex8(e.id));
+        g.tail = ExtraInt(&e, col::JSnap) == 0 || e.Unused() || (!master.empty() && !inDb(e.id));
+        cells.push_back(g);
+    }
+    for (const MasterRec &m : master)
+        if (m.type == db::Weapon.type && !JE(m.id)) {
+            GridCell g; g.id = m.id; g.tail = true; g.search = FoldForSearch(Hex8(m.id) + " 未登録"); cells.push_back(g);
+        }
+    GridSpec sp;
+    sp.title = "ジャラ変更：変更先の種類を選ぶ";
+    sp.unit = "種";
+    sp.subBar = true;
+    sp.fromName = JE(current) ? JaraDisplayName(JE(current)) : "未登録";
+    sp.tabs.assign(std::begin(kTypeTabs), std::end(kTypeTabs));
+    sp.sorts = { "番号順", "ブランド順", "レア順", "種類順", "名前順" };
+    GridHooks hk;
+    hk.drawCell = [](Canvas &c, const GridCell &g, int x, int y) { DrawJaraIcon(c, g.id, x, y); };
+    hk.less = [](const GridCell &a, const GridCell &b, int s) { return JaraLess(a.id, b.id, s); };
+    hk.inTab = [](const GridCell &g, int tab) {
+        if (tab == 0) return true;
+        const std::string t = TypeOf(JE(g.id));
+        if (tab == 10) { for (int i = 1; i < 10; ++i) if (t == kTypeTabs[i]) return false; return true; }
+        return t == kTypeTabs[tab];
+    };
+    hk.name = [](const GridCell &g) { return JE(g.id) ? JaraDisplayName(JE(g.id)) : "未登録 " + Hex8(g.id); };
+    hk.drawTop = [](Canvas &top, const GridCell *g, int) { if (g) DrawTopRows(top, JaraKindRows(g->id)); };
+    for (;;) {
+        const GridResult r = RunGrid(sp, hk, cells, g_changeState, current);
+        if (r.kind == GridResult::Cancel) return false;
+        if (!master.empty() && !inDb(r.id)
+            && !UiMessage("このIDは実行中のマスタDBにありません。\n書き込むとゲームが落ちることがあります。\n選びますか？", true))
+            continue;
+        out = r.id;
+        return true;
+    }
+}
+
+int PickOwned(const std::vector<JaraSlot> &owned, u32 startSlotId)
+{
+    std::vector<GridCell> cells;
+    for (size_t i = 0; i < owned.size(); ++i) {
+        const TableEntry *e = JE(owned[i].rec.MasterId());
+        GridCell g;
+        g.id = owned[i].slot + 1;                 // grid id = slot + 1 (unique, never 0)
+        g.ref = (int)i;
+        g.search = FoldForSearch((e ? e->name + " " + ExtraStr(e, col::JYomi) + " " + TypeOf(e) : std::string("未登録"))
+                                 + " lv" + std::to_string(owned[i].rec.Level()) + " #" + std::to_string(owned[i].slot + 1));
+        cells.push_back(g);
+    }
+    GridSpec sp;
+    sp.header = pal::HeadBlue;
+    sp.cursor = { 70, 140, 235 };
+    sp.title = "所持ジャラ：編集するジャラを選ぶ";
+    sp.unit = "本";
+    sp.oy = 30;
+    sp.leftArrow = { 6, 80, 13, 39 };
+    sp.rightArrow = { 300, 80, 14, 39 };
+    sp.scroll = { 22, 169, 275, 7 };
+    sp.note = "#は所持枠の番号";
+    sp.sorts = { "番号順", "図鑑順", "ブランド順", "レア順", "レベル順", "名前順" };
+    sp.third = "B閉じる";
+    GridHooks hk;
+    hk.drawCell = [&](Canvas &c, const GridCell &g, int x, int y) {
+        const JaraSlot &s = owned[g.ref];
+        DrawJaraIcon(c, s.rec.MasterId(), x, y);
+        c.Tiny(x + 3, y + 3, "#" + std::to_string(s.slot + 1), { 150, 190, 255 }, { 20, 28, 50 });
+        const std::string lv = "Lv" + std::to_string(s.rec.Level());
+        c.Tiny(x + 43 - Canvas::TinyWidth(lv), y + 36, lv, { 255, 255, 255 }, { 30, 30, 34 });
+    };
+    hk.less = [&](const GridCell &a, const GridCell &b, int sort) {
+        const JaraSlot &x = owned[a.ref], &y = owned[b.ref];
+        switch (sort) {
+        case 1: return JaraLess(x.rec.MasterId(), y.rec.MasterId(), 0);
+        case 2: return JaraLess(x.rec.MasterId(), y.rec.MasterId(), 1);
+        case 3: return JaraLess(x.rec.MasterId(), y.rec.MasterId(), 2);
+        case 4: return x.rec.Level() != y.rec.Level() ? x.rec.Level() > y.rec.Level() : x.slot < y.slot;
+        case 5: return JaraLess(x.rec.MasterId(), y.rec.MasterId(), 4);
+        default: return x.slot < y.slot;
+        }
+    };
+    hk.drawTop = [&](Canvas &top, const GridCell *g, int) {
+        if (!g) return;
+        const JaraSlot &s = owned[g->ref];
+        auto rows = JaraKindRows(s.rec.MasterId());
+        rows.resize(3);
+        rows.push_back({ "ジャラレベル", std::to_string(s.rec.Level()) + (s.rec.Limit() ? " (限界突破 " + std::to_string(s.rec.Limit()) + ")" : "") });
+        rows.push_back({ "ジャラカラー", ColorName(s.rec.ColorId()) });
+        rows.push_back({ "所持枠", "#" + std::to_string(s.slot + 1) });
+        DrawTopRows(top, rows);
+    };
+    const GridResult r = RunGrid(sp, hk, cells, g_ownedState, startSlotId);
+    return r.kind == GridResult::Picked ? cells[r.index].ref : -1;
+}
+
+// ---------------- colour select ----------------
+
+struct ColorChoice { u32 color; u32 level; };
+
+bool ColorSelect(const JaraRecord &rec, const JaraColors &cols, ColorChoice &out)
+{
+    Canvas bot(320, 240), top(400, 240);
+    Redraw rd;
+    int cursor = std::max(0, cols.StepOf(rec.ColorId()));
+    const Rect close{ 288, 8, 21, 19 }, decide{ 238, 211, 71, 21 };
+    auto cellR = [](int i) { return Rect{ 15 + (i / 5) * 148, 88 + (i % 5) * 23, 142, 22 }; };
+    for (;;) {
+        const Input in = Input::Poll();
+        const int before = cursor;
+        bool confirm = false;
+        if (in.pressed & Key::B) return false;
+        if (in.pressed & Key::A) confirm = true;
+        if ((in.pressed & Key::DPadUp) && cursor % 5 > 0) --cursor;
+        if ((in.pressed & Key::DPadDown) && cursor % 5 < 4 && cursor + 1 < (int)cols.count) ++cursor;
+        if ((in.pressed & Key::DPadLeft) && cursor >= 5) cursor -= 5;
+        if ((in.pressed & Key::DPadRight) && cursor + 5 < (int)cols.count) cursor += 5;
+        if (in.tap) {
+            if (close.Hit(in.tx, in.ty)) return false;
+            if (decide.Hit(in.tx, in.ty)) confirm = true;
+            for (int i = 0; i < (int)cols.count; ++i)
+                if (cellR(i).Hit(in.tx, in.ty)) { if (i == cursor) confirm = true; cursor = i; }
+            rd.Mark();
+        }
+        if (cursor != before) rd.Mark();
+        if (confirm && cols.count) {
+            out.color = cols.id[cursor];
+            out.level = std::max<u32>(rec.Level(), (u32)cursor + 1);
+            return true;
+        }
+        if (!rd.Need()) { OSD::SwapBuffers(); continue; }
+
+        DrawWindow(bot);
+        DrawTitle(bot, "ジャラカラー選択", 140);
+        DrawCloseBox(bot, close);
+        DrawJaraHeader(bot, rec.MasterId());
+        const std::string lv = "ジャラレベル:" + std::to_string(rec.Level());
+        bot.Text(62, 60, lv, pal::Text);
+        const int nowX = 62 + TextWidth(lv) + 6;
+        bot.Text(nowX, 60, "現在:", pal::Text);
+        bot.Blit(Assets().parts.Get("tagL" + std::to_string(rec.ColorId())), nowX + TextWidth("現在:") + 4, 58);
+        bot.Blit(OrbFor(rec.Limit()), 260, 46);
+        DrawGroup(bot, { 10, 84, 300, 123 }, "");
+        for (int i = 0; i < (int)cols.count; ++i) {
+            const Rect r = cellR(i);
+            const bool locked = rec.Level() < (u32)i + 1;
+            bot.Fill(r, { 14, 13, 19 });
+            bot.Box(r, { 60, 59, 66 });
+            bot.Text(r.x + 4, r.y + 3, "Lv" + std::to_string(i + 1), locked ? Rgb{ 96, 96, 100 } : pal::Text);
+            bot.Blit(Assets().parts.Get("tagL" + std::to_string(cols.id[i])), r.x + 35, r.y + 2,
+                     locked ? Canvas::Mode::Grey : Canvas::Mode::Normal);
+            if (locked) bot.Text(r.x + 106, r.y + 3, "未解放", { 110, 110, 114 });
+            else if (cols.id[i] == rec.ColorId()) bot.Disc(r.x + 113, r.y + 11, 4, pal::Green);
+        }
+        if (cols.count) {
+            DrawFocus(bot, cellR(cursor));
+            const u32 need = (u32)cursor + 1;
+            std::string msg;
+            if (rec.Level() < need)
+                msg = "Lv" + std::to_string(need) + " で解放 → 決定でレベルを " + std::to_string(need) + " に上げます";
+            else if (cols.id[cursor] == rec.ColorId()) msg = "いまの色です";
+            else msg = "決定で " + std::string(ColorName(cols.id[cursor])) + " にします";
+            bot.Text(15, 214, FitText(msg, 218), { 232, 160, 30 });
+        } else {
+            bot.Text(15, 214, "色データを読めません (マスタDB)", { 232, 160, 30 });
+        }
+        DrawButton(bot, decide, "決定");
+        bot.Present(OSD::GetBottomScreen());
+        top.Clear(pal::Black);
+        DrawTopRows(top, JaraTopRows(rec, cols));
+        top.Present(OSD::GetTopScreen());
+        rd.Done();
+        OSD::SwapBuffers();
+    }
+}
+
+// ---------------- edit screen ----------------
+
+enum Focus { FChange, FColor, FMinus, FPlus, FWaza, FBreak, FOm1, FOm2, FRevert, FSave, FClose, FCount };
+
+void EditJara(JaraAccess &acc, JaraSlot s)
+{
+    EditorAssets &A = Assets();
+    JaraRecord saved = s.rec;                      // what is in RAM now (opened / last saved)
+    const JaraRecord opened = s.rec;
+    JaraColors cols;
+    acc.ReadColors(s.rec.MasterId(), cols);
+    Canvas bot(320, 240), top(400, 240);
+    Redraw rd;
+    int focus = FChange;
+    std::vector<Rect> R(FCount);
+    R[FChange] = { 12, 80, 109, 21 };  R[FColor] = { 125, 80, 185, 21 };
+    R[FMinus] = { 185, 57, 23, 18 };   R[FPlus] = { 213, 57, 23, 18 };
+    for (int i = 0; i < 4; ++i) R[FWaza + i] = { 113, 120 + 21 * i, 189, 20 };
+    R[FRevert] = { 12, 211, 145, 21 }; R[FSave] = { 163, 211, 147, 21 };
+    R[FClose] = { 288, 8, 21, 19 };
+    auto dirty = [&]() { return s.rec.raw != saved.raw; };
+    auto setLevel = [&](u32 lv) {
+        lv = std::max<u32>(1, std::min<u32>(lv, 10));
+        s.rec.SetLevel(lv);
+        const u32 need = LimitNeededFor(lv);
+        if (s.rec.Limit() < need) s.rec.SetLimit(need);       // raise only, as in the game
+    };
+
+    for (;;) {
+        const Input in = Input::Poll();
+        int act = -1;
+        const int before = focus;
+        if (in.pressed & Key::DPadUp) focus = MoveFocus(R, focus, 0, -1);
+        if (in.pressed & Key::DPadDown) focus = MoveFocus(R, focus, 0, 1);
+        if (in.pressed & Key::DPadLeft) focus = MoveFocus(R, focus, -1, 0);
+        if (in.pressed & Key::DPadRight) focus = MoveFocus(R, focus, 1, 0);
+        if (in.pressed & Key::A) act = focus;
+        if (in.pressed & Key::B) act = FClose;
+        if (in.pressed & Key::L) act = FMinus;
+        if (in.pressed & Key::R) act = FPlus;
+        if (in.tap) for (int i = 0; i < FCount; ++i) if (R[i].Hit(in.tx, in.ty)) { act = i; focus = i; }
+        if (focus != before) rd.Mark();
+
+        u32 v = 0;
+        switch (act) {
+        case FChange:
+            if (PickJaraKind(acc, s.rec.MasterId(), v) && v != s.rec.MasterId()) {
+                s.rec.Set32(jara::MasterId, v);
+                acc.ReadColors(v, cols);
+                // a colour the new kind does not have would be reset by the game on load (0x51EA70): use step 0
+                if (cols.count && cols.StepOf(s.rec.ColorId()) < 0) s.rec.SetColorId(cols.id[0]);
+            }
+            break;
+        case FColor: {
+            ColorChoice ch;
+            if (ColorSelect(s.rec, cols, ch)) { setLevel(ch.level); s.rec.SetColorId(ch.color); }
+            break;
+        }
+        case FMinus: setLevel(s.rec.Level() - 1); break;
+        case FPlus:  setLevel(s.rec.Level() + 1); break;
+        case FWaza:
+            if (PickSkill("ジャラワザ", { { "わざ", &A.t.waza }, { "ブレイク", &A.t.jbreak } }, s.rec.Get32(map::Waza), v)) s.rec.Set32(map::Waza, v);
+            break;
+        case FBreak:
+            if (PickSkill("ジャラブレイク", { { "ブレイク", &A.t.jbreak }, { "わざ", &A.t.waza } }, s.rec.Get32(map::JaraBreak), v)) s.rec.Set32(map::JaraBreak, v);
+            break;
+        case FOm1:
+            if (PickSkill("おまけパワー1", { { "おまけ", &A.t.omake } }, s.rec.Get32(map::Omake1), v)) s.rec.Set32(map::Omake1, v);
+            break;
+        case FOm2:
+            if (PickSkill("おまけパワー2", { { "おまけ", &A.t.omake } }, s.rec.Get32(map::Omake2), v)) s.rec.Set32(map::Omake2, v);
+            break;
+        case FRevert:
+            s.rec = opened;
+            acc.ReadColors(s.rec.MasterId(), cols);
+            break;
+        case FSave: {
+            MasterRec m;
+            if (!acc.FindMaster(s.rec.MasterId(), m)) { UiMessage("このジャラIDはマスタDBに無いので保存しません"); break; }
+            if (!acc.Refresh() || !acc.Write(s, saved)) { UiMessage("書き込み失敗\n(所持枠が変わった可能性があります)"); return; }
+            saved = s.rec;
+            UiMessage("保存しました");
+            break;
+        }
+        case FClose:
+            if (dirty() && !UiMessage("保存していない変更があります。\n破棄して閉じますか？", true)) break;
+            return;
+        default: break;
+        }
+        if (act >= 0) rd.Mark();
+        if (!rd.Need()) { OSD::SwapBuffers(); continue; }
+
+        // ---------- bottom ----------
+        const JaraRecord &r = s.rec;
+        DrawWindow(bot);
+        DrawTitle(bot, "ジャラ編集", 120);
+        if (dirty()) bot.Text(218, 9, "*未保存", pal::Unsaved);
+        DrawCloseBox(bot, R[FClose]);
+        DrawJaraHeader(bot, r.MasterId());
+        bot.Text(62, 60, "ジャラレベル:", pal::Text);
+        const Rect lvf{ 141, 57, 39, 18 };
+        bot.Fill(lvf, pal::FieldGrey);
+        bot.Box(lvf, { 150, 150, 150 });
+        bot.Text(146, 58, std::to_string(r.Level()), { 90, 90, 92 });
+        DrawButton(bot, R[FMinus], "－", r.Level() > 1);
+        DrawButton(bot, R[FPlus], "＋", r.Level() < 10);
+        bot.Blit(OrbFor(r.Limit()), 241, 46);
+        DrawButton(bot, R[FChange], "ジャラ変更");
+        DrawButton(bot, R[FColor], "");
+        bot.Text(R[FColor].x + 9, R[FColor].y + 2, "カラー", pal::TextDark);
+        bot.Blit(A.parts.Get("tagL" + std::to_string(r.ColorId())), R[FColor].R() - 76, R[FColor].y + 2);
+        DrawGroup(bot, { 10, 112, 300, 95 }, "ワザ・パワー");
+        const char *labels[4] = { "ジャラワザ:", "ジャラブレイク:", "おまけパワー1:", "おまけパワー2:" };
+        const u32 ids[4] = { r.Get32(map::Waza), r.Get32(map::JaraBreak), r.Get32(map::Omake1), r.Get32(map::Omake2) };
+        for (int i = 0; i < 4; ++i) {
+            const Rect f = R[FWaza + i];
+            bot.Text(17, f.y + 2, labels[i], pal::Text);
+            DrawField(bot, f);
+            int tx = f.x + 8;
+            if (i < 2) { DrawTechIcon(bot, f.x + 1, f.y, ids[i], i == 1); tx = f.x + 24; }
+            const std::string name = i == 0 ? SkillName(ids[i], A.t.waza, A.t.jbreak)
+                                   : i == 1 ? SkillName(ids[i], A.t.jbreak, A.t.waza)
+                                            : SkillName(ids[i], A.t.omake, A.t.omake);
+            bot.Text(tx, f.y + 2, FitText(name, f.R() - tx - 4), pal::TextDark);
+        }
+        DrawButton(bot, R[FRevert], "元に戻す");
+        DrawButton(bot, R[FSave], "保存");
+        DrawFocus(bot, R[focus]);
+        bot.Present(OSD::GetBottomScreen());
+        top.Clear(pal::Black);
+        DrawTopRows(top, JaraTopRows(r, cols));
+        top.Present(OSD::GetTopScreen());
+        rd.Done();
+        OSD::SwapBuffers();
+    }
+}
+
+} // namespace
+
+// 所持ジャラ一覧から選ぶ画面（PickOwned）は残してあるが、今は呼ばない。
+[[maybe_unused]] static int (*const kOwnedListUnused)(const std::vector<JaraSlot> &, u32) = PickOwned;
+
+bool OpenJaraEditorAt(const CursorTarget &ct)
+{
+    if (ct.Category() != inv::CatJara) return false;
+    EditorAssets &A = Assets();
+    A.Load();
+    JaraAccess acc;
+    JaraSlot js;
+    if (!acc.Refresh() || !acc.Read(ct.Slot(), js) || js.rec.Get32(jara::Handle) != ct.handle) return false;
+    if (!A.t.jara.Loaded()) MessageBox("表データが読めません: " + std::string(kDataDir) + "\n" + A.MissingList())();
+    Process::Pause();
+    EditJara(acc, js);
+    Process::Play();
+    return true;
+}
+
+} // namespace sw

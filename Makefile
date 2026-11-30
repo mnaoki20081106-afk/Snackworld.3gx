@@ -13,8 +13,8 @@ TARGET		:= 	Snackworld
 PLGINFO 	:= 	Snackworld.plgInfo
 
 BUILD		:= 	Build
-INCLUDES	:= 	Includes
-SOURCES 	:= 	Sources ctrpf/source
+INCLUDES	:= 	Includes Sources/editor
+SOURCES 	:= 	Sources Sources/editor ctrpf/source
 
 VERSION		?= 	$(shell git describe --tags --always 2>/dev/null)
 COMMIT		:= 	$(shell git rev-parse --short HEAD 2>/dev/null)

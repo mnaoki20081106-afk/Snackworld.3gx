@@ -1,0 +1,44 @@
+// C++ / EditorCommon.hpp / CTRPF 3gx / Snack World — tables, sprite packs and shared helpers of both editors
+#pragma once
+
+#include "JaraTables.hpp"
+#include "SpritePack.hpp"
+#include "Ui.hpp"
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace sw {
+
+extern const char *const kDataDir;        // /luma/plugins/00040000001C1800/jara/
+
+struct EditorAssets {
+    JaraTables t;
+    SpritePack jaraIcons{ 48 };           // jara_icons.bin  44x44 per jara id
+    SpritePack parts{ 64 };               // ui_parts.bin    tags, hearts, orbs, beans, technic icons
+    SpritePack faces{ 64 };               // snack_faces.bin 32x32 per param id
+    SpritePack cards{ 4 };                // snack_cards.bin 92x64 per param id
+    bool tried = false;
+    void Load();                          // once; missing files only disable their pictures
+    std::string MissingList() const;
+};
+EditorAssets &Assets();
+
+const char *ColorName(u32 colorId);       // 1 レッド .. 11 シルバー
+const char *RarityName(int idx);          // 0 プチレア .. 4 レジェンドレア
+const char *TribeName(int tribe);         // 1 ビースト .. 12 フレンド
+const char *SnackRareName(int rare);      // 0 銀 1 金 2 最上位
+
+// Top screen: label column at x 10, value column at x 110, 20 px per row (mock).
+void DrawTopRows(Canvas &top, const std::vector<std::pair<std::string, std::string>> &rows);
+
+// waza / break / omake list picker (category list + search, CTRPF keyboard UI)
+bool PickSkill(const std::string &title, std::vector<std::pair<std::string, const Table *>> sources, u32 current, u32 &out);
+
+// technic icon on its base (20x20): pedestal 2 (blue rim) for waza, 1 (plain) for jara break, as in the mock
+void DrawTechIcon(Canvas &c, int x, int y, u32 techId, bool isBreak);
+std::string SkillName(u32 id, const Table &first, const Table &second);
+
+std::string FoldYomi(const std::string &s);   // FoldForSearch + ゔ -> う (名前順)
+
+} // namespace sw

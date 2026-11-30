@@ -44,6 +44,12 @@ jobs:
             "$(stat -c%s Snackworld.3gx)" \
             "$(sha256sum dict/kanji-list.txt | cut -d' ' -f1)" \
             "$(stat -c%s dict/kanji-list.txt)" > latest.txt
+          # 追加データ（ジャラ / スナックエディター）: 置き場所<TAB>SHA-256<TAB>サイズ
+          : > data-manifest.txt
+          for f in data/jara/*; do
+            printf 'jara/%s\t%s\t%s\n' "$(basename "$f")" "$(sha256sum "$f" | cut -d' ' -f1)" "$(stat -c%s "$f")" >> data-manifest.txt
+          done
+          cat data-manifest.txt
           cat latest.txt
       - uses: softprops/action-gh-release@v2
         with:
@@ -54,4 +60,6 @@ jobs:
             Snackworld.3gx
             latest.txt
             dict/kanji-list.txt
+            data-manifest.txt
+            data/jara/*
           generate_release_notes: true
