@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 
 using CTRPluginFramework::File;
 
@@ -21,69 +22,85 @@ bool TableEntry::Unused() const
     return flags.find("unused") != std::string::npos || flags.find("\xE6\xB2\xA1") != std::string::npos; // 没
 }
 
-static std::vector<std::string> SplitCsv(const std::string &line)
+// Cuts one CSV line in place: unquotes into the same buffer and ends every field with '\0'.
+// [beg, end) is the line without the newline. Returns the fields.
+static void CutFields(char *beg, char *end, std::vector<Str> &out)
 {
-    std::vector<std::string> out;
-    std::string cur;
+    out.clear();
+    char *r = beg, *w = beg, *fieldStart = beg;
     bool q = false;
-    for (size_t i = 0; i < line.size(); ++i) {
-        const char c = line[i];
+    for (; r < end; ++r) {
+        const char c = *r;
         if (q) {
-            if (c == '"' && i + 1 < line.size() && line[i + 1] == '"') { cur += '"'; ++i; }
+            if (c == '"' && r + 1 < end && r[1] == '"') { *w++ = '"'; ++r; }
             else if (c == '"') q = false;
-            else cur += c;
+            else *w++ = c;
         } else if (c == '"') q = true;
-        else if (c == ',') { out.push_back(cur); cur.clear(); }
-        else if (c != '\r') cur += c;
+        else if (c == ',') { *w = '\0'; out.emplace_back(fieldStart, (size_t)(w - fieldStart)); fieldStart = ++w; }
+        else if (c != '\r') *w++ = c;
     }
-    out.push_back(cur);
-    return out;
+    *w = '\0';                       // w <= end, and *end was the '\n' (or the terminator) of this line
+    out.emplace_back(fieldStart, (size_t)(w - fieldStart));
 }
 
 bool Table::Load(const std::string &path)
 {
-    _rows.clear();
+    _rows.clear(); _cells.clear(); _byId.clear(); _blob.clear();
     _loaded = false;
     File f;
     if (File::Open(f, path, File::READ) != 0) return false;
     const u64 size = f.GetSize();
     if (size == 0 || size > 4 * 1024 * 1024) { f.Close(); return false; }
-    std::string data((size_t)size, '\0');
-    const int rc = f.Read(&data[0], (u32)size);
+    _blob.reserve((size_t)size + 1);
+    _blob.assign((size_t)size, '\0');
+    const int rc = f.Read(&_blob[0], (u32)size);
     f.Close();
-    if (rc != 0) return false;
-    if (data.size() >= 3 && (u8)data[0] == 0xEF && (u8)data[1] == 0xBB && (u8)data[2] == 0xBF) data.erase(0, 3);
+    if (rc != 0) { std::string().swap(_blob); return false; }
+    if (_blob.back() != '\n') _blob.push_back('\n');   // every line ends in '\n' (room reserved: no reallocation)
 
-    size_t pos = 0;
-    while (pos < data.size()) {
-        size_t nl = data.find('\n', pos);
-        if (nl == std::string::npos) nl = data.size();
-        std::string line = data.substr(pos, nl - pos);
-        pos = nl + 1;
-        if (line.empty() || line[0] == '#') continue;
-        std::vector<std::string> c = SplitCsv(line);
+    // exact sizes first, so nothing is reallocated (the heap is small)
+    size_t lines = 1, commas = 0;
+    for (char c : _blob) { lines += c == '\n'; commas += c == ','; }
+    _rows.reserve(lines);
+    _cells.reserve(commas);
+
+    char *p = &_blob[0], *const stop = p + _blob.size();
+    if (_blob.size() >= 3 && (u8)p[0] == 0xEF && (u8)p[1] == 0xBB && (u8)p[2] == 0xBF) p += 3;
+    std::vector<Str> c;
+    c.reserve(32);
+    while (p < stop) {
+        char *nl = static_cast<char *>(std::memchr(p, '\n', (size_t)(stop - p)));
+        char *e = nl ? nl : stop;
+        char *const line = p;
+        p = nl ? nl + 1 : stop;
+        if (e == line || *line == '#' || *line == '\r') continue;
+        CutFields(line, e, c);
         if (c.size() < 3 || c[0].empty()) continue;
-        char *end = nullptr;
-        const unsigned long id = std::strtoul(c[0].c_str(), &end, 16);
-        if (end == c[0].c_str()) continue;                 // header line or garbage
-        TableEntry e;
-        e.id = (u32)id;
-        e.category = c[1];
-        e.name = c[2];
-        if (c.size() > 3) e.flags = c[3];
-        for (size_t i = 4; i < c.size(); ++i) e.extra.push_back(c[i]);
-        _rows.push_back(std::move(e));
+        char *endp = nullptr;
+        const unsigned long id = std::strtoul(c[0].c_str(), &endp, 16);
+        if (endp == c[0].c_str()) continue;               // header line or garbage
+        if (_cells.size() + (c.size() > 4 ? c.size() - 4 : 0) > _cells.capacity()) break;   // keeps row pointers valid
+        TableEntry t;
+        t.id = (u32)id;
+        t.category = c[1];
+        t.name = c[2];
+        if (c.size() > 3) t.flags = c[3];
+        t.extra.p = _cells.data() + _cells.size();
+        for (size_t i = 4; i < c.size(); ++i) _cells.push_back(c[i]);
+        t.extra.n = (u32)(c.size() > 4 ? c.size() - 4 : 0);
+        _rows.push_back(t);
     }
-    _byId.clear();
-    for (size_t i = 0; i < _rows.size(); ++i) _byId.emplace(_rows[i].id, i);   // first row wins
+    _byId.reserve(_rows.size());
+    for (size_t i = 0; i < _rows.size(); ++i) _byId.emplace_back(_rows[i].id, (u32)i);
+    std::stable_sort(_byId.begin(), _byId.end(), [](const std::pair<u32, u32> &x, const std::pair<u32, u32> &y) { return x.first < y.first; });
     _loaded = !_rows.empty();
     return _loaded;
 }
 
 const TableEntry *Table::Find(u32 id) const
 {
-    auto it = _byId.find(id);
-    return it == _byId.end() ? nullptr : &_rows[it->second];
+    auto it = std::lower_bound(_byId.begin(), _byId.end(), id, [](const std::pair<u32, u32> &x, u32 v) { return x.first < v; });
+    return (it == _byId.end() || it->first != id) ? nullptr : &_rows[it->second];
 }
 
 std::vector<std::string> Table::Categories() const
@@ -129,7 +146,7 @@ std::string JaraDisplayName(const TableEntry *e)
     if (!e) return "未登録";
     const std::string suffix = " (" + ExtraStr(e, col::JType) + ")";
     if (e->name.size() > suffix.size() && e->name.compare(e->name.size() - suffix.size(), suffix.size(), suffix) == 0)
-        return e->name.substr(0, e->name.size() - suffix.size());
+        return std::string(e->name.substr(0, e->name.size() - suffix.size()));
     return e->name;
 }
 

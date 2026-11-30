@@ -25,7 +25,7 @@ struct EditorAssets {
 EditorAssets &Assets();
 
 // Free bytes left in the plugin heap (top of heap + free chunks). The editor needs about
-// 1.0 MB of tables, 0.35 MB of screen buffers and up to 0.5 MB of picture cache.
+// about 0.5 MB of tables, 0.35 MB of screen buffers and up to 0.5 MB of picture cache.
 size_t FreeHeapBytes();
 // false = not enough memory: shows a message with the numbers instead of letting an allocation abort the plugin
 bool EnsureEditorMemory();

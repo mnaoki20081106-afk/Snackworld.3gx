@@ -31,7 +31,7 @@ size_t FreeHeapBytes()
 bool EnsureEditorMemory()
 {
     // first open: tables + screen buffers + picture cache; later opens: picture cache + working memory
-    const size_t need = Assets().tried ? 450u * 1024 : 1900u * 1024;
+    const size_t need = Assets().tried ? 400u * 1024 : 1300u * 1024;
     const size_t freeB = FreeHeapBytes();
     if (freeB >= need) return true;
     MessageBox(Utils::Format("メモリが足りないので開けません\n空き %u KB / 必要 約 %u KB\n"
