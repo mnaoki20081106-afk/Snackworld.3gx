@@ -18,6 +18,10 @@ namespace build {
 namespace glob {
     constexpr u32 Inventory = 0x00804CE0;          // [[G]+0x10] = Inventory
     constexpr u32 ItemDb    = 0x00804D98;          // [[G]+0x10] = item master DB
+    constexpr u32 CharaParam = 0x00804D78;         // [[G]+0x10] = CHARA_PARAM table (lookup 0x3DCE6C -> 0x6E7D18)
+    constexpr u32 CharaBase  = 0x00804D70;         // [[G]+0x10] = CHARA_BASE table  (lookup 0x3DD554 -> 0x6E4CEC)
+    constexpr u32 ParamFind  = 0x006E7D18;         // (table, id, 0) -> record* or 0; read-only search
+    constexpr u32 BaseFind   = 0x006E4CEC;
 }
 
 // Inventory: category descriptor = inv + 4 + cat * 0x2C
