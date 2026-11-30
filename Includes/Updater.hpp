@@ -10,6 +10,8 @@ namespace SW {
 namespace Updater {
     // 3gx のファイル名（/luma/plugins/0004000000 1C1800/ に置く）
     constexpr const char *kPluginFile = "Snackworld.3gx";
+    // 日本語入力の変換辞書（3gx と同じ場所）
+    constexpr const char *kDictFile = "kanji-list.txt";
     constexpr const char *kReleaseBase =
         "https://github.com/mnaoki20081106-afk/Snackworld.3gx/releases/latest/download/";
 

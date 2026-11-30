@@ -188,6 +188,12 @@ static CURLcode HttpGet(const std::string &url, Sink &sink, bool verify, long &s
     return res;
 }
 
+// つながらない・時間切れのときは少し待って2回までやり直す
+static bool IsRetryable(CURLcode res) {
+    return res == CURLE_OPERATION_TIMEDOUT || res == CURLE_COULDNT_CONNECT || res == CURLE_COULDNT_RESOLVE_HOST ||
+           res == CURLE_RECV_ERROR || res == CURLE_SEND_ERROR;
+}
+
 static bool IsCertError(CURLcode res) {
     return res == CURLE_PEER_FAILED_VERIFICATION || res == CURLE_SSL_CACERT_BADFILE ||
            res == CURLE_SSL_CONNECT_ERROR;
@@ -195,12 +201,21 @@ static bool IsCertError(CURLcode res) {
 
 // ---------------------------------------------------------------------------
 // latest.txt: 1行目=バージョン、2行目=SHA-256、3行目=サイズ
+//             4行目=kanji-list.txt の SHA-256、5行目=そのサイズ（無ければ辞書は扱わない）
 // ---------------------------------------------------------------------------
 struct LatestInfo {
     std::string version;
     std::string sha256;
     u32         size = 0;
+    std::string dictSha256;
+    u32         dictSize = 0;
 };
+
+static void ToLowerHex(std::string &s) {
+    for (char &c : s)
+        if (c >= 'A' && c <= 'F')
+            c = c - 'A' + 'a';
+}
 
 static std::string Trim(const std::string &s) {
     size_t b = s.find_first_not_of(" \t\r\n");
@@ -222,10 +237,13 @@ static bool ParseLatest(const std::string &text, LatestInfo &info) {
         return false;
     info.version = lines[0];
     info.sha256 = lines[1];
-    for (char &c : info.sha256)
-        if (c >= 'A' && c <= 'F')
-            c = c - 'A' + 'a';
+    ToLowerHex(info.sha256);
     info.size = static_cast<u32>(std::strtoul(lines[2].c_str(), nullptr, 10));
+    if (lines.size() >= 5 && lines[3].size() == 64) {
+        info.dictSha256 = lines[3];
+        ToLowerHex(info.dictSha256);
+        info.dictSize = static_cast<u32>(std::strtoul(lines[4].c_str(), nullptr, 10));
+    }
     return info.size > 0;
 }
 
@@ -256,6 +274,80 @@ static bool ReplacePlugin(const std::string &newFile, std::string &error) {
     return true;
 }
 
+// url を tmp にダウンロードして、サイズと SHA-256 を確かめてから dest に置き換える
+static bool DownloadVerified(const std::string &url, const std::string &dest, const std::string &sha256, u32 size,
+                             bool verify, std::string &error) {
+    const std::string tmp = dest + ".new";
+    CURLcode res = CURLE_OK;
+    long     status = 0;
+    for (int attempt = 0; attempt < 3; attempt++) {
+        if (File::Exists(tmp) == 1)
+            File::Remove(tmp);
+        File file;
+        if (File::Open(file, tmp, File::RWC) != File::OPResult::SUCCESS) {
+            error = "一時ファイルを作れませんでした";
+            return false;
+        }
+        Sha256 hash;
+        Sink   sink;
+        sink.file = &file;
+        sink.hash = &hash;
+        res = HttpGet(url, sink, verify, status);
+        file.Flush();
+        file.Close();
+        if (res == CURLE_OK && status == 200 && !sink.failed) {
+            if (sink.size != size || hash.HexDigest() != sha256) {
+                File::Remove(tmp);
+                error = Utils::Format("ファイルの検証に失敗しました\nサイズ: %lu / %lu", sink.size, size);
+                return false;
+            }
+            return true;
+        }
+        File::Remove(tmp);
+        if (!IsRetryable(res))
+            break;
+        svcSleepThread(1000000000LL);
+    }
+    error = Utils::Format("ダウンロードに失敗しました\n(curl %d / HTTP %ld)", res, status);
+    return false;
+}
+
+// 変換辞書（kanji-list.txt）が latest.txt の内容と違うか
+static bool DictNeedsUpdate(const LatestInfo &info) {
+    if (info.dictSize == 0)
+        return false;
+    File file;
+    if (File::Open(file, kDictFile, File::READ) != File::OPResult::SUCCESS)
+        return true;
+    if (file.GetSize() != info.dictSize)
+        return true;
+    Sha256              hash;
+    std::vector<char>   buf(0x4000);
+    u64                 left = file.GetSize();
+    while (left > 0) {
+        u32 n = left > buf.size() ? buf.size() : static_cast<u32>(left);
+        if (file.Read(buf.data(), n) != File::OPResult::SUCCESS)
+            return true;
+        hash.Update(buf.data(), n);
+        left -= n;
+    }
+    return hash.HexDigest() != info.dictSha256;
+}
+
+static bool UpdateDict(const LatestInfo &info, bool verify, std::string &error) {
+    OSD::Notify("Downloading kanji-list.txt..."); // OSD は日本語が化けるので英字
+    if (!DownloadVerified(std::string(kReleaseBase) + kDictFile, kDictFile, info.dictSha256, info.dictSize, verify, error))
+        return false;
+    const std::string tmp = std::string(kDictFile) + ".new";
+    if (File::Exists(kDictFile) == 1)
+        File::Remove(kDictFile);
+    if (File::Rename(tmp, kDictFile) != File::OPResult::SUCCESS) {
+        error = "kanji-list.txt を配置できませんでした";
+        return false;
+    }
+    return true;
+}
+
 void Run(MenuEntry *entry) {
     std::string error;
     if (!InitNetwork(error)) {
@@ -270,6 +362,13 @@ void Run(MenuEntry *entry) {
     Sink        sink;
     sink.text = &text;
     CURLcode res = HttpGet(std::string(kReleaseBase) + "latest.txt", sink, verify, status);
+    for (int retry = 0; retry < 2 && IsRetryable(res); retry++) {
+        svcSleepThread(1000000000LL);
+        text.clear();
+        sink = Sink();
+        sink.text = &text;
+        res = HttpGet(std::string(kReleaseBase) + "latest.txt", sink, verify, status);
+    }
 
     if (res != CURLE_OK && IsCertError(res)) {
         if (!MessageBox("アップデート",
@@ -296,9 +395,21 @@ void Run(MenuEntry *entry) {
         return;
     }
 
-    // 2. バージョン確認
+    // 2. バージョン確認（3gx が最新でも、変換辞書が無い・古いときは辞書だけ取る）
+    bool needDict = DictNeedsUpdate(info);
     if (info.version == PLUGIN_VERSION) {
-        MessageBox("アップデート", Utils::Format("最新版です (%s)", PLUGIN_VERSION))();
+        if (!needDict) {
+            MessageBox("アップデート", Utils::Format("最新版です (%s)", PLUGIN_VERSION))();
+            return;
+        }
+        if (!MessageBox("アップデート", "3gxは最新版です。\n日本語入力の変換辞書（kanji-list.txt）を取得しますか？\n（約2MB）",
+                        DialogType::DialogYesNo)())
+            return;
+        if (!UpdateDict(info, verify, error)) {
+            MessageBox("アップデート", error)();
+            return;
+        }
+        MessageBox("アップデート", "kanji-list.txt を取得しました")();
         return;
     }
     if (!MessageBox("アップデート",
@@ -307,36 +418,11 @@ void Run(MenuEntry *entry) {
                     DialogType::DialogYesNo)())
         return;
 
-    // 3. .new にダウンロードしながら SHA-256 を計算
-    const std::string newFile = std::string(kPluginFile) + ".new";
-    if (File::Exists(newFile) == 1)
-        File::Remove(newFile);
-
-    File file;
-    if (File::Open(file, newFile, File::RWC) != File::OPResult::SUCCESS) {
-        MessageBox("アップデート", "一時ファイルを作れませんでした")();
-        return;
-    }
-
+    // 3. .new にダウンロードしながら SHA-256 を計算（時間切れなら2回までやり直す）
     OSD::Notify("Downloading..."); // OSD は日本語が化けるので英字
-    Sha256 hash;
-    sink = Sink();
-    sink.file = &file;
-    sink.hash = &hash;
-    res = HttpGet(std::string(kReleaseBase) + kPluginFile, sink, verify, status);
-    file.Flush();
-    file.Close();
-
-    std::string digest = hash.HexDigest();
-    if (res != CURLE_OK || status != 200 || sink.failed) {
-        File::Remove(newFile);
-        MessageBox("アップデート", Utils::Format("ダウンロードに失敗しました\n(curl %d / HTTP %ld)", res, status))();
-        return;
-    }
-    if (sink.size != info.size || digest != info.sha256) {
-        File::Remove(newFile);
-        MessageBox("アップデート", Utils::Format("ファイルの検証に失敗しました\nサイズ: %lu / %lu\n差し替えは中止しました",
-                                                 sink.size, info.size))();
+    const std::string newFile = std::string(kPluginFile) + ".new";
+    if (!DownloadVerified(std::string(kReleaseBase) + kPluginFile, kPluginFile, info.sha256, info.size, verify, error)) {
+        MessageBox("アップデート", error + "\n差し替えは中止しました")();
         return;
     }
 
@@ -347,8 +433,17 @@ void Run(MenuEntry *entry) {
         return;
     }
 
+    // 5. 変換辞書
+    std::string dictNote;
+    if (needDict) {
+        if (UpdateDict(info, verify, error))
+            dictNote = "\n変換辞書（kanji-list.txt）も更新しました";
+        else
+            dictNote = "\n変換辞書は更新できませんでした: " + error;
+    }
+
     if (MessageBox("アップデート",
-                   Utils::Format("%s に更新しました\nHOMEメニューに戻って再起動しますか？", info.version.c_str()),
+                   Utils::Format("%s に更新しました%s\nHOMEメニューに戻って再起動しますか？", info.version.c_str(), dictNote.c_str()),
                    DialogType::DialogYesNo)())
         Process::ReturnToHomeMenu();
 }

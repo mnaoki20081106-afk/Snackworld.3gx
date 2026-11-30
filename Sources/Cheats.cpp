@@ -283,17 +283,6 @@ void InstantSkill(MenuEntry *entry) {
     u32 rec = GetPlayerRecord();
     if (rec)
         Process::WriteFloat(rec + 0x918, entry->IsActivated() ? sSkillSpeed : 1.0f);
-
-    // 技の終わりに片付けを後回しにしたら画面に出す（確認用）
-    static u32 sLastKept = 0;
-    if (!entry->IsActivated())
-        return;
-    u32 kept = 0;
-    if (Process::Read32(Addr::InstantKeptLog, kept) && kept != sLastKept) {
-        if (sLastKept != 0 || kept == 1)
-            OSD::Notify(Utils::Format("[Instant] cleanup delayed (%u)", kept)); // OSD は日本語が化けるので英字
-        sLastKept = kept;
-    }
 }
 
 void InstantSkillMenu(MenuEntry *entry) {

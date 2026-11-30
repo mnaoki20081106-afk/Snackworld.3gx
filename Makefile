@@ -14,7 +14,7 @@ PLGINFO 	:= 	Snackworld.plgInfo
 
 BUILD		:= 	Build
 INCLUDES	:= 	Includes
-SOURCES 	:= 	Sources
+SOURCES 	:= 	Sources ctrpf/source
 
 VERSION		?= 	$(shell git describe --tags --always 2>/dev/null)
 COMMIT		:= 	$(shell git rev-parse --short HEAD 2>/dev/null)
@@ -69,6 +69,7 @@ export INCLUDE	:=	$(foreach dir,$(INCLUDES),-I $(CURDIR)/$(dir) ) \
 					$(foreach dir,$(LIBDIRS),-I $(dir)/include) \
 					$(foreach dir,$(LIBDIRS),-I $(dir)/include/freetype2) \
 					-I $(CURDIR)/$(BUILD) \
+					-I $(CURDIR)/ctrpf/include \
 
 export LIBPATHS	:=	$(foreach dir,$(LIBDIRS),-L $(dir)/lib)
 

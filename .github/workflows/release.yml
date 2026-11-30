@@ -38,9 +38,12 @@ jobs:
       - name: Make latest.txt
         run: |
           # 1行目=バージョン、2行目=SHA-256、3行目=サイズ（プラグインの更新機能が読む）
-          printf '%s\n%s\n%s\n' "${{ steps.ver.outputs.version }}" \
+          # 4行目=kanji-list.txt の SHA-256、5行目=そのサイズ（日本語入力の変換辞書）
+          printf '%s\n%s\n%s\n%s\n%s\n' "${{ steps.ver.outputs.version }}" \
             "$(sha256sum Snackworld.3gx | cut -d' ' -f1)" \
-            "$(stat -c%s Snackworld.3gx)" > latest.txt
+            "$(stat -c%s Snackworld.3gx)" \
+            "$(sha256sum dict/kanji-list.txt | cut -d' ' -f1)" \
+            "$(stat -c%s dict/kanji-list.txt)" > latest.txt
           cat latest.txt
       - uses: softprops/action-gh-release@v2
         with:
@@ -50,4 +53,5 @@ jobs:
           files: |
             Snackworld.3gx
             latest.txt
+            dict/kanji-list.txt
           generate_release_notes: true
