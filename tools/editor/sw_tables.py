@@ -27,6 +27,10 @@ def yomi(s):
 JARA_TYPE = {1: 'ソード', 2: 'アックス', 3: 'ボウ', 4: 'スタッフ', 5: 'ナイフ', 6: 'スピア', 10: 'シールド',
              150: 'ランチャー', 151: '扇', 20: 'ドリンク', 30: 'コロン'}
 
+# Ver.5 魔王ワザ tables (魔斬スラッシュ / 魔撃ブレイク / 魔刃ストライク / 魔閃ジャベリン / 魔弓ショット / 魔弾ジェノサイド).
+# No jara points at them, but they are real (not cut) techniques.
+MAOU_WAZA_TABLES = {0xC629990A, 0xC73EA638, 0xB6C118F0, 0xDB2CA9B2, 0x07800E70, 0x7478E442}
+
 # Parameter positions per cfg layout (detected by parameter count).
 #   cartridge item_config_0.09.20: WEAPON 36 / USING 34 params
 #   DLC       item_config_3.00.00: WEAPON 43 / USING 41 params (5 extra values after p26, 2 extra hashes)
@@ -202,6 +206,10 @@ def main(root, out):
     break_rows, bseen = tech_rows(break_ids, break_owner, 'ブレイク')
     for t in tables:
         if t not in waza_owner and t not in break_owner:   # tables no jara points at
+            if t in MAOU_WAZA_TABLES:                      # Ver.5 魔王ワザ: given at runtime, not via a jara's waza table
+                r, s = tech_rows([t], {t: ['%08X' % t]}, '魔王ワザ')
+                waza_rows += [[x[0], '魔王ワザ', x[2], ''] + x[4:] for x in r]; wseen |= s
+                continue
             r, s = tech_rows([t], {t: ['%08X' % t]}, '没テーブル')
             waza_rows += [x[:3] + ['unused'] + x[4:] for x in r]; wseen |= s
     for e in tech:
