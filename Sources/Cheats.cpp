@@ -825,15 +825,17 @@ MenuEntry *MakeFairyponEntry() {
 // ボス技: ロード時のジャラ検査 0x51F578 は 0x51956C で「ワザ / ブレイクがそのジャラ種類の技表にあるか」を調べ、
 // 無い方を振り直して obj+0x1C / +0x20 に書く。書き込みは止めず、検査の結果だけ「表にある」にする:
 // 0x5196BC and fp,fp,sl (E00BB00A) -> mov sl,#1 (E3A0A001)。0x51956C の呼び出し元は 0x51F5E4 / 0x51F630 だけ。
-// ボススナック: 本体は消えず、スナックの並び順（一覧）を作り直す 0x449658 から外れていた。そこでは 1 体ずつ
-// 0x3DD1E0(種類ID, カテゴリ) = CHARA_PARAM の +0x38 下位 4bit が 0 でないか、を見て、0 でなければ
-// 追加の条件（0x3DBD3C / 0x3F1360）を満たさないと一覧に入れない（ボスはここで外れる）。0x3DD1E0 は他の 5 か所でも
-// 使われるので関数は触らず、この一覧作成の 2 か所の呼び出しだけ「0 を返した」ことにする:
-// 0x449758 / 0x449D58  bl 0x3DD1E0 -> mov r0,#0 (E3A00000)。本体の書き込み・セーブ処理は変えない。
+// ボススナック: 0x449658 は「おとも / ポケット等の枠から、条件を満たさないものを外す」処理（0x44A644(obj, handle, 0) が
+// obj+0x08..0x1F / +0x20..0x7F の枠からハンドルを消す）。1 本目のループはカテゴリ 0（装備・服）、2 本目がスナック（カテゴリ 6）。
+// 2 本目では fp = 0x3DD1E0(種類ID, カテゴリ)（CHARA_PARAM +0x38 下位 4bit != 0）、s = 0x3DBD3C(種類ID)、f = 0x3F1360(s) を見て
+//   fp && f → 残す / fp == 0 → 外す / fp && !f && s != 0 → 外す / それ以外 → 残す。ボス（+0x38 が 0）は fp == 0 で外れていた。
+// v1.0.50 は 0x449758 / 0x449D58 を mov r0,#0（fp = 0）にしていて、これは「全部外す」側だった（服と全スナックが外れた）。
+// 正: スナックのループだけ、fp = 1、s = 0 にする → 必ず「残す」。服のループ（0x449758）は触らない。
+//   0x449D58 bl 0x3DD1E0 -> mov r0,#1 (E3A00001)、0x449D7C bl 0x3DBD3C -> mov r0,#0 (E3A00000)
 // ---------------------------------------------------------------------------
 static CodePatch sBossWazaKeep(0x005196BC, {0xE3A0A001});
-static CodePatch sBossSnackKeep1(0x00449758, {0xE3A00000});
-static CodePatch sBossSnackKeep2(0x00449D58, {0xE3A00000});
+static CodePatch sBossSnackKeep1(0x00449D58, {0xE3A00001});
+static CodePatch sBossSnackKeep2(0x00449D7C, {0xE3A00000});
 static PatchSet  sBossKeepSet{&sBossWazaKeep, &sBossSnackKeep1, &sBossSnackKeep2};
 static bool      sBossKeepOn = false;
 // ⚙️ だけのエントリ（実行ループに入らない）。CTRPF の「前回 ON のエントリ」保存（CTRPFData.bin）にも載らない。
