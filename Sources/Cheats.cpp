@@ -92,23 +92,25 @@ static CodePatch sSlotCave(kSlotCaveAddr, kSlotCave, COUNT_OF(kSlotCave));
 static CodePatch sSlotHook(0x0062F294, {MakeBL(0x0062F294, kSlotCaveAddr)});
 static PatchSet  sNoRecoilSet{&sSlotCave, &sSlotHook};
 
-// 技の終了 0x4E31C0 の後片付けで、自分の技に付いた攻撃（ビームなど）を止めずに残す
+// 攻撃判定タイマーの登録 (BL 0x3D7988) 3か所 → ケーブ（自分の技なら登録せず即コールバック）
+static CodePatch sSkipCave(kSkipCaveAddr, kSkipCave, COUNT_OF(kSkipCave));
+static CodePatch sSkipHook1(0x00491400, {MakeBL(0x00491400, kSkipCaveAddr)});
+static CodePatch sSkipHook2(0x004B5C60, {MakeBL(0x004B5C60, kSkipCaveAddr)});
+static CodePatch sSkipHook3(0x004BD494, {MakeBL(0x004BD494, kSkipCaveAddr)});
+// 技の終了 0x4E31C0 の後片付けで、自分の技に付いた攻撃（ビームなど）を止めずに残す（モーションを速くしても消えない）
 static CodePatch sKeepCave(kKeepCaveAddr, kKeepCave, COUNT_OF(kKeepCave));
 static CodePatch sKeepHook1(0x004E3438, {MakeBL(0x004E3438, kKeepCaveEntry1)});
 static CodePatch sKeepHook2(0x004E3528, {MakeBL(0x004E3528, kKeepCaveEntry2)});
-// 前隙だけを速くする（tools/motion.s）。自分の技のときだけ:
-//  A 0x4911F8 モーションの要求の速度を ×N
-//  B 0x4913CC 攻撃までの待ち時間を ÷N
-//  C 0x5C82B0 作られたモーションオブジェクトを覚える
-//  D 0x4B60A8 攻撃が出た瞬間（発動待ちの印を立てる所）にモーションの速度を通常に戻す
-// 攻撃（段階4）と、それ以降のモーションは通常の速さなので、ビームなどの長さは変わらない
+// 技モーションの再生速度だけを上げる: CmdUseTime 0x490A40 でモーションの要求(+0x68)に入れる速度 [技コマンド+0x5C] を
+// 自分の技なら ×[0x8B8F10] にする。攻撃(段階4 0x4A40FC)は [技コマンド+0x5C] のままなので、ビームなどは通常の長さ
 static CodePatch sMotionCave(kMotionCaveAddr, kMotionCave, COUNT_OF(kMotionCave));
-static CodePatch sMotionHookA(0x004911F8, {MakeBL(0x004911F8, kMotionSpeedA)});
-static CodePatch sMotionHookB(0x004913CC, {MakeBL(0x004913CC, kMotionDelayB)});
-static CodePatch sMotionHookC(0x005C82B0, {MakeBL(0x005C82B0, kMotionCatchC)});
-static CodePatch sMotionHookD(0x004B60A8, {MakeBL(0x004B60A8, kMotionRestoreD)});
-static PatchSet  sSkipSet{&sKeepCave, &sMotionCave, &sKeepHook1, &sKeepHook2,
-                          &sMotionHookA, &sMotionHookB, &sMotionHookC, &sMotionHookD};
+static CodePatch sMotionHook(0x004911F8, {MakeBL(0x004911F8, kMotionCaveAddr)});
+// 技の終了 0x4E31C0 の 0x4E33D8 で、技のアクション（モーションと攻撃）をまとめて止める 0x5C783C を、自分の技なら呼ばない。
+// 技はモーションの終わりで終わるので、モーションを速くしてもビームや斬撃飛ばしは自分の長さまで残る
+static CodePatch sExitCave(kExitCaveAddr, kExitCave, COUNT_OF(kExitCave));
+static CodePatch sExitHook(0x004E33D8, {MakeBL(0x004E33D8, kExitCaveAddr)});
+static PatchSet  sSkipSet{&sSkipCave, &sKeepCave, &sMotionCave, &sExitCave, &sSkipHook1, &sSkipHook2,
+                          &sSkipHook3, &sKeepHook1, &sKeepHook2, &sMotionHook, &sExitHook};
 
 // ---------------------------------------------------------------------------
 // 移動・映像
@@ -268,7 +270,7 @@ void SelfDestruct(MenuEntry *entry) {
 static bool sNoRecoilOn = false;
 void NoRecoil(MenuEntry *entry) { FlagToggle(entry, sNoRecoilSet, sNoRecoilOn, Addr::FlagNoRecoil); }
 
-// 即技発動: 前隙（攻撃が出るまで）だけを sSkillSpeed 倍で再生。攻撃が出たら通常速度に戻す
+// 即技発動: 攻撃判定を即出す + 技モーションだけを sSkillSpeed 倍で再生（攻撃・エフェクトは通常速度）
 static float sSkillSpeed = 15.0f;
 static bool  sInstantOn = false;
 void InstantSkill(MenuEntry *entry) {
@@ -284,7 +286,7 @@ void InstantSkill(MenuEntry *entry) {
 
 void InstantSkillMenu(MenuEntry *entry) {
     float v = sSkillSpeed;
-    if (Keyboard("前隙の再生速度（標準 15.0）").Open(v, sSkillSpeed) >= 0 && v > 0.0f) {
+    if (Keyboard("技モーションの再生速度（標準 15.0）").Open(v, sSkillSpeed) >= 0 && v > 0.0f) {
         sSkillSpeed = v;
         SetEntrySuffix(entry, Utils::Format("×%.0f", sSkillSpeed));
     }

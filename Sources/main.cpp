@@ -70,8 +70,8 @@ static void InitMenu(PluginMenu &menu) {
 
     MenuFolder *skill = new MenuFolder("技");
     *skill += WithOption(new MenuEntry("即技発動", InstantSkill, InstantSkillMenu,
-                                       "自分の技だけ。攻撃が出るまでの前隙を一瞬で終わらせる。\n"
-                                       "攻撃が出た後は通常の速さなので、ビームや斬撃飛ばしの長さは変わらない。\n前隙の倍率は歯車から変更（標準15）"),
+                                       "自分の技だけ。攻撃判定を即出し、技モーションだけを速く再生する。\n"
+                                       "攻撃・エフェクト（斬撃飛ばし、ビームなど）は通常の速さ・長さ。\nモーションの倍率は歯車から変更（標準15）"),
                          "×15");
     *skill += new MenuEntry("無反動", NoRecoil,
                             "自分の攻撃時のモーション（反動）を消す。\n"
