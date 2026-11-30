@@ -22,6 +22,13 @@ namespace glob {
     constexpr u32 CharaBase  = 0x00804D70;         // [[G]+0x10] = CHARA_BASE table  (lookup 0x3DD554 -> 0x6E4CEC)
     constexpr u32 ParamFind  = 0x006E7D18;         // (table, id, 0) -> record* or 0; read-only search
     constexpr u32 BaseFind   = 0x006E4CEC;
+    // ジャラワザ → アクション（戦闘開始時 0x4ED9B0 → 0x4F17B8 → 0x6F2950 で読み、0x4F93E4 で登録）
+    constexpr u32 TechDb     = 0x00804FC0;         // [[G]+0x10] = ITEM_TECHNIC table (lookup 0x46085C -> 0x6EEFE8)
+    constexpr u32 TechFind   = 0x006EEFE8;         // (table, tech id, 0) -> rec; rec+4 = action id
+    constexpr u32 ActGate    = 0x00804CA8;         // 0x4F6220 / 0x4E9D34 return 0 when [[G]] == 0
+    constexpr u32 ActDb      = 0x00804FD0;         // [[G]+0x10] = action db (0x6E12B4)
+    constexpr u32 ActFind    = 0x006EAC18;         // (db, action id) -> action rec (used by 0x4F6220)
+    constexpr u32 ActSetFind = 0x006EAF30;         // (db, action id) -> set: +4 u32* ids, +8 u16 count (0x4E9D34)
 }
 
 // Inventory: category descriptor = inv + 4 + cat * 0x2C
