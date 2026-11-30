@@ -16,6 +16,7 @@
 #include "CTRPluginFrameworkImpl/Graphics/Window.hpp"
 #include "CTRPluginFramework/System/File.hpp"
 #include "CTRPluginFramework/System/Touch.hpp"
+#include "CTRPluginFramework/Utils/Utils.hpp"
 
 #include "JpIme.hpp"
 
@@ -93,10 +94,30 @@ namespace CTRPluginFramework
                 if (_tried)
                     return _ok;
                 _tried = true;
-                _ok = File::Open(_file, "kanji-list.txt", File::READ) == File::OPResult::SUCCESS;
-                if (_ok)
-                    _size = static_cast<unsigned>(_file.GetSize());
-                return _ok;
+                // 3gx と同じ場所（作業ディレクトリ）→ 絶対パスの順に探す
+                static const char *const kPaths[] = {
+                    "kanji-list.txt",
+                    "/luma/plugins/00040000001C1800/kanji-list.txt",
+                };
+                for (const char *path : kPaths)
+                {
+                    int r = File::Open(_file, path, File::READ);
+                    if (r == File::OPResult::SUCCESS)
+                    {
+                        _ok = true;
+                        _size = static_cast<unsigned>(_file.GetSize());
+                        _status = Utils::Format("変換辞書: %s (%uKB)", path, _size / 1024);
+                        if (_size == 0)
+                        {
+                            _ok = false;
+                            _status = "変換辞書: kanji-list.txt が空です";
+                        }
+                        return _ok;
+                    }
+                    _openError = r;
+                }
+                _status = Utils::Format("変換辞書: kanji-list.txt が見つかりません (%08X)\n「3gxを更新」で取得してください", (unsigned)_openError);
+                return false;
             }
             unsigned Size(void) override { return _size; }
             unsigned ReadAt(unsigned off, char *buf, unsigned len) override
@@ -105,17 +126,28 @@ namespace CTRPluginFramework
                     return 0;
                 if (len > _size - off)
                     len = _size - off;
-                if (_file.Seek(off, File::SET) != 0 || _file.Read(buf, len) != 0)
+                int r = _file.Seek(off, File::SET);
+                if (r == 0)
+                    r = _file.Read(buf, len);
+                if (r != 0)
+                {
+                    if (_readErrors++ == 0)
+                        _status = Utils::Format("変換辞書: 読み込みエラー %08X (位置 %u)", (unsigned)r, off);
                     return 0;
+                }
                 return len;
             }
             bool IsOk(void) const { return _ok; }
+            const std::string &Status(void) const { return _status; }
 
         private:
             File        _file;
             unsigned    _size{0};
             bool        _tried{false};
             bool        _ok{false};
+            int         _openError{0};
+            unsigned    _readErrors{0};
+            std::string _status{"変換辞書: まだ開いていません（Xで変換すると開く）"};
         };
 
         int TextWidth(const std::string &s)
@@ -140,6 +172,7 @@ namespace CTRPluginFramework
             _text = JpIme::Decode(kb._userInput);
             _cursor = _text.size();
             _BuildKeys();
+            _dict.Open();
         }
 
         int Run(void)
@@ -616,11 +649,11 @@ namespace CTRPluginFramework
             int helpY = 172;
             const char *help = "A長押し+←→:範囲選択  X:変換(次の候補)\nL/R:前/次の候補  Y:1文字消す\nB:変換取消/やめる  START:決定";
             Renderer::DrawSysStringReturn(reinterpret_cast<const u8 *>(help), posX, helpY, maxX, Color::Gray, 220);
-            if (!_dict.IsOk() && _converting)
-            {
-                int y = 150;
-                Renderer::DrawSysString("kanji-list.txt が見つからないので漢字に変換できません", posX, y, maxX, Color::Orange);
-            }
+            // 変換辞書の状態（見つからない・読めないときは橙）
+            int y = 140;
+            const std::string &st = _dict.Status();
+            bool bad = _dict.Status().find("見つかりません") != std::string::npos || st.find("エラー") != std::string::npos || st.find("空") != std::string::npos;
+            Renderer::DrawSysStringReturn(reinterpret_cast<const u8 *>(st.c_str()), posX, y, maxX, bad ? Color::Orange : Color::Gray, 172);
         }
 
         void _RenderBottom(void)
