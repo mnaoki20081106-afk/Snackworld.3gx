@@ -828,7 +828,21 @@ static CodePatch sBossSnackKeep1(0x00449758, {0xE3A00000});
 static CodePatch sBossSnackKeep2(0x00449D58, {0xE3A00000});
 static PatchSet  sBossKeepSet{&sBossWazaKeep, &sBossSnackKeep1, &sBossSnackKeep2};
 static bool      sBossKeepOn = false;
-void BossKeep(MenuEntry *entry) { PatchToggle(entry, sBossKeepSet, sBossKeepOn); }
+// ⚙️ だけのエントリ（実行ループに入らない）。CTRPF の「前回 ON のエントリ」保存（CTRPFData.bin）にも載らない。
+// 起動時に 1 回だけ BossKeepInit で当てる（既定 ON）。A で ON / OFF を切り替え、その場で当てる / 戻す。
+static void BossKeepApply(bool on) {
+    if (!IsSupportedBuild()) return;
+    if (on && !sBossKeepOn) { sBossKeepSet.Acquire(); sBossKeepOn = true; }
+    else if (!on && sBossKeepOn) { sBossKeepSet.Release(); sBossKeepOn = false; }
+}
+void BossKeepInit(MenuEntry *entry) {
+    BossKeepApply(true);
+    SetEntrySuffix(entry, sBossKeepOn ? "ON" : "OFF");
+}
+void BossKeep(MenuEntry *entry) {
+    BossKeepApply(!sBossKeepOn);
+    SetEntrySuffix(entry, sBossKeepOn ? "ON" : "OFF");
+}
 
 // ---------------------------------------------------------------------------
 // まだ作っていないコード（押すと「未実装」と出して OFF に戻る）

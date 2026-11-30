@@ -177,12 +177,12 @@ static void InitMenu(PluginMenu &menu) {
 
     // ===== 設定（いちばん下） =====
     MenuFolder *settings = new MenuFolder("設定");
-    MenuEntry *bossKeep = new MenuEntry("ボス技・ボススナック保存", BossKeep,
+    MenuEntry *bossKeep = new MenuEntry("ボス技・ボススナック保存", nullptr, BossKeep,
         "ON の間、ロード時にボス技（技表に無いワザ / ブレイク）が振り直されない。\n"
-        "ボスにしたスナックが一覧から外れない。最初から ON");
+        "ボスにしたスナックが一覧から外れない。\n起動時に ON。A（⚙️）で ON / OFF を切り替える");
     *settings += bossKeep;
     menu += settings;
-    bossKeep->Enable();
+    BossKeepInit(bossKeep);   // エントリの Enable は使わない（CTRPFData.bin の ON 保存に載せない）
 }
 
 int main(void) {
