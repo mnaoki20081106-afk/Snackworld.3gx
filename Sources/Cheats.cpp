@@ -709,90 +709,102 @@ using namespace CTRPluginFramework;
 
 enum class ChoiceKind { GameSpeed, Fps, Money, ItemCount, MaterialCount, Fairypon };
 
-struct ChoiceArg {
-    ChoiceKind               kind;
-    u32                      value;
-    std::vector<MenuEntry *> *group;
+// 選択肢は 1 エントリにまとめ、値は歯車（設定）から選ぶ。名前の後ろに今の値を出す
+struct SelectArg {
+    ChoiceKind                                kind;
+    std::vector<std::pair<std::string, u32>>  opts;
+    size_t                                    sel;
+    std::string                               baseName;
 };
 
-static std::vector<MenuEntry *> sChoiceGroups[6];
-
-static bool OtherChoiceActive(MenuEntry *e, ChoiceArg *a) {
-    for (MenuEntry *o : *a->group)
-        if (o != e && o->IsActivated())
-            return true;
-    return false;
-}
-
-static void ChoiceFunc(MenuEntry *e) {
+static void SelectFunc(MenuEntry *e) {
     if (!IsSupportedBuild())
         return;
-    auto *a = reinterpret_cast<ChoiceArg *>(e->GetArg());
-
-    if (e->IsActivated()) {
-        // 同じグループのほかの選択肢を OFF にする
-        for (MenuEntry *o : *a->group)
-            if (o != e && o->IsActivated())
-                o->Disable();
-    }
+    auto *a = reinterpret_cast<SelectArg *>(e->GetArg());
+    const u32 value = a->opts[a->sel].second;
+    const bool on = e->IsActivated();
 
     switch (a->kind) {
     case ChoiceKind::GameSpeed: {
         u32 app = GetApp();
-        if (app && (e->IsActivated() || !OtherChoiceActive(e, a)))
-            Process::Write32(app + 0xA68, e->IsActivated() ? a->value : FloatBits(1.0f));
+        if (app)
+            Process::Write32(app + 0xA68, on ? value : FloatBits(1.0f));
         break;
     }
     case ChoiceKind::Fps: {
         u32 app = GetApp();
-        if (app && (e->IsActivated() || !OtherChoiceActive(e, a)))
-            Process::Write32(app + 0x624, e->IsActivated() ? a->value : 0x201);
+        if (app)
+            Process::Write32(app + 0x624, on ? value : 0x201);
         break;
     }
     case ChoiceKind::Money:
-        if (e->IsActivated())
-            Process::Write32(Addr::Money, a->value);
+        if (on)
+            Process::Write32(Addr::Money, value);
         break;
     case ChoiceKind::ItemCount:
-        if (e->IsActivated())
+        if (on)
             for (u32 i = 0; i < 0x4D; i++)
-                Process::Write32(Addr::Items + i * 0x10, a->value);
+                Process::Write32(Addr::Items + i * 0x10, value);
         break;
     case ChoiceKind::MaterialCount:
-        if (e->IsActivated())
+        if (on)
             for (u32 i = 0; i < 0xDF; i++)
-                Process::Write16(Addr::Materials + i * 0x10, static_cast<u16>(a->value));
+                Process::Write16(Addr::Materials + i * 0x10, static_cast<u16>(value));
         break;
     case ChoiceKind::Fairypon: {
         // フェアリポンを開いたときの遷移先 0x3F8FE0（元 0x7E4）
         static const u32 kOriginal = 0x000007E4;
+        const u32 want = on ? value : kOriginal;
         u32 cur = 0;
         Process::Read32(0x003F8FE0, cur);
-        if (e->IsActivated()) {
-            if (cur != a->value)
-                Process::Patch(0x003F8FE0, a->value);
-        } else if (!OtherChoiceActive(e, a) && cur != kOriginal) {
-            Process::Patch(0x003F8FE0, kOriginal);
-        }
+        if (cur != want)
+            Process::Patch(0x003F8FE0, want);
         break;
     }
     }
 }
 
-MenuEntry *MakeChoiceEntry(const std::string &name, int kind, u32 value, const std::string &note) {
-    MenuEntry *entry = new MenuEntry(name, ChoiceFunc, note);
-    auto *a = new ChoiceArg{static_cast<ChoiceKind>(kind), value, &sChoiceGroups[kind]};
-    a->group->push_back(entry);
+static void SelectMenu(MenuEntry *e) {
+    auto *a = reinterpret_cast<SelectArg *>(e->GetArg());
+    std::vector<std::string> labels;
+    for (size_t i = 0; i < a->opts.size(); ++i)
+        labels.push_back((i == a->sel ? "> " : "  ") + a->opts[i].first);
+    const int r = Keyboard(a->baseName + "\n値を選ぶ（ON 中ならすぐ反映）", labels).Open();
+    if (r < 0)
+        return;
+    a->sel = static_cast<size_t>(r);
+    SetEntrySuffix(e, a->opts[a->sel].first);
+}
+
+MenuEntry *MakeSelectEntry(const std::string &name, int kind, const std::vector<std::pair<std::string, u32>> &opts,
+                           size_t defaultIndex, const std::string &note) {
+    MenuEntry *entry = new MenuEntry(name, SelectFunc, SelectMenu, note.empty() ? "値は歯車（設定）から選ぶ" : note);
+    auto *a = new SelectArg{static_cast<ChoiceKind>(kind), opts, defaultIndex < opts.size() ? defaultIndex : 0, name};
     entry->SetArg(a);
+    SetEntrySuffix(entry, a->opts[a->sel].first);
     return entry;
 }
 
-MenuEntry *MakeGameSpeedEntry(const std::string &name, float v, const std::string &note) { return MakeChoiceEntry(name, 0, FloatBits(v), note); }
-MenuEntry *MakeFpsEntry(const std::string &name, u32 v)                 { return MakeChoiceEntry(name, 1, v, ""); }
-MenuEntry *MakeMoneyEntry(const std::string &name, u32 v)               { return MakeChoiceEntry(name, 2, v, ""); }
-MenuEntry *MakeItemCountEntry(const std::string &name, u32 v)           { return MakeChoiceEntry(name, 3, v, ""); }
-MenuEntry *MakeMaterialCountEntry(const std::string &name, u32 v)       { return MakeChoiceEntry(name, 4, v, ""); }
-MenuEntry *MakeFairyponEntry(const std::string &name, u32 v)            { return MakeChoiceEntry(name, 5, v, ""); }
+MenuEntry *MakeGameSpeedEntry() {
+    return MakeSelectEntry("ゲームスピード", 0, {{"×1.0", FloatBits(1.0f)}, {"×2.0", FloatBits(2.0f)}, {"×3.0", FloatBits(3.0f)},
+                                                 {"×5.0", FloatBits(5.0f)}, {"×10.0", FloatBits(10.0f)}}, 1, "×1.0 が通常。値は歯車から");
+}
+MenuEntry *MakeFpsEntry() {
+    return MakeSelectEntry("FPS変更", 1, {{"15FPS", 0x401}, {"30FPS（通常）", 0x201}, {"60FPS", 0x101}}, 2, "OFF で 30FPS に戻る。値は歯車から");
+}
+MenuEntry *MakeMoneyEntry() {
+    return MakeSelectEntry("ギラン固定", 2, {{"99999999", 99999999}, {"表示しない（FFFFFFFF）", 0xFFFFFFFF}}, 0, "値は歯車から");
+}
+MenuEntry *MakeItemCountEntry() {
+    return MakeSelectEntry("全アイテム数", 3, {{"1個", 1}, {"99個", 99}, {"255個", 255}, {"999個", 999}}, 1, "値は歯車から");
+}
+MenuEntry *MakeMaterialCountEntry() {
+    return MakeSelectEntry("全素材数", 4, {{"1個", 1}, {"99個", 99}, {"255個", 255}, {"999個", 999}}, 1, "値は歯車から");
+}
+MenuEntry *MakeFairyponEntry() {
+    return MakeSelectEntry("フェアリポンの行き先", 5, {{"お宝報酬画面", 0xA9B}, {"ジャラタッチ", 0x834}, {"ジャラ変更", 0x7FE},
+                                                      {"自販機（購入不可）", 0x86A}}, 0, "OFF で元に戻る。行き先は歯車から");
+}
 
 // ---------------------------------------------------------------------------
 // まだ作っていないコード（押すと「未実装」と出して OFF に戻る）

@@ -71,12 +71,13 @@ void MaxCarbonara(MenuEntry *entry);
 void AutoRapid(MenuEntry *entry);
 
 // 選択肢グループ（同じグループでは1つだけ ON）
-MenuEntry *MakeGameSpeedEntry(const std::string &name, float v, const std::string &note = "");
-MenuEntry *MakeFpsEntry(const std::string &name, u32 v);
-MenuEntry *MakeMoneyEntry(const std::string &name, u32 v);
-MenuEntry *MakeItemCountEntry(const std::string &name, u32 v);
-MenuEntry *MakeMaterialCountEntry(const std::string &name, u32 v);
-MenuEntry *MakeFairyponEntry(const std::string &name, u32 v);
+// 選択肢は 1 エントリ + 歯車で値を選ぶ
+MenuEntry *MakeGameSpeedEntry();
+MenuEntry *MakeFpsEntry();
+MenuEntry *MakeMoneyEntry();
+MenuEntry *MakeItemCountEntry();
+MenuEntry *MakeMaterialCountEntry();
+MenuEntry *MakeFairyponEntry();
 // まだ作っていないコード
 MenuEntry *MakePlaceholder(const std::string &name, const std::string &note = "");
 void SnackCallMax(MenuEntry *entry);

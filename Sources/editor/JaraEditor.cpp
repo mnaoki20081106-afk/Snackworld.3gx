@@ -492,4 +492,90 @@ void OpenJaraEditorFromList()
     ReleaseEditorMemory();
 }
 
+void BulkJara(JaraBulk what)
+{
+    EditorAssets &A = Assets();
+    if (!EnsureEditorMemory()) return;
+    A.Load();
+    JaraAccess acc;
+    std::vector<JaraSlot> all, owned;
+    if (!acc.Refresh() || !acc.ListOwned(all)) { MessageBox("所持ジャラが読めません")(); ReleaseEditorMemory(); return; }
+    for (const JaraSlot &js : all) {                      // 武器だけ（ドリンク・コロンを武器に変えたりしない）
+        MasterRec m;
+        if (acc.FindMaster(js.rec.MasterId(), m) && m.type == db::Weapon.type) owned.push_back(js);
+    }
+    std::vector<JaraSlot>().swap(all);
+    if (owned.empty()) { MessageBox("所持ジャラ（武器）がありません")(); ReleaseEditorMemory(); return; }
+
+    static const char *kWhat[] = { "ジャラ", "ジャラレベル", "ジャラワザ", "ジャラブレイク", "おまけパワー1", "おまけパワー2" };
+    Process::Pause();
+    u32 v = 0;
+    bool ok = false;
+    std::string label;
+    switch (what) {
+    case JaraBulk::Kind: {
+        ok = PickJaraKind(acc, 0, v);
+        MasterRec m;
+        if (ok && (!acc.FindMaster(v, m) || m.type != db::Weapon.type)) {
+            UiMessage("武器のジャラ（マスタDBにあるもの）を選んでください");
+            ok = false;
+        }
+        if (ok) label = JaraDisplayName(A.t.jara.Find(v));
+        break;
+    }
+    case JaraBulk::Level: {
+        Keyboard kb("全ジャラのジャラレベル (1〜10)\n限界突破が足りないジャラは、ゲームと同じく必要な段階まで上げます");
+        kb.IsHexadecimal(false);
+        ok = kb.Open(v, 10) >= 0 && v >= 1 && v <= 10;
+        label = "Lv" + std::to_string(v);
+        break;
+    }
+    case JaraBulk::Waza:
+        ok = PickSkill("全ジャラのジャラワザ", { { "わざ", &A.t.waza }, { "ブレイク", &A.t.jbreak } }, 0, v);
+        label = SkillName(v, A.t.waza, A.t.jbreak);
+        break;
+    case JaraBulk::Break:
+        ok = PickSkill("全ジャラのジャラブレイク", { { "ブレイク", &A.t.jbreak }, { "わざ", &A.t.waza } }, 0, v);
+        label = SkillName(v, A.t.jbreak, A.t.waza);
+        break;
+    case JaraBulk::Omake1:
+    case JaraBulk::Omake2:
+        ok = PickSkill(what == JaraBulk::Omake1 ? "全ジャラのおまけパワー1" : "全ジャラのおまけパワー2", { { "おまけ", &A.t.omake } }, 0, v);
+        label = SkillName(v, A.t.omake, A.t.omake);
+        break;
+    }
+    const std::string item = kWhat[(int)what];
+    if (ok) ok = UiMessage("所持ジャラ " + std::to_string(owned.size()) + " 本の\n" + item + " を\n" + label + "\nにします。よろしいですか？", true);
+    u32 done = 0, failed = 0;
+    if (ok) {
+        JaraColors cols;
+        if (what == JaraBulk::Kind) acc.ReadColors(v, cols);
+        acc.Refresh();
+        for (const JaraSlot &js : owned) {
+            JaraSlot n = js;
+            switch (what) {
+            case JaraBulk::Kind:
+                n.rec.Set32(jara::MasterId, v);
+                // 新しい種類に無い色はゲームがロード時に戻す（0x51EA70）ので、1 段目の色にする（エディターと同じ）
+                if (cols.count && cols.StepOf(n.rec.ColorId()) < 0) n.rec.SetColorId(cols.id[0]);
+                break;
+            case JaraBulk::Level:
+                n.rec.SetLevel(v);
+                if (n.rec.Limit() < LimitNeededFor(v)) n.rec.SetLimit(LimitNeededFor(v));
+                break;
+            case JaraBulk::Waza:   n.rec.Set32(map::Waza, v); break;
+            case JaraBulk::Break:  n.rec.Set32(map::JaraBreak, v); break;
+            case JaraBulk::Omake1: n.rec.Set32(map::Omake1, v); break;
+            case JaraBulk::Omake2: n.rec.Set32(map::Omake2, v); break;
+            }
+            if (n.rec.raw == js.rec.raw) { ++done; continue; }
+            if (acc.Write(n, js.rec)) ++done; else ++failed;
+        }
+    }
+    Process::Play();
+    ReleaseEditorMemory();
+    if (ok)
+        MessageBox(item + " 一括変更: " + std::to_string(done) + " 本" + (failed ? "（失敗 " + std::to_string(failed) + " 本）" : std::string()))();
+}
+
 } // namespace sw

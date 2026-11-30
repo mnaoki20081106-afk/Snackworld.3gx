@@ -105,4 +105,43 @@ MenuEntry *CreateSnackEditorEntry()
     return sSnackEntry;
 }
 
+// ---------------------------------------------------------------------------
+// 一括変更エントリ: メニューを閉じたあと（ゲーム側）で 1 回だけ実行して OFF に戻す。
+// メニューの中で実行すると、エディターの絵が CTRPF の窓の外に残るため。
+// ---------------------------------------------------------------------------
+namespace {
+void BulkJaraFunc(MenuEntry *e)
+{
+    if (!e->IsActivated()) return;
+    e->Disable();
+    if (!IsSupportedBuild()) { MessageBox("非対応のバージョンです (Update版 code.bin 専用)")(); return; }
+    BulkJara(static_cast<JaraBulk>(reinterpret_cast<uintptr_t>(e->GetArg())));
+}
+void BulkSnackFunc(MenuEntry *e)
+{
+    if (!e->IsActivated()) return;
+    e->Disable();
+    if (!IsSupportedBuild()) { MessageBox("非対応のバージョンです (Update版 code.bin 専用)")(); return; }
+    BulkSnack(static_cast<SnackBulk>(reinterpret_cast<uintptr_t>(e->GetArg())));
+}
+} // namespace
+
+MenuEntry *CreateBulkJaraEntry(const std::string &name, int field)
+{
+    MenuEntry *e = new MenuEntry(name, BulkJaraFunc,
+        "ON にしてメニューを閉じると実行します（終わると OFF に戻ります）。\n"
+        "変更先を選ぶ → 確認 → 所持ジャラ（武器）全部に書き込み。ドリンク・コロンは対象外。");
+    e->SetArg(reinterpret_cast<void *>(static_cast<uintptr_t>(field)));
+    return e;
+}
+
+MenuEntry *CreateBulkSnackEntry(const std::string &name, int field)
+{
+    MenuEntry *e = new MenuEntry(name, BulkSnackFunc,
+        "ON にしてメニューを閉じると実行します（終わると OFF に戻ります）。\n"
+        "変更先を選ぶ → 確認 → 所持スナック全部に書き込み。");
+    e->SetArg(reinterpret_cast<void *>(static_cast<uintptr_t>(field)));
+    return e;
+}
+
 } // namespace sw

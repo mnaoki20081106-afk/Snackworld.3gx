@@ -47,14 +47,8 @@ static void InitMenu(PluginMenu &menu) {
     *move += new MenuEntry("低速落下", SlowFall);
     *move += new MenuEntry("壁貫通", WallThrough, "OFFで元に戻す");
     *move += WithOption(new MenuEntry("移動速度変更", MoveSpeed, MoveSpeedMenu, "移動速度の定数(0x636354)を変更。OFFで元に戻す。倍率は歯車から"), "×2.0");
-    *move += MakeGameSpeedEntry("ゲームスピード ×1.0", 1.0f, "×1.0が通常");
-    *move += MakeGameSpeedEntry("ゲームスピード ×2.0", 2.0f);
-    *move += MakeGameSpeedEntry("ゲームスピード ×3.0", 3.0f);
-    *move += MakeGameSpeedEntry("ゲームスピード ×5.0", 5.0f);
-    *move += MakeGameSpeedEntry("ゲームスピード ×10.0", 10.0f);
-    *move += MakeFpsEntry("15FPS", 0x401);
-    *move += MakeFpsEntry("30FPS（通常）", 0x201);
-    *move += MakeFpsEntry("60FPS", 0x101);
+    *move += MakeGameSpeedEntry();
+    *move += MakeFpsEntry();
     *move += new MenuEntry("視点切り替え", CameraSwitch, "OFFで元に戻す");
     *move += WithHotkeys(new MenuEntry("回転", Rotate, "Aを押している間、向きが回る"), {Hotkey(Key::A, "回転")});
     *move += new MenuEntry("空中歩行", AirWalk, "未検証");
@@ -147,37 +141,30 @@ static void InitMenu(PluginMenu &menu) {
     // ===== ジャラ =====
     MenuFolder *jara = new MenuFolder("ジャラ");
     *jara += sw::CreateJaraEditorEntry();
-    *jara += MakePlaceholder("ぜんジャラへんこう");
-    *jara += MakePlaceholder("ぜんジャラレベルへんこう");
-    *jara += MakePlaceholder("ぜんジャラワザへんこう");
-    *jara += MakePlaceholder("ぜんジャラブレイクへんこう");
-    *jara += MakePlaceholder("ぜんおまけパワー1へんこう");
-    *jara += MakePlaceholder("ぜんおまけパワー2へんこう");
+    *jara += sw::CreateBulkJaraEntry("全ジャラ変更", 0);
+    *jara += sw::CreateBulkJaraEntry("全ジャラレベル変更", 1);
+    *jara += sw::CreateBulkJaraEntry("全ジャラ技変更", 2);
+    *jara += sw::CreateBulkJaraEntry("全ジャラブレイク変更", 3);
+    *jara += sw::CreateBulkJaraEntry("全おまけパワー1変更", 4);
+    *jara += sw::CreateBulkJaraEntry("全おまけパワー2変更", 5);
     menu += jara;
 
     // ===== スナック =====
     MenuFolder *snack = new MenuFolder("スナック");
     *snack += sw::CreateSnackEditorEntry();
     *snack += new MenuEntry("全スナックステータス9999", SnackStatusMax);
-    *snack += MakePlaceholder("ぜんスナックへんこう");
-    *snack += MakePlaceholder("ぜんスナックきずなへんこう");
+    *snack += sw::CreateBulkSnackEntry("全スナック変更", 0);
+    *snack += sw::CreateBulkSnackEntry("全スナックキズナ変更", 1);
     *snack += new MenuEntry("フレン度MAX", MaxFriendship);
     menu += snack;
 
     // ===== アイテム =====
     MenuFolder *item = new MenuFolder("アイテム");
-    *item += MakeMoneyEntry("ギラン 99999999", 99999999);
-    *item += MakeMoneyEntry("ギラン 表示しない（FFFFFFFF）", 0xFFFFFFFF);
+    *item += MakeMoneyEntry();
     *item += MakePatchEntry("所持金最大", 0x0044A838, {0xE5842004}, "お金が増えたときに最大になる");
     *item += MakeHookEntry("使用後99999999", 0x0044A80C, {0xE59F1000, 0xE12FFF1E, 0x05F5E0FF}, "お金が増減したあと99999999になる");
-    *item += MakeItemCountEntry("全アイテム数 1個", 1);
-    *item += MakeItemCountEntry("全アイテム数 99個", 99);
-    *item += MakeItemCountEntry("全アイテム数 255個", 255);
-    *item += MakeItemCountEntry("全アイテム数 999個", 999);
-    *item += MakeMaterialCountEntry("全素材数 1個", 1);
-    *item += MakeMaterialCountEntry("全素材数 99個", 99);
-    *item += MakeMaterialCountEntry("全素材数 255個", 255);
-    *item += MakeMaterialCountEntry("全素材数 999個", 999);
+    *item += MakeItemCountEntry();
+    *item += MakeMaterialCountEntry();
     MenuEntry *noConsume = new MenuEntry("アイテムが減らない", NoItemConsume, "「アイテム使用後999」とは同時に使えない");
     MenuEntry *use999 = MakeHookEntry("アイテム使用後999", 0x005151E4, {0xE59F1000, 0xE12FFF1E, 0x000003E7},
                                       "使ったあと999個になる。「アイテムが減らない」とは同時に使えない");
@@ -194,10 +181,7 @@ static void InitMenu(PluginMenu &menu) {
     *misc += MakePatchEntry("全ての衣装を作れる", 0x005876E4, {0xE1A00000});
     *misc += MakeHookEntry("もちものでみためチェンジ", 0x003FC804, {0xE3A00C08, 0xE280000D, 0xE58D0000, 0xE12FFF1E});
     *misc += MakePatchEntry("朝6時まで待たずにイベント復活", 0x00642BEC, {0xE3A00001}, "建物などに出入りすると1日1回イベントが復活する");
-    *misc += MakeFairyponEntry("フェアリポンからお宝報酬画面", 0xA9B);
-    *misc += MakeFairyponEntry("フェアリポンからジャラタッチ", 0x834);
-    *misc += MakeFairyponEntry("フェアリポンからジャラ変更", 0x7FE);
-    *misc += MakeFairyponEntry("フェアリポンから自販機（購入不可）", 0x86A);
+    *misc += MakeFairyponEntry();
     *misc += new MenuEntry("3gxを更新", nullptr, Updater::Run,
                            std::string("GitHub Releases から最新版（と変換辞書）を取得して差し替える\n今のバージョン: ") + PLUGIN_VERSION);
     menu += misc;

@@ -362,4 +362,56 @@ void OpenSnackEditorFromList()
     ReleaseEditorMemory();
 }
 
+void BulkSnack(SnackBulk what)
+{
+    EditorAssets &A = Assets();
+    if (!EnsureEditorMemory()) return;
+    A.Load();
+    SnackAccess acc;
+    std::vector<SnackSlot> owned;
+    if (!acc.Refresh() || !acc.ListOwned(owned) || owned.empty()) { MessageBox("所持スナックが読めません")(); ReleaseEditorMemory(); return; }
+
+    Process::Pause();
+    u32 v = 0;
+    bool ok = false, toCap = false;
+    std::string label;
+    if (what == SnackBulk::Kind) {
+        ok = PickSnackKind(0, v);
+        label = SnackName(v);
+    } else {
+        Keyboard kb("全スナックのきずな", { "それぞれの上限まで (限界突破の段階に合わせる)", "ハートの数を入力" });
+        const int r = kb.Open();
+        if (r == 0) { ok = true; toCap = true; label = "上限"; }
+        else if (r == 1) {
+            float hearts = 7.0f;
+            Keyboard kh("ハートの数 (0〜7、0.5 刻み)\n限界突破の上限 (3 / 5 / 7) を超える分は上限にそろえます");
+            if (kh.Open(hearts, hearts) >= 0 && hearts >= 0.0f && hearts <= 7.0f) {
+                v = (u32)(hearts * 2.0f + 0.5f) * snack::PointsPerHalfHeart;
+                ok = true;
+                label = "ハート " + HeartsText(v);
+            }
+        }
+    }
+    const std::string item = what == SnackBulk::Kind ? "スナック" : "きずな";
+    if (ok) ok = UiMessage("所持スナック " + std::to_string(owned.size()) + " 体の\n" + item + " を\n" + label + "\nにします。よろしいですか？", true);
+    u32 done = 0, failed = 0;
+    if (ok) {
+        acc.Refresh();
+        for (const SnackSlot &ss : owned) {
+            SnackSlot n = ss;
+            if (what == SnackBulk::Kind) n.rec.Set32(snack::ParamId, v);
+            else {
+                const u32 cap = KizunaCapFor(n.rec.Limit());
+                n.rec.SetKizuna(toCap ? cap : std::min(v, cap));
+            }
+            if (n.rec.raw == ss.rec.raw) { ++done; continue; }
+            if (acc.Write(n)) ++done; else ++failed;
+        }
+    }
+    Process::Play();
+    ReleaseEditorMemory();
+    if (ok)
+        MessageBox(item + " 一括変更: " + std::to_string(done) + " 体" + (failed ? "（失敗 " + std::to_string(failed) + " 体）" : std::string()))();
+}
+
 } // namespace sw
