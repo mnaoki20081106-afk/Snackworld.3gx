@@ -1,23 +1,28 @@
 // C++20 / MenuStyle.cpp / CTRPF 3gx / Snack World — 一覧での描き方の印
 #include "MenuStyle.hpp"
-#include <algorithm>
-#include <vector>
+#include <unordered_map>
 
 namespace CTRPluginFramework {
 namespace {
-std::vector<const MenuEntry *> &GearChecks() {
-    static std::vector<const MenuEntry *> v;
-    return v;
+std::unordered_map<const MenuEntry *, bool> &GearChecks() {   // entry -> 設定済み
+    static std::unordered_map<const MenuEntry *, bool> m;
+    return m;
 }
 }
 
 MenuEntry *AsGearCheck(MenuEntry *entry) {
-    if (entry != nullptr && !IsGearCheckEntry(entry)) GearChecks().push_back(entry);
+    if (entry != nullptr) GearChecks().emplace(entry, false);
     return entry;
 }
 
-bool IsGearCheckEntry(const MenuEntry *entry) {
-    const auto &v = GearChecks();
-    return std::find(v.begin(), v.end(), entry) != v.end();
+void SetGearConfigured(MenuEntry *entry) {
+    auto it = GearChecks().find(entry);
+    if (it != GearChecks().end()) it->second = true;
+}
+
+bool IsGearCheckUnset(const MenuEntry *entry) {
+    const auto &m = GearChecks();
+    const auto it = m.find(entry);
+    return it != m.end() && !it->second && !entry->IsActivated();
 }
 }

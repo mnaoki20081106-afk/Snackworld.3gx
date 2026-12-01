@@ -10,7 +10,8 @@
 namespace CTRPluginFramework
 {
     // Snack World: Sources/MenuStyle.cpp で登録したエントリは歯車＋チェックで描く
-    bool IsGearCheckEntry(const MenuEntry *entry);
+    // 未設定なら true（⚙️ で描き、A で歯車を開く）。設定済み / ON ならふつうのチェックボックス
+    bool IsGearCheckUnset(const MenuEntry *entry);
 
     static u32 g_textXpos[2] = { 0 };
 
@@ -542,11 +543,12 @@ namespace CTRPluginFramework
             {
                 MenuEntryImpl   *entry = reinterpret_cast<MenuEntryImpl *>(item);
 
-                if (entry->GameFunc != nullptr && entry->MenuFunc != nullptr && IsGearCheckEntry(entry->_owner))
+                if (entry->GameFunc != nullptr && entry->MenuFunc != nullptr && IsGearCheckUnset(entry->_owner))
                 {
-                    // ⚙️▶︎チェック: 歯車アイコンのあとにチェックボックス
+                    // ⚙️▶︎チェック（未設定）: 歯車エントリと同じ描き方
                     Icon::DrawSettings(posX, posY);
-                    Renderer::DrawSysCheckBox(name, posX + 18, posY, 350, fg, entry->IsActivated(), offset);
+                    Renderer::DrawSysString(name, posX + 20, posY, 350, fg, offset);
+                    posY += 1;
                 }
                 else if (entry->GameFunc != nullptr)
                     Renderer::DrawSysCheckBox(name, posX, posY, 350, fg, entry->IsActivated(), offset);
@@ -774,8 +776,14 @@ namespace CTRPluginFramework
                 return;
             }
 
+            // ⚙️▶︎チェック（未設定）: A で歯車を開く。設定が済めば次からチェックボックス
+            if (entry->GameFunc != nullptr && entry->MenuFunc != nullptr && IsGearCheckUnset(entry->_owner))
+            {
+                SoundEngine::PlayMenuSound(SoundEngine::Event::ACCEPT);
+                entry->MenuFunc(entry->_owner);
+            }
             // If the entry has a valid funcpointer
-            if (entry->GameFunc != nullptr)
+            else if (entry->GameFunc != nullptr)
             {
                 // Change the state
                 bool just = entry->_flags.justChanged;

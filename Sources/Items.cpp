@@ -65,7 +65,9 @@ void ValueFunc(MenuEntry *e) {
 
 void ValueMenu(MenuEntry *e) {
     auto *a = reinterpret_cast<ValueArg *>(e->GetArg());
-    if (AskNumber(a->title, a->maxV, a->value)) SetEntrySuffix(e, std::to_string(a->value) + a->unit);
+    if (!AskNumber(a->title, a->maxV, a->value)) return;
+    SetEntrySuffix(e, std::to_string(a->value) + a->unit);
+    SetGearConfigured(e);
 }
 
 MenuEntry *MakeValueEntry(const std::string &name, void (*write)(u32), u32 def, u32 maxV, const std::string &unit,
@@ -145,6 +147,7 @@ void UseKeepMenu(MenuEntry *e) {
         u->keep = false;
     }
     UseKeepSuffix(e, u);
+    SetGearConfigured(e);
     if (e->IsActivated() && IsSupportedBuild()) ApplyUseKeep(u);   // ON 中なら今すぐ切り替え
 }
 
