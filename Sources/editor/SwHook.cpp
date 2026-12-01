@@ -87,16 +87,65 @@ static bool ReadHolderTarget(CursorTarget &out)
     return true;
 }
 
-static bool ReadPartyTarget(CursorTarget &out)
+// 編成（おとも / ポケット）に今入っているハンドルか。編成が読めないときは判定しない（true）
+static bool InFormation(u32 h)
 {
-    u32 t1 = 0, cur = 0, t2 = 0, h = 0;
-    if (!Process::Read32(hook::PartyCursorTag, t1) || !Process::Read32(hook::PartyCursorVar, cur)) return false;
-    if (!Process::Read32(hook::PartyHandleTag, t2) || !Process::Read32(hook::PartyHandleVar, h)) return false;
-    if (t1 != 1 || t2 != 2 || cur > 31 || ((h >> 12) & 0xF) != snack::Category) return false;
+    u32 g = 0, obj = 0;
+    if (!Process::Read32(hook::FormationGlob, g) || !IsHeapPtr(g) || !Process::Read32(g + 0x10, obj) || !IsHeapPtr(obj)) return true;
+    for (u32 off = hook::FormationFirst; off < hook::FormationEnd; off += 4) {
+        u32 v = 0;
+        if (Process::Read32(obj + off, v) && v && (v & 0xFFFF) == (h & 0xFFFF)) return true;
+    }
+    return false;
+}
+
+// スクリプト変数 { 1, cursor } { 2, handle } の並び。base = タグ 1 の位置
+static bool PartyVarsAt(u32 base, u32 &h)
+{
+    u32 t1 = 0, cur = 0, t2 = 0;
+    if (!Process::Read32(base, t1) || !Process::Read32(base + 4, cur)) return false;
+    if (!Process::Read32(base + 8, t2) || !Process::Read32(base + 12, h)) return false;
+    return t1 == 1 && t2 == 2 && cur <= 31 && ((h >> 12) & 0xF) == snack::Category && InFormation(h);
+}
+
+static u32 sPartyBase = hook::PartyCursorTag;   // 最後に見つかった位置（最初は実測値）
+
+// 実測アドレスで合わなければ、前後を探し直す（ホットキーを押したときだけ）。
+// 候補は「編成に入っているスナックのハンドル」を持つものだけ。いちばん近いものを採る
+static bool FindPartyVars()
+{
+    const u32 center = sPartyBase;
+    const u32 lo = center > hook::PartyScanSpan ? center - hook::PartyScanSpan : 0;
+    const u32 hi = center + hook::PartyScanSpan;
+    u32 best = 0, bestDist = 0xFFFFFFFF;
+    for (u32 page = lo & ~0xFFFu; page < hi; page += 0x1000) {
+        if (!IsHeapPtr(page) || !Process::CheckAddress(page, MEMPERM_READ)) continue;
+        const volatile u32 *w = reinterpret_cast<const volatile u32 *>(page);
+        for (u32 i = 0; i + 3 < 0x400; ++i) {
+            if (w[i] != 1 || w[i + 2] != 2 || w[i + 1] > 31) continue;
+            const u32 h = w[i + 3];
+            if (((h >> 12) & 0xF) != snack::Category || !InFormation(h)) continue;
+            const u32 a = page + i * 4;
+            const u32 dist = a > center ? a - center : center - a;
+            if (dist < bestDist) { best = a; bestDist = dist; }
+        }
+    }
+    if (!best) return false;
+    sPartyBase = best;
+    return true;
+}
+
+static bool ReadPartyTarget(CursorTarget &out, bool allowScan)
+{
+    u32 h = 0;
+    if (!PartyVarsAt(sPartyBase, h)) {
+        if (!allowScan || !FindPartyVars() || !PartyVarsAt(sPartyBase, h)) return false;
+    }
     out.kind = CursorKind::PartySnack;
     out.handle = h;
     return true;
 }
+static bool ReadPartyTarget(CursorTarget &out) { return ReadPartyTarget(out, true); }
 
 bool ReadCursorTarget(CursorTarget &out)
 {
@@ -164,7 +213,7 @@ void PollCursorSources()
         sLastHolder = h; sLastHolderCur = c;
     }
     u32 p = 0;
-    Process::Read32(hook::PartyHandleVar, p);
+    Process::Read32(sPartyBase + 12, p);
     if (p != sLastParty) { if (sLastParty != 0xFFFFFFFF) sStamp[2] = sFrame; sLastParty = p; }
 }
 

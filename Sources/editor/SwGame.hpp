@@ -143,6 +143,11 @@ namespace hook {
     constexpr u32 PartyHandleTag  = 0x0C1B5568;    // u32 == 2
     constexpr u32 PartyHandleVar  = 0x0C1B556C;    // u32 handle of the snack under the cursor (e.g. 0x00AC60AB)
     constexpr u32 HolderHandleCopy = 0x0C19CFB4;   // same handle, heap copy that only holds it while the holder is open (要確認)
+    // 編成（おとも / ポケット）: [[G]+0x10] obj, +0x08..+0x7F = 装備中のハンドル（0x449658 / 0x44A644 が操作）
+    constexpr u32 FormationGlob = 0x00804CD8;
+    constexpr u32 FormationFirst = 0x08;
+    constexpr u32 FormationEnd   = 0x80;
+    constexpr u32 PartyScanSpan  = 0x00200000;     // 実測アドレスがずれたとき、前後この範囲を探す
     constexpr u32 PartyListVt  = 0x007E1C08;       // list class with dispatcher 0x5C29EC (vtable+0x4C); item+4 = handle (ROM)
     constexpr u32 MemberVt     = 0x007DFEA0;       // ywCLoopMenuMember (実測 vptr 0x7DFEA0 on hardware; 3 zero words, first virtual at +0xC)
     constexpr u32 ScreenCount  = 0xCD4;            // u32 entries
