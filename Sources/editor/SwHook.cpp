@@ -1,6 +1,7 @@
 // C++ / SwHook.cpp / CTRPF 3gx / Snack World Update build
 #include "SwHook.hpp"
 #include "JaraData.hpp"
+#include "SnackData.hpp"
 #include "SwGame.hpp"
 #include <CTRPluginFramework.hpp>
 #include <algorithm>
@@ -99,19 +100,38 @@ static bool InFormation(u32 h)
     return false;
 }
 
+// 所持スナックのハンドルか（スナックの入れ物で、その枠が使用中・vtable が合う・ハンドルが一致）
+static bool OwnedSnack(u32 h)
+{
+    SnackAccess acc;
+    SnackSlot s;
+    if (!acc.Refresh() || !acc.Read(h & 0xFFF, s)) return false;
+    u32 cur = 0;
+    return Process::Read32(s.obj + snack::Handle, cur) && cur == h;
+}
+
+// おとも / ポケットのスナックとして使ってよいハンドルか。
+// 編成 obj（+0x08..+0x7F）に入っているのはポケット側で、おともは入っていなかった（実機 v1.0.67: ポケットは開く、おともは開かない）。
+// 編成に無くても、所持スナックのハンドルなら受け付ける
+static bool PartySnackHandle(u32 h)
+{
+    if (((h >> 12) & 0xF) != snack::Category) return false;
+    return InFormation(h) || OwnedSnack(h);
+}
+
 // スクリプト変数 { 1, cursor } { 2, handle } の並び。base = タグ 1 の位置
 static bool PartyVarsAt(u32 base, u32 &h)
 {
     u32 t1 = 0, cur = 0, t2 = 0;
     if (!Process::Read32(base, t1) || !Process::Read32(base + 4, cur)) return false;
     if (!Process::Read32(base + 8, t2) || !Process::Read32(base + 12, h)) return false;
-    return t1 == 1 && t2 == 2 && cur <= 31 && ((h >> 12) & 0xF) == snack::Category && InFormation(h);
+    return t1 == 1 && t2 == 2 && cur <= 31 && PartySnackHandle(h);
 }
 
 static u32 sPartyBase = hook::PartyCursorTag;   // 最後に見つかった位置（最初は実測値）
 
 // 実測アドレスで合わなければ、前後を探し直す（ホットキーを押したときだけ）。
-// 候補は「編成に入っているスナックのハンドル」を持つものだけ。いちばん近いものを採る
+// 候補は「編成に入っている、または所持しているスナックのハンドル」を持つものだけ。いちばん近いものを採る
 static bool FindPartyVars()
 {
     const u32 center = sPartyBase;
@@ -124,7 +144,7 @@ static bool FindPartyVars()
         for (u32 i = 0; i + 3 < 0x400; ++i) {
             if (w[i] != 1 || w[i + 2] != 2 || w[i + 1] > 31) continue;
             const u32 h = w[i + 3];
-            if (((h >> 12) & 0xF) != snack::Category || !InFormation(h)) continue;
+            if (!PartySnackHandle(h)) continue;
             const u32 a = page + i * 4;
             const u32 dist = a > center ? a - center : center - a;
             if (dist < bestDist) { best = a; bestDist = dist; }
