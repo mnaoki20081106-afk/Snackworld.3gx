@@ -48,33 +48,6 @@ std::string HeartsText(u32 pt)
     return std::to_string(halves / 2) + (halves & 1 ? ".5" : "");
 }
 
-// ゲーム本体の CHARA_PARAM / CHARA_BASE を直接引いた値（ボスと通常の差分調査用）。
-// +0x38 下位4bit: 0x3DD1E0（保存判定）, 0x496A54（出撃時 flag 0x1000000）, 0x4EB364 が参照
-// BASE +0x26 bit9: 0x4EB364 が参照
-const u8 *GameRecord(u32 glob, u32 fn, u32 id)
-{
-    if (!id) return nullptr;
-    const u32 g = *reinterpret_cast<const u32 *>(glob);
-    if (!g) return nullptr;
-    const u32 tbl = *reinterpret_cast<const u32 *>(g + 0x10);
-    if (!tbl) return nullptr;
-    using Find = const u8 *(*)(u32, u32, u32);
-    return reinterpret_cast<Find>(fn)(tbl, id, 0);
-}
-
-std::string GameParamText(u32 id)
-{
-    const u8 *p = GameRecord(glob::CharaParam, glob::ParamFind, id);
-    if (!p) return "PARAM なし";
-    const u32 base = *reinterpret_cast<const u32 *>(p + 4);
-    const u16 p38 = *reinterpret_cast<const u16 *>(p + 0x38);
-    std::string s = Utils::Format("P38=%04X n=%u", p38, p38 & 0xF);
-    const u8 *b = GameRecord(glob::CharaBase, glob::BaseFind, base);
-    if (!b) return s + " BASEなし";
-    const u16 b26 = *reinterpret_cast<const u16 *>(b + 0x26);
-    return s + Utils::Format(" B26=%04X b9=%u", b26, (b26 >> 9) & 1);
-}
-
 std::vector<std::pair<std::string, std::string>> SnackKindRows(u32 id)
 {
     const TableEntry *e = SE(id);
@@ -86,7 +59,6 @@ std::vector<std::pair<std::string, std::string>> SnackKindRows(u32 id)
         { "種族", e ? TribeName(ExtraInt(e, col::STribe)) : "-" },
         { "レア", e ? std::string(SnackRareName(ExtraInt(e, col::SRare))) : "-" },
         { "ID", Hex8(id) + (e && e->flags.find("DLC") != std::string::npos ? "  [DLC]" : "") },
-        { "内部", GameParamText(id) },
     };
 }
 

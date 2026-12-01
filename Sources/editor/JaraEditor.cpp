@@ -52,39 +52,6 @@ void DrawJaraHeader(Canvas &c, u32 id)
     if (r >= 0) c.Text(62, 45, RarityName(r), RarityColor(r));
 }
 
-// ゲーム本体の表でジャラワザ → アクションを引いた結果（ボス技が何もしない原因の調査用）。
-// 戦闘開始時の登録 0x4F93E4 は、セット内のアクションが 1 つでも 0x4F6220 で見つからないとそこで打ち切る。
-u32 GameTable(u32 glob)
-{
-    const u32 g = *reinterpret_cast<const u32 *>(glob);
-    return g ? *reinterpret_cast<const u32 *>(g + 0x10) : 0;
-}
-
-std::string TechDiag(u32 techId)
-{
-    if (!techId) return "-";
-    using Find2 = const u8 *(*)(u32, u32);
-    using Find3 = const u8 *(*)(u32, u32, u32);
-    const u32 tt = GameTable(glob::TechDb);
-    if (!tt) return "TECH表なし";
-    const u8 *t = reinterpret_cast<Find3>(glob::TechFind)(tt, techId, 0);
-    if (!t) return "TECHなし";
-    const u32 act = *reinterpret_cast<const u32 *>(t + 4);
-    std::string s = Hex8(act);
-    const u32 gate = *reinterpret_cast<const u32 *>(glob::ActGate);
-    const u32 db = GameTable(glob::ActDb);
-    if (!gate || !*reinterpret_cast<const u32 *>(gate) || !db) return s + " (戦闘外)";
-    const auto find = reinterpret_cast<Find2>(glob::ActFind);
-    s += find(db, act) ? " ok" : " NG";
-    const u8 *set = reinterpret_cast<Find2>(glob::ActSetFind)(db, act);
-    if (!set) return s + " set無";
-    const u32 *ids = *reinterpret_cast<u32 *const *>(set + 4);
-    const u32 n = *reinterpret_cast<const u16 *>(set + 8);
-    u32 hit = 0;
-    for (u32 i = 0; i < n && i < 64 && ids; ++i) if (find(db, ids[i])) ++hit;
-    return s + Utils::Format(" %lu/%lu", (unsigned long)hit, (unsigned long)n);
-}
-
 std::vector<std::pair<std::string, std::string>> JaraTopRows(const JaraRecord &r, const JaraColors &cols)
 {
     EditorAssets &A = Assets();
@@ -106,7 +73,6 @@ std::vector<std::pair<std::string, std::string>> JaraTopRows(const JaraRecord &r
         { "ジャラブレイク", SkillName(r.Get32(map::JaraBreak), A.t.jbreak, A.t.waza) },
         { "おまけパワー1", SkillName(r.Get32(map::Omake1), A.t.omake, A.t.omake) },
         { "おまけパワー2", SkillName(r.Get32(map::Omake2), A.t.omake, A.t.omake) },
-        { "技内部", "W " + TechDiag(r.Get32(map::Waza)) + " | B " + TechDiag(r.Get32(map::JaraBreak)) },
     };
 }
 
