@@ -1,6 +1,6 @@
 {
  "title": "Snack World",
- "version": "v1.0.75",
+ "version": "v1.0.76",
  "items": [
   {
    "kind": "folder",
@@ -841,6 +841,17 @@
      "hotkeys": [],
      "status": "done",
      "memo": ""
+    },
+    {
+     "kind": "entry",
+     "key": "entry:ボススナックの大きさ(テスト)",
+     "name": "ボススナックの大きさ(テスト)",
+     "type": "checkOpt",
+     "note": "テスト: ボスの大きさの表（chara_scale）を書き換える。\nどの列がスナックとして出たときの大きさかを確かめる用。列と値は歯車から。OFF で元に戻す。\n結果は上画面に英字で出る",
+     "suffix": "列4=1.00",
+     "hotkeys": [],
+     "status": "done",
+     "memo": ""
     }
    ]
   },
@@ -1036,7 +1047,7 @@
      "key": "entry:3gxを更新",
      "name": "3gxを更新",
      "type": "gear",
-     "note": "GitHub Releases から最新版（と変換辞書）を取得して差し替える\n今のバージョン: v1.0.75",
+     "note": "GitHub Releases から最新版（と変換辞書）を取得して差し替える\n今のバージョン: v1.0.76",
      "suffix": "",
      "hotkeys": [],
      "status": "done",
