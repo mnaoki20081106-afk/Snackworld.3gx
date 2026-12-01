@@ -154,6 +154,9 @@ SiteGroup sCpSite{item::CpSite, item::CpOrig, nullptr};
 
 } // namespace
 
+// 説明文（note）に「個」「数」を入れない: CTRPF 0.7.4 の説明文の折り返し（TextBox::_GetTextInfos）が、「個」を含む説明文で
+// メモリを使い切って abort する（実機: 説明文に「個数」がある 4 項目だけ、カーソルを合わせると毎回落ちた）。
+// 名前の「個」（一覧の描画）は問題ない
 void AddItemEntries(CTRPluginFramework::MenuFolder *f) {
     *f += new MenuEntry("全部MAX", AllMax, "ギラン 99999999・全アイテム 999・全素材 999・CP 999999 を書き続ける");
 
@@ -173,14 +176,14 @@ void AddItemEntries(CTRPluginFramework::MenuFolder *f) {
                        -1, 0, false, "", "増える分はそのまま、減る分は無視。使用後○○ とは同時に使えない");
 
     // ---- アイテム / 素材 ----
-    *f += MakeValueEntry("全アイテム数変更", WriteItems, 99, item::CountMax, "個", "ON の間この個数にする。個数は歯車から");
-    *f += MakeValueEntry("全素材数変更", WriteMaterials, 99, item::CountMax, "個", "ON の間この個数にする。個数は歯車から");
+    *f += MakeValueEntry("全アイテム数変更", WriteItems, 99, item::CountMax, "個", "ON の間この値にする。値は歯車から");
+    *f += MakeValueEntry("全素材数変更", WriteMaterials, 99, item::CountMax, "個", "ON の間この値にする。値は歯車から");
     *f += MakeSiteMode("アイテム使用後○○個", &sItemSite,
                        {0xE59F1000,            // ldr r1,[pc,#0]    使った後の個数 = 設定値
                         0xE12FFF1E,            // bx  lr
                         item::CountMax},
-                       2, item::CountMax, false, "個", "使ったあとこの個数になる。個数は歯車から。減らない とは同時に使えない");
-    *f += MakeSiteMode("アイテム減らない", &sItemSite, {}, -1, 0, false, "", "使っても数がそのまま。使用後○○個 とは同時に使えない",
+                       2, item::CountMax, false, "個", "使ったあとこの値になる。値は歯車から。減らない とは同時に使えない");
+    *f += MakeSiteMode("アイテム減らない", &sItemSite, {}, -1, 0, false, "", "使っても減らない。使用後 とは同時に使えない",
                        0xE1A01001);            // mov r1,r1
 
     // ---- カルボナーラポイント ----
