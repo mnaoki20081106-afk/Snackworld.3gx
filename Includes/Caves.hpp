@@ -83,6 +83,12 @@ constexpr u32 kP4Cave[] = {
     0x0A000002, 0xE594C05C, 0xE15C0002, 0x0584105C, 0xE1B04000, 0xE8BD8006,
     0x008B8F0B, 0x3F800000,
 };
+// tools/p4log.s（試験）: 段階4 の攻撃モーションに渡る速度を 0x8B8FF0 に記録。0x49E018 用
+constexpr u32 kP4LogCaveAddr = 0x792E44; // 〜0x792E6B
+constexpr u32 kP4LogCave[] = {
+    0xE594005C, 0xE92D4007, 0xE59F1014, 0xE5815004, 0xE5810008, 0xE5912000,
+    0xE2822001, 0xE5812000, 0xE8BD8007, 0x008B8FF0,
+};
 constexpr u32 kAtkCaveAddr = 0x792E74; // 〜0x792EE3
 constexpr u32 kAtkCave[] = {
     0xE92D500F, 0xE59FC054, 0xE5DCC000, 0xE35C0000, 0x0A000010, 0xE1A00007,

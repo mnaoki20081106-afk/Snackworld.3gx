@@ -133,9 +133,12 @@ static CodePatch sReuseHook(0x004E8334, {MakeBL(0x004E8334, kReuseCaveAddr)});
 // reuse.s を入れても 1.0 で来た（実機）。自分のコマンドが 1.0 のままなら、ここで記録 +0x918 を入れる（tools/p4.s）
 static CodePatch sP4Cave(kP4CaveAddr, kP4Cave, COUNT_OF(kP4Cave));
 static CodePatch sP4Hook(0x0049CE94, {MakeBL(0x0049CE94, kP4CaveAddr)});
-static PatchSet  sSkipSet{&sSkipCave, &sKeepCave, &sAtkCave, &sExitCave, &sChargeCave, &sReuseCave, &sP4Cave, &sSkipHook1,
+// 試験: 段階4 の攻撃モーションに渡る速度を記録して画面に出す（BP/WP は 3gx と同時に使えないため）
+static CodePatch sP4LogCave(kP4LogCaveAddr, kP4LogCave, COUNT_OF(kP4LogCave));
+static CodePatch sP4LogHook(0x0049E018, {MakeBL(0x0049E018, kP4LogCaveAddr)});
+static PatchSet  sSkipSet{&sSkipCave, &sKeepCave, &sAtkCave, &sExitCave, &sChargeCave, &sReuseCave, &sP4Cave, &sP4LogCave, &sSkipHook1,
                           &sSkipHook2, &sSkipHook3, &sKeepHook1, &sKeepHook2, &sAtkHook, &sExitHook, &sTickHook,
-                          &sChargeHook1, &sChargeHook2, &sReuseHook, &sP4Hook};
+                          &sChargeHook1, &sChargeHook2, &sReuseHook, &sP4Hook, &sP4LogHook};
 
 // ---------------------------------------------------------------------------
 // 移動・映像
@@ -307,6 +310,23 @@ void InstantSkill(MenuEntry *entry) {
     u32 rec = GetPlayerRecord();
     if (rec)
         Process::WriteFloat(rec + 0x918, entry->IsActivated() ? sSkillSpeed : 1.0f);
+
+    // 試験: 自分の攻撃モーション（段階4）に渡った速度を出す。chg = charge.s、re = reuse.s の通過回数
+    static u32 sLastP4 = 0;
+    u32 n = 0, owner = 0, chg = 0, re = 0;
+    float spd = 0.0f, mine = 0.0f;
+    if (entry->IsActivated() && rec && Process::Read32(0x008B8FF0, n) && n != sLastP4) {
+        sLastP4 = n;
+        Process::Read32(0x008B8FF4, owner);
+        if (owner == rec) {
+            Process::ReadFloat(0x008B8FF8, spd);
+            Process::ReadFloat(rec + 0x918, mine);
+            Process::Read32(0x008B8FC4, chg);
+            Process::Read32(0x008B8FC8, re);
+            OSD::Notify(Utils::Format("P4 motion speed %.2f (rec %.2f) chg %lu re %lu", spd, mine,
+                                      (unsigned long)chg, (unsigned long)re));
+        }
+    }
 }
 
 void InstantSkillMenu(MenuEntry *entry) {
