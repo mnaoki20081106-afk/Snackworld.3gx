@@ -136,7 +136,7 @@ dialog textarea{min-height:260px;font:13px/1.45 ui-monospace,monospace}
 const ICON = __ICONS__;
 const BASE = __BASELINE__;
 const KEYS = ["A","B","X","Y","L","R","ZL","ZR","Start","Select","↑","↓","←","→","CPad↑","CPad↓","CPad←","CPad→","CStick↑","CStick↓","CStick←","CStick→"];
-const TYPES = [["check","チェック"],["checkOpt","チェック＋⚙️"],["gear","⚙️ のみ"]];
+const TYPES = [["check","チェック"],["checkOpt","チェック＋⚙️"],["gearCheck","⚙️▶︎チェック"],["gear","⚙️ のみ"]];
 const STAT = [["done","実装済み"],["planned","作る予定"]];
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -190,8 +190,9 @@ function renderTop() {
   for (let i = start; i < end; i++) {
     const x = l[i];
     const ic = x.kind === "folder" ? ICON.Folder : x.type === "gear" ? ICON.Settings15 : (x.on ? ICON.CheckedCheckbox : ICON.UnCheckedCheckbox);
+    const gear = x.kind === "entry" && x.type === "gearCheck" ? `<img src="${ICON.Settings15}" alt="">` : "";
     const cls = ["row", i === sel ? "sel" : "", x.status === "planned" ? "plan" : "", x.status === "remove" ? "rem" : "", x.sepBefore ? "sepb" : ""].join(" ");
-    h += `<div class="${cls}" data-i="${i}" style="top:${y - 3}px"><img src="${ic}" alt=""><span class="nm">${esc(displayName(x))}</span></div>`;
+    h += `<div class="${cls}" data-i="${i}" style="top:${y - 3}px">${gear}<img src="${ic}" alt=""><span class="nm">${esc(displayName(x))}</span></div>`;
     y += 20;
   }
   $("#topPx").innerHTML = h;
@@ -359,9 +360,10 @@ function renderTree() {
   const curId = item()?.id;
   const li = x => {
     const ic = x.kind === "folder" ? ICON.Folder : x.type === "gear" ? ICON.Settings15 : ICON.UnCheckedCheckbox;
+    const gear = x.kind === "entry" && x.type === "gearCheck" ? `<img class="ic" src="${ICON.Settings15}" alt="">` : "";
     const tag = x.status === "planned" ? `<span class="tag p">予定</span>` : x.key ? "" : `<span class="tag c">新規</span>`;
     const memo = x.memo ? `<span class="tag c" title="${esc(x.memo)}">メモ</span>` : "";
-    return `<li><div data-id="${x.id}" class="${x.id === curId ? "cur" : ""}"><img class="ic" src="${ic}" alt=""><span>${esc(displayName(x))}</span>${tag}${memo}</div>${x.children ? `<ul>${x.children.map(li).join("")}</ul>` : ""}</li>`;
+    return `<li><div data-id="${x.id}" class="${x.id === curId ? "cur" : ""}">${gear}<img class="ic" src="${ic}" alt=""><span>${esc(displayName(x))}</span>${tag}${memo}</div>${x.children ? `<ul>${x.children.map(li).join("")}</ul>` : ""}</li>`;
   };
   $("#tree").innerHTML = `<ul>${doc.items.map(li).join("")}</ul>`;
 }
