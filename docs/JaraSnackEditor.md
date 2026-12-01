@@ -411,3 +411,8 @@ RAM 検索で見つけた値を直接読む（実測 2026-11-30、開き直し�
 - 呼び出し元 0x4F17B8(slot kind: 0/4 ワザ, 3 ブレイク, 2 武器デフォルト) ← 0x4ED9B0（戦闘開始時のプレイヤー技登録、kinds {2,1,3} + 4）。
 - 登録: 0x46085C(tech) → TECHNIC rec、rec+4 = アクションID → 0x4F93E4。0x4E9D34(action) のセット（+4 ids, +8 count）を 0x4F6220 で 1 つずつ引き、見つからないと登録を打ち切る。
 - ジャラ情報パネルに「技内部」行: `W <action> ok/NG n/m | B ...`。戦闘外（[[0x804CA8]]==0）では "(戦闘外)"。
+
+## v1.0.70–72 ジャラワザの一覧
+- 武器カテゴリ（ソード〜シールド）に わざ（白）/ ジャラブレイク（黄）/ 魔王ワザ（紫）をまとめる（`PickWaza`）。魔王ワザの武器は名前から
+- 敵・ボス・没のワザ: 「キャラから選ぶ」= スナック変更と同じ顔の一覧（`PickCharaGrid`）→ そのキャラのワザ。どのキャラも使わないものは「キャラが使わないワザ (没など)」
+- `data/jara/chara_waza.csv`: `tools/editor/sw_chara_waza.py` で dlc_archive_a.fa の chara_param から作る。CHARA_PARAM_INFO の値 14〜37・43 が HACKSLASH_TECHNIC の ID（snack.csv の 242 キャラ全員に 1 つ以上）
