@@ -133,17 +133,9 @@ static CodePatch sReuseHook(0x004E8334, {MakeBL(0x004E8334, kReuseCaveAddr)});
 // reuse.s を入れても 1.0 で来た（実機）。自分のコマンドが 1.0 のままなら、ここで記録 +0x918 を入れる（tools/p4.s）
 static CodePatch sP4Cave(kP4CaveAddr, kP4Cave, COUNT_OF(kP4Cave));
 static CodePatch sP4Hook(0x0049CE94, {MakeBL(0x0049CE94, kP4CaveAddr)});
-// アクションのイベントから名前で流すモーション（0x4E38D4 -> 0x4AB010）は、要求の速度が既定の 1.0 のまま。
-// 杖のチャージを離したあとの攻撃は、段階4 のモーションが 15.0 でも見た目が通常速度だった（v1.0.63 の記録）。
-// 自分のなら記録 +0x918 にする（tools/nm.s。ログ 0x8B8FEC）
-static CodePatch sNmCave(kNmCaveAddr, kNmCave, COUNT_OF(kNmCave));
-static CodePatch sNmHook(0x004AB230, {MakeBL(0x004AB230, kNmCaveAddr)});
-// 試験: 段階4 の攻撃モーションに渡る速度を記録して画面に出す（BP/WP は 3gx と同時に使えないため）
-static CodePatch sP4LogCave(kP4LogCaveAddr, kP4LogCave, COUNT_OF(kP4LogCave));
-static CodePatch sP4LogHook(0x0049E018, {MakeBL(0x0049E018, kP4LogCaveAddr)});
-static PatchSet  sSkipSet{&sSkipCave, &sKeepCave, &sAtkCave, &sExitCave, &sChargeCave, &sReuseCave, &sP4Cave, &sP4LogCave, &sNmCave, &sSkipHook1,
+static PatchSet  sSkipSet{&sSkipCave, &sKeepCave, &sAtkCave, &sExitCave, &sChargeCave, &sReuseCave, &sP4Cave, &sSkipHook1,
                           &sSkipHook2, &sSkipHook3, &sKeepHook1, &sKeepHook2, &sAtkHook, &sExitHook, &sTickHook,
-                          &sChargeHook1, &sChargeHook2, &sReuseHook, &sP4Hook, &sP4LogHook, &sNmHook};
+                          &sChargeHook1, &sChargeHook2, &sReuseHook, &sP4Hook};
 
 // ---------------------------------------------------------------------------
 // 移動・映像
@@ -306,7 +298,10 @@ void NoRecoil(MenuEntry *entry) { FlagToggle(entry, sNoRecoilSet, sNoRecoilOn, A
 // 即技発動: 攻撃判定を即出す + 技全体（モーションは最初から最後まで）を sSkillSpeed 倍。攻撃は通常速度
 static float sSkillSpeed = 15.0f;
 static bool  sInstantOn = false;
-static bool  sAtkAtN = false;   // 試験: true なら atk.s を外す（攻撃も ×N のまま）
+// 攻撃（0x4A40FC。ビーム・斬撃飛ばし・杖のチャージ攻撃）も ×N にするか。true（既定）なら atk.s のフックを外す。
+// 技の終了後の片付けを遅らせる exit.s / tick があるので、×N でもビームは消えない（実機 v1.0.65）。
+// atk.s で通常速度に戻すと、杖のチャージ攻撃の見た目が通常速度になる
+static bool  sAtkAtN = true;
 void InstantSkill(MenuEntry *entry) {
     if (!IsSupportedBuild())
         return;
@@ -320,32 +315,11 @@ void InstantSkill(MenuEntry *entry) {
     u32 rec = GetPlayerRecord();
     if (rec)
         Process::WriteFloat(rec + 0x918, entry->IsActivated() ? sSkillSpeed : 1.0f);
-
-    // 試験: 自分の攻撃モーション（段階4）に渡った速度を出す。chg = charge.s、re = reuse.s の通過回数
-    static u32 sLastP4 = 0;
-    u32 n = 0, owner = 0, chg = 0, re = 0, nm = 0, atk = 0;
-    float spd = 0.0f, mine = 0.0f;
-    if (entry->IsActivated() && rec && Process::Read32(0x008B8FF0, n) && n != sLastP4) {
-        sLastP4 = n;
-        Process::Read32(0x008B8FF4, owner);
-        if (owner == rec) {
-            Process::ReadFloat(0x008B8FF8, spd);
-            Process::ReadFloat(rec + 0x918, mine);
-            Process::Read32(0x008B8FC4, chg);
-            Process::Read32(0x008B8FC8, re);
-            Process::Read32(0x008B8FEC, nm);
-            Process::Read32(0x008B8FE0, atk);
-            OSD::Notify(Utils::Format("P4 %.2f rec %.2f chg %lu re %lu nm %lu atk %lu%s", spd, mine,
-                                      (unsigned long)chg, (unsigned long)re, (unsigned long)nm,
-                                      (unsigned long)atk, sAtkAtN ? " (atk xN)" : ""));
-        }
-    }
 }
 
 void InstantSkillMenu(MenuEntry *entry) {
-    // 試験: 攻撃（0x4A40FC。ビーム・斬撃飛ばし）を通常速度に戻す atk.s を外して比べる
-    int m = Keyboard("即技発動", {"技モーションの再生速度", sAtkAtN ? "試験: 攻撃も ×N（今: ON）→ OFF にする"
-                                                                   : "試験: 攻撃も ×N（今: OFF）→ ON にする"}).Open();
+    int m = Keyboard("即技発動", {"技モーションの再生速度", sAtkAtN ? "攻撃の速さ: ×N（今）→ 通常速度にする"
+                                                                   : "攻撃の速さ: 通常速度（今）→ ×N にする"}).Open();
     if (m < 0)
         return;
     if (m == 1) {
