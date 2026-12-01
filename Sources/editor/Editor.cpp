@@ -51,8 +51,11 @@ namespace {
 MenuEntry *sJaraEntry  = nullptr;
 MenuEntry *sSnackEntry = nullptr;
 
+u32 sSharedKeys = 0;   // 最後に合わせた共通ホットキー
+
 void SplitEntry(MenuEntry *entry, bool forJara)
 {
+    SyncEditorHotkeys();
     if (!CursorHooksInstalled()) InstallCursorHooks();
     MenuEntry *other = forJara ? sSnackEntry : sJaraEntry;
     bool otherOn = other != nullptr && other->IsActivated();
@@ -84,16 +87,33 @@ void SplitEntry(MenuEntry *entry, bool forJara)
 }
 
 void JaraEditorEntry(MenuEntry *entry)  { SplitEntry(entry, true); }
+
 void SnackEditorEntry(MenuEntry *entry) { SplitEntry(entry, false); }
 } // namespace
+
+// ジャラ / スナックエディターのホットキーは 1 つの設定: 片方を変えたらもう片方も同じキーにする。
+// どちらが開くかは、カーソルが合っている物（＝表示中の画面）で決まる
+void SyncEditorHotkeys()
+{
+    if (sJaraEntry == nullptr || sSnackEntry == nullptr) return;
+    Hotkey &j = sJaraEntry->Hotkeys[0];
+    Hotkey &k = sSnackEntry->Hotkeys[0];
+    const u32 jk = j.GetKeys(), kk = k.GetKeys();
+    if (jk == kk) { sSharedKeys = jk; return; }
+    const u32 now = jk != sSharedKeys ? jk : kk;   // 変わった方に合わせる
+    j = now;
+    k = now;
+    sSharedKeys = now;
+}
 
 MenuEntry *CreateJaraEditorEntry()
 {
     sJaraEntry = new MenuEntry("Jara Editor", JaraEditorEntry,
         "ON にして、L + Y でカーソルが合っているジャラを開きます。\n"
+        "ホットキーはスナックエディターと共通（どちらかで変えると両方変わる）。\n"
         "・アイテムリストのジャラ欄\n・ジャラホルダー\n"
         "表データ: /luma/plugins/00040000001C1800/jara/（「3gxを更新」で取得）");
-    sJaraEntry->Hotkeys += Hotkey(Key::L | Key::Y, "ジャラエディターを開く");
+    sJaraEntry->Hotkeys += Hotkey(Key::L | Key::Y, "エディターを開く（ジャラ / スナック共通）");
     return sJaraEntry;
 }
 
@@ -101,9 +121,11 @@ MenuEntry *CreateSnackEditorEntry()
 {
     sSnackEntry = new MenuEntry("Snack Editor", SnackEditorEntry,
         "ON にして、L + Y でカーソルが合っているスナックを開きます。\n"
+        "ホットキーはジャラエディターと共通（どちらかで変えると両方変わる）。\n"
         "・スナック一覧\n・おともスナック / ポケットスナック\n"
         "表データ: /luma/plugins/00040000001C1800/jara/（「3gxを更新」で取得）");
-    sSnackEntry->Hotkeys += Hotkey(Key::L | Key::Y, "スナックエディターを開く");
+    sSnackEntry->Hotkeys += Hotkey(Key::L | Key::Y, "エディターを開く（ジャラ / スナック共通）");
+    sSharedKeys = Key::L | Key::Y;
     return sSnackEntry;
 }
 

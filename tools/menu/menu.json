@@ -1,6 +1,6 @@
 {
  "title": "Snack World",
- "version": "v1.0.74",
+ "version": "v1.0.75",
  "items": [
   {
    "kind": "folder",
@@ -691,7 +691,7 @@
      "key": "entry:Jara Editor",
      "name": "Jara Editor",
      "type": "check",
-     "note": "ON にして、L + Y でカーソルが合っているジャラを開きます。\n・アイテムリストのジャラ欄\n・ジャラホルダー\n表データ: /luma/plugins/00040000001C1800/jara/（「3gxを更新」で取得）",
+     "note": "ON にして、L + Y でカーソルが合っているジャラを開きます。\nホットキーはスナックエディターと共通（どちらかで変えると両方変わる）。\n・アイテムリストのジャラ欄\n・ジャラホルダー\n表データ: /luma/plugins/00040000001C1800/jara/（「3gxを更新」で取得）",
      "suffix": "",
      "hotkeys": [
       {
@@ -699,7 +699,7 @@
         "L",
         "Y"
        ],
-       "label": "ジャラエディターを開く"
+       "label": "エディターを開く（ジャラ / スナック共通）"
       }
      ],
      "status": "done",
@@ -784,7 +784,7 @@
      "key": "entry:Snack Editor",
      "name": "Snack Editor",
      "type": "check",
-     "note": "ON にして、L + Y でカーソルが合っているスナックを開きます。\n・スナック一覧\n・おともスナック / ポケットスナック\n表データ: /luma/plugins/00040000001C1800/jara/（「3gxを更新」で取得）",
+     "note": "ON にして、L + Y でカーソルが合っているスナックを開きます。\nホットキーはジャラエディターと共通（どちらかで変えると両方変わる）。\n・スナック一覧\n・おともスナック / ポケットスナック\n表データ: /luma/plugins/00040000001C1800/jara/（「3gxを更新」で取得）",
      "suffix": "",
      "hotkeys": [
       {
@@ -792,7 +792,7 @@
         "L",
         "Y"
        ],
-       "label": "スナックエディターを開く"
+       "label": "エディターを開く（ジャラ / スナック共通）"
       }
      ],
      "status": "done",
@@ -1036,7 +1036,7 @@
      "key": "entry:3gxを更新",
      "name": "3gxを更新",
      "type": "gear",
-     "note": "GitHub Releases から最新版（と変換辞書）を取得して差し替える\n今のバージョン: v1.0.74",
+     "note": "GitHub Releases から最新版（と変換辞書）を取得して差し替える\n今のバージョン: v1.0.75",
      "suffix": "",
      "hotkeys": [],
      "status": "done",

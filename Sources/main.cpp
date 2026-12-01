@@ -189,6 +189,7 @@ int main(void) {
                                       std::string("スナックワールド (JP) 更新データ v5 用\nバージョン: ") + PLUGIN_VERSION +
                                           "\nhttps://github.com/mnaoki20081106-afk/Snackworld.3gx");
     menu->SynchronizeWithFrame(true);
+    menu->OnNewFrame = [](Time) { sw::SyncEditorHotkeys(); };   // メニューでホットキーを変えたら、もう片方のエディターも同じに
     menu->ShowWelcomeMessage(false);
 
     if (!IsSupportedBuild())

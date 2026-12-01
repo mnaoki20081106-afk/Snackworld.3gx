@@ -13,6 +13,8 @@ CTRPluginFramework::MenuEntry *CreateEditorEntry();
 // Snackworld.3gx: ジャラ / スナックを別々のエントリにしたもの（同じホットキー L + Y）
 CTRPluginFramework::MenuEntry *CreateJaraEditorEntry();
 CTRPluginFramework::MenuEntry *CreateSnackEditorEntry();
+// ジャラ / スナックエディターのホットキーを同じにする（片方を変えたらもう片方も）。メニューの毎フレームとエントリから呼ぶ
+void SyncEditorHotkeys();
 
 // 一括変更（⚙️ = メニュー関数。A でその場で実行）
 // field: 0 ジャラ 1 レベル 2 ワザ 3 ブレイク 4 おまけ1 5 おまけ2
