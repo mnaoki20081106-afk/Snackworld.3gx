@@ -134,7 +134,7 @@ bool PickSnackKind(u32 current, u32 &out)
 
 GridState g_charaWazaState{ 0, 1, "" };   // starts on the モンスター tab
 
-bool PickCharaGrid(const std::string &title, u32 &param)
+bool PickCharaGridImpl(const std::string &title, u32 &param)
 {
     std::vector<GridCell> cells;
     for (const TableEntry &e : Assets().t.snack.All()) {
@@ -347,6 +347,8 @@ void EditSnack(SnackAccess &acc, SnackSlot s)
 }
 
 } // namespace
+
+bool PickCharaGrid(const std::string &title, u32 &param) { return PickCharaGridImpl(title, param); }
 
 
 bool OpenSnackEditorAt(const CursorTarget &ct)
