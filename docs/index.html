@@ -31,7 +31,16 @@ main{display:grid;grid-template-columns:minmax(0,820px) minmax(0,1fr);gap:20px;p
 .dev{background:#2a2d33;border-radius:22px;padding:18px;box-shadow:inset 0 1px 0 #444,0 10px 30px #0005}
 .scr{position:relative;margin:0 auto;overflow:hidden;background:#000;border:6px solid #111;border-radius:6px}
 .scr>.px{position:absolute;left:0;top:0;transform-origin:0 0;font-family:"M PLUS 1p",sans-serif;-webkit-font-smoothing:antialiased}
-.hinge{height:14px}
+.hinge{display:flex;flex-wrap:wrap;justify-content:center;gap:6px;padding:10px 0}
+.hinge button{min-height:40px;padding:4px 12px;border-radius:20px;border:1px solid #4a4f58;background:#363a42;color:#eee;font-size:14px}
+.hinge button.add{background:#4778ff;border-color:#4778ff;color:#fff}
+.hinge button.del{color:#ff8d90}
+.edit{position:absolute;font-family:"M PLUS 1p",sans-serif;background:#1a1a1a;color:#fff;border:1px solid #4778ff;outline:0;padding:0 4px;z-index:3}
+.row .nm{cursor:text}.nb{cursor:text}
+.ctx{position:fixed;z-index:20;background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px #0006;display:grid;min-width:170px;overflow:hidden}
+.ctx button{min-height:44px;border:0;background:none;text-align:left;padding:0 14px;font-size:15px}
+.ctx button:hover{background:var(--bg)}.ctx button.d{color:var(--del)}
+.row{touch-action:manipulation;-webkit-user-select:none;user-select:none}
 .top .px{width:400px;height:240px}.bot .px{width:320px;height:240px}
 .game{position:absolute;inset:0;background:radial-gradient(120% 90% at 30% 20%,#3b4a63,#141a24 60%,#07090d);filter:brightness(.45)}
 .win{position:absolute;background:linear-gradient(180deg,#000,#0f0f0f);outline:1px solid #fff;outline-offset:-2px}
@@ -103,14 +112,18 @@ dialog textarea{min-height:260px;font:13px/1.45 ui-monospace,monospace}
   <section>
     <div class="dev" id="dev">
       <div class="scr top" id="top"><div class="px" id="topPx"></div></div>
-      <div class="hinge"></div>
+      <div class="hinge" aria-label="編集">
+        <button class="add" data-q="addE">＋ コード</button><button data-q="addF">＋ フォルダ</button>
+        <button data-q="up" aria-label="上へ">↑</button><button data-q="down" aria-label="下へ">↓</button>
+        <button data-q="rename">名前</button><button class="del" data-q="del">削除</button>
+      </div>
       <div class="scr bot" id="bot"><div class="px" id="botPx"></div></div>
       <div class="pad" aria-label="操作">
         <button id="kUp" aria-label="上">▲</button><button id="kDn" aria-label="下">▼</button>
         <button class="a" id="kA">A</button><button class="b" id="kB">B</button>
       </div>
     </div>
-    <p class="small">画面をタップで選択、もう一度タップか A でフォルダを開く／チェックを切り替える（見た目だけ）。B で戻る。キーボードの ↑↓ Enter Backspace も使えます。黄色の名前は「作る予定」。編集はすぐ画面に出て、自動で保存されます。</p>
+    <p class="small">上画面: タップで選択。選んでいる名前をタップで名前を編集、アイコンをタップか A でフォルダを開く／チェック切り替え（見た目だけ）。長押しでメニュー（名前・上へ・下へ・削除）。下画面の説明文をタップで説明文を編集。B で戻る。黄色の名前は「作る予定」。編集はすぐ画面に出て、自動で保存されます。</p>
   </section>
   <div class="side">
     <div class="card" id="insp"></div>
@@ -194,10 +207,56 @@ function renderBot() {
   h += `<div class="tools">Tools</div><div class="foot">CTRPluginFramework</div>`;
   $("#botPx").innerHTML = h;
 }
-$("#topPx").addEventListener("click", e => {
+let lpTimer = 0, lpFired = false, lpStart = null;
+$("#topPx").addEventListener("pointerdown", e => {
   const r = e.target.closest(".row"); if (!r) return;
-  const i = +r.dataset.i; if (i === sel) press("A"); else { sel = i; render(); }
+  lpFired = false; lpStart = [e.clientX, e.clientY];
+  lpTimer = setTimeout(() => { lpFired = true; sel = +r.dataset.i; render(); ctxMenu(e.clientX, e.clientY); }, 550);
 });
+for (const ev of ["pointerup", "pointercancel", "pointerleave"]) $("#topPx").addEventListener(ev, () => clearTimeout(lpTimer));
+$("#topPx").addEventListener("pointermove", e => { if (lpStart && Math.hypot(e.clientX - lpStart[0], e.clientY - lpStart[1]) > 8) clearTimeout(lpTimer); });
+$("#topPx").addEventListener("contextmenu", e => e.preventDefault());
+$("#topPx").addEventListener("click", e => {
+  if (lpFired) { lpFired = false; return; }
+  const r = e.target.closest(".row"); if (!r) return;
+  const i = +r.dataset.i;
+  if (i !== sel) { sel = i; render(); return; }
+  if (e.target.closest(".nm")) inlineEdit("name"); else press("A");
+});
+$("#botPx").addEventListener("click", e => { if (e.target.closest(".nb") && item()) inlineEdit("note"); });
+document.querySelector(".hinge").addEventListener("click", e => {
+  const b = e.target.closest("[data-q]"); if (!b) return; const q = b.dataset.q;
+  if (q === "rename") { if (item()) inlineEdit("name"); return; }
+  act(q, b);
+});
+function ctxMenu(x, y) {
+  document.querySelector(".ctx")?.remove();
+  const m = document.createElement("div"); m.className = "ctx";
+  m.innerHTML = `<button data-c="rename">名前を変える</button><button data-c="note">説明文を編集</button><button data-c="up">↑ 上へ</button><button data-c="down">↓ 下へ</button><button data-c="addE">＋ この下にコード</button><button class="d" data-c="del">削除</button>`;
+  document.body.append(m);
+  const w = m.offsetWidth, h = m.offsetHeight;
+  m.style.left = Math.min(x, innerWidth - w - 8) + "px"; m.style.top = Math.min(y, innerHeight - h - 8) + "px";
+  const close = ev => { if (!m.contains(ev.target)) { m.remove(); removeEventListener("pointerdown", close, true); } };
+  setTimeout(() => addEventListener("pointerdown", close, true), 0);
+  m.onclick = ev => { const c = ev.target.closest("[data-c]")?.dataset.c; if (!c) return; m.remove(); removeEventListener("pointerdown", close, true);
+    if (c === "rename") inlineEdit("name"); else if (c === "note") inlineEdit("note"); else act(c); };
+}
+function inlineEdit(field) {
+  const x = item(); if (!x) return;
+  const host = field === "name" ? $("#topPx") : $("#botPx");
+  const row = field === "name" ? host.querySelector(".row.sel") : host.querySelector(".nb");
+  if (!row) return;
+  const f = document.createElement(field === "name" ? "input" : "textarea"); f.className = "edit";
+  f.value = x[field] || "";
+  if (field === "name") Object.assign(f.style, {left: (row.offsetLeft + 24) + "px", top: row.offsetTop + "px", width: (row.offsetWidth - 26) + "px", height: "20px", fontSize: "12.5px"});
+  else Object.assign(f.style, {left: row.offsetLeft + "px", top: row.offsetTop + "px", width: row.offsetWidth + "px", height: row.offsetHeight + "px", fontSize: "11.5px", lineHeight: "16px", resize: "none"});
+  host.append(f); f.focus(); if (f.select) f.select();
+  let done = false;
+  const finish = ok => { if (done) return; done = true; const v = field === "name" ? f.value.trim() : f.value; f.remove();
+    if (ok && v !== (x[field] || "") && (field !== "name" || v)) commit(() => x[field] = v); else render(); };
+  f.addEventListener("keydown", e => { if (e.key === "Escape") finish(false); if (e.key === "Enter" && (field === "name" || e.ctrlKey || e.metaKey)) { e.preventDefault(); finish(true); } e.stopPropagation(); });
+  f.addEventListener("blur", () => finish(true));
+}
 function press(k) {
   const l = cur();
   if (k === "up" && l.length) sel = (sel - 1 + l.length) % l.length;
@@ -322,7 +381,6 @@ function changes() {
     const b = base.get(x.key); if (!b) return; seen.add(x.key);
     if (b.x.name !== x.name) out.push(`名前: 「${b.x.name}」→「${x.name}」`);
     if (b.parent !== parent) out.push(`移動: 「${x.name}」→ ${where}`);
-    else if (b.i !== i) out.push(`順番: 「${x.name}」 ${b.i + 1} → ${i + 1} 番目`);
     if ((b.x.note || "") !== (x.note || "")) out.push(`メモ: 「${x.name}」`);
     if (x.kind === "entry") {
       if (b.x.type !== x.type) out.push(`種類: 「${x.name}」 ${b.x.type} → ${x.type}`);
@@ -334,6 +392,13 @@ function changes() {
     if (x.memo) out.push(`開発メモ: 「${x.name}」 ${x.memo}`);
   });
   for (const [k, b] of base) if (!seen.has(k)) out.push(`削除: 「${b.path}」`);
+  // 並び: 同じフォルダに残っている元の項目どうしの順番が変わったフォルダだけ 1 行
+  const seq = (items, key) => { const m = new Map(); walk(items, (x, l, i, p) => { const par = p.length ? p[p.length - 1].key : ""; if (x.key) { if (!m.has(par)) m.set(par, []); m.get(par).push(x.key); } }); return m; };
+  const bs = seq(BASE.items), ds = seq(doc.items);
+  for (const [par, now] of ds) {
+    const was = (bs.get(par) || []).filter(k => now.includes(k)); const keep = now.filter(k => was.includes(k));
+    if (was.join("\n") !== keep.join("\n")) out.push(`順番: ${par ? "「" + (base.get(par)?.x.name || par) + "」" : "いちばん上"} の中の並び`);
+  }
   return out;
 }
 function updChg() { $("#nchg").textContent = changes().length; $("#undo").disabled = !hist.length; $("#redo").disabled = !fut.length; }
