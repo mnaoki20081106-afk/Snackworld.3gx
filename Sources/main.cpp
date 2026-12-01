@@ -153,14 +153,9 @@ static void InitMenu(PluginMenu &menu) {
     *snack += sw::CreateBulkSnackEntry("全スナック変更", 0);
     *snack += sw::CreateBulkSnackEntry("全スナックキズナ変更", 1);
     *snack += new MenuEntry("フレン度MAX", MaxFriendship);
-    {
-        MenuEntry *bs = new MenuEntry("ボススナックの大きさ(テスト)", BossScaleTest, BossScaleTestMenu,
-            "テスト: ボスの大きさの表（chara_scale）を書き換える。\n"
-            "どの列がスナックとして出たときの大きさかを確かめる用。列と値は歯車から。OFF で元に戻す。\n"
-            "結果は上画面に英字で出る");
-        BossScaleTestInit(bs);
-        *snack += bs;
-    }
+    *snack += new MenuEntry("ボススナックの大きさ補正", BossScaleFix,
+                            "ゲームの元データで小さく出るボスのスナックを元の大きさにする。\n"
+                            "聖王デミグラス 0.5 → 1.0、ヴァンパイア・地獄のジョーカー 0.85 → 1.0。OFF で元に戻す");
     menu += snack;
 
     // ===== アイテム =====

@@ -1,10 +1,12 @@
-// C++20 / BossScale.cpp / CTRPF 3gx / Snack World (00040000001C1800) Update v5 — ボススナックの大きさ（テスト）
+// C++20 / BossScale.cpp / CTRPF 3gx / Snack World (00040000001C1800) Update v5 — ボススナックの大きさ補正
 //
 // キャラの大きさはスナックの構造体ではなく、キャラごとの表 chara_scale_3.00.12.cfg.bin の CHARA_SCALE_INFO
-// （p0 = CHARA_BASE id、p1..p4 = 大きさ 4 つ）で決まる。どの列がスナックとして出たときの大きさかは未確認。
+// （p0 = CHARA_BASE id、p1..p4 = 大きさ 4 つ）で決まる。スナックとして出たときの大きさは 4 列目
+// （実機 2026-12-01: v1.0.76 のテストで 4 列目を 1.0 にしたら聖王デミグラスが元の大きさになった）。
 //   例: 魔王デミグラス  1 / 1 / 0.35 / 1      聖王デミグラス  1 / 1 / 0.35 / 0.5
-// このエントリは RAM からボス 38 体の行を探して、選んだ列を書き換える（OFF で元に戻す）。
-// 探す形は 2 通り: cfg.bin そのまま（int の 1 は int のまま）と、読み込み後の float。どちらが見つかったかを OSD に出す
+// ON の間、RAM のボス 38 体の行で 4 列目が 1.0 より小さいもの（聖王 0.5・ヴァンパイア / 地獄のジョーカー 0.85）を 1.0 にする。
+// 1.0 以上の行は触らない。OFF で元に戻す。
+// 探す形は 2 通り: cfg.bin そのまま（int の 1 は int のまま）と、読み込み後の float
 #include "Cheats.hpp"
 #include "Game.hpp"
 #include <cmath>
@@ -63,24 +65,28 @@ const ScaleRow kBossRows[] = {
 };
 
 constexpr u32 kFloatOne = 0x3F800000;
+constexpr int kCol = 3;                        // 4 列目 = スナックとして出たときの大きさ
 inline u32 AsFloatBits(u32 cfgWord) { return cfgWord == 1 ? kFloatOne : cfgWord; }   // int 1 → 1.0f
 
 struct Hit {
     u32 addr;        // baseId のアドレス
-    bool raw;        // true = cfg.bin そのまま
-    u32 orig[4];
+    u32 baseId;
+    u32 orig;        // 4 列目の元の値
 };
 
 std::vector<Hit> sHits;
-bool sScanned = false, sApplied = false;
-int  sCol = 3;          // 0..3（既定 = 4 列目）
-float sValue = 1.0f;
+bool sApplied = false;
+u32  sRetry = 0;       // 見つからないときの再探索までのフレーム
+bool sToldMissing = false;
 
-// ヒープを 1 回だけ探す。読めないページは飛ばす
+float BitsToFloat(u32 b) { float f; std::memcpy(&f, &b, 4); return f; }
+
+// 4 列目が 1.0 より小さい行だけ集める。読めないページは飛ばす
 void Scan() {
     sHits.clear();
     std::unordered_map<u32, const ScaleRow *> ids;
-    for (const ScaleRow &r : kBossRows) ids.emplace(r.baseId, &r);
+    for (const ScaleRow &r : kBossRows)
+        if (r.v[kCol] != 1 && BitsToFloat(r.v[kCol]) < 1.0f) ids.emplace(r.baseId, &r);
     static const u32 kRanges[][2] = {{0x08000000, 0x10000000}, {0x14000000, 0x1C000000}, {0x30000000, 0x38000000}};
     for (const auto &rg : kRanges) {
         for (u32 page = rg[0]; page < rg[1]; page += 0x1000) {
@@ -98,83 +104,51 @@ void Scan() {
                     raw = raw && q[1 + k] == it->second->v[k];
                     flt = flt && q[1 + k] == AsFloatBits(it->second->v[k]);
                 }
-                if (!raw && !flt) continue;
-                Hit h{a, raw, {(u32)q[1], (u32)q[2], (u32)q[3], (u32)q[4]}};
-                sHits.push_back(h);
+                if (raw || flt) sHits.push_back(Hit{a, w, (u32)q[1 + kCol]});
             }
         }
     }
-    sScanned = true;
 }
 
-// 書く値: 読み込み後の float なら float。cfg.bin そのままなら、元が int の欄は整数のときだけ int で書く
-bool ValueFor(const Hit &h, u32 &out) {
-    u32 bits;
-    std::memcpy(&bits, &sValue, 4);
-    if (!h.raw || h.orig[sCol] != 1) { out = bits; return true; }
-    if (sValue != std::floor(sValue) || sValue < 0) return false;
-    out = static_cast<u32>(sValue);
-    return true;
-}
-
-void Apply() {
-    int written = 0, skipped = 0, raw = 0;
-    for (const Hit &h : sHits) {
-        if (h.raw) ++raw;
-        u32 v;
-        if (!ValueFor(h, v)) { ++skipped; continue; }
-        Process::Write32(h.addr + 4 + sCol * 4, v);
-        ++written;
-    }
-    sApplied = true;
-    OSD::Notify(Utils::Format("BossScale: %d rows (raw %d, float %d), col%d=%.2f written %d skip %d",
-                              (int)sHits.size(), raw, (int)sHits.size() - raw, sCol + 1, sValue, written, skipped));
+// 行がまだそこにあるか（ゲームが表を読み直していたら id が変わる）
+bool StillThere(const Hit &h) {
+    u32 id = 0;
+    return Process::CheckAddress(h.addr + 4 + kCol * 4) && Process::Read32(h.addr, id) && id == h.baseId;
 }
 
 void Restore() {
     for (const Hit &h : sHits)
-        if (Process::CheckAddress(h.addr + 4 + sCol * 4)) Process::Write32(h.addr + 4 + sCol * 4, h.orig[sCol]);
+        if (StillThere(h)) Process::Write32(h.addr + 4 + kCol * 4, h.orig);
+    sHits.clear();
     sApplied = false;
 }
 
-void Suffix(MenuEntry *e) { SetEntrySuffix(e, Utils::Format("列%d=%.2f", sCol + 1, sValue)); }
-
 } // namespace
 
-void BossScaleTest(MenuEntry *entry) {
+void BossScaleFix(MenuEntry *entry) {
     if (!IsSupportedBuild()) return;
-    if (entry->IsActivated()) {
-        if (sApplied) return;
-        if (!sScanned) Scan();
+    if (!entry->IsActivated()) {
+        if (sApplied) Restore();
+        return;
+    }
+    if (!sApplied) {
+        if (sRetry > 0) { --sRetry; return; }
+        Scan();
         if (sHits.empty()) {
-            OSD::Notify("BossScale: no rows found in RAM");
-            sScanned = false;   // 次に ON にしたときもう一度探す
-            entry->Disable();
+            if (!sToldMissing) { OSD::Notify("BossScale: rows not found yet, retrying"); sToldMissing = true; }
+            sRetry = 300;   // 表がまだ読まれていないかもしれないので、10 秒ほど後にもう一度
             return;
         }
-        Apply();
-    } else if (sApplied) {
-        Restore();
+        sApplied = true;
+        sToldMissing = false;
+    }
+    // 毎フレーム: 行が消えていたら探し直し、値が戻されていたら書き直す
+    for (const Hit &h : sHits) {
+        if (!StillThere(h)) { sHits.clear(); sApplied = false; return; }
+        u32 v = 0;
+        Process::Read32(h.addr + 4 + kCol * 4, v);
+        if (v != kFloatOne) Process::Write32(h.addr + 4 + kCol * 4, kFloatOne);   // 4 列目は元が float なので float の 1.0
     }
 }
-
-void BossScaleTestMenu(MenuEntry *entry) {
-    Keyboard col("書き換える列（どれがスナックの大きさか確かめる）",
-                 {"1 列目", "2 列目", "3 列目（魔王・聖王 0.35）", "4 列目（魔王 1 / 聖王 0.5）"});
-    const int c = col.Open();
-    if (c < 0) return;
-    float v = sValue;
-    Keyboard kb("大きさ（1.0 = 魔王デミグラスの 4 列目と同じ）");
-    if (kb.Open(v, sValue) < 0) return;
-    if (!(v > 0.0f && v <= 10.0f)) v = 1.0f;
-    const bool was = sApplied;
-    if (was) Restore();
-    sCol = c;
-    sValue = v;
-    if (was) Apply();
-    Suffix(entry);
-}
-
-void BossScaleTestInit(MenuEntry *entry) { Suffix(entry); }
 
 } // namespace SW
