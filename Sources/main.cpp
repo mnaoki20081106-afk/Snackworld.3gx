@@ -8,6 +8,7 @@
 #include "Updater.hpp"
 #include "Editor.hpp"
 #include "FolderIcon.hpp"
+#include "MenuStyle.hpp"
 
 namespace CTRPluginFramework {
 using namespace SW;
@@ -38,14 +39,12 @@ static MenuEntry *WithOption(MenuEntry *entry, const std::string &current) {
 static void InitMenu(PluginMenu &menu) {
     // ===== 移動・映像 =====
     MenuFolder *move = new MenuFolder("移動・映像");
-    *move += WithHotkeys(WithOption(new MenuEntry("座標移動", CoordinateMove, CoordinateMoveMenu,
+    *move += WithHotkeys(WithOption(new MenuEntry("座標移動＆ムーンジャンプ", CoordinateMove, CoordinateMoveMenu,
                                                   "B+十字キーで水平移動、ZRで上昇、ZLで下降。移動量12.0\n"
                                                   "キーはHotkeysから、移動量は歯車から変更"),
                                     "12.0"),
                          {Hotkey(Key::B, "水平移動の修飾キー（＋十字キー）"), Hotkey(Key::ZR, "上昇"),
                           Hotkey(Key::ZL, "下降")});
-    *move += WithHotkeys(new MenuEntry("ムーンジャンプ", MoonJump, "Bを押している間上昇（30/60FPS対応）"),
-                         {Hotkey(Key::B, "上昇")});
     *move += new MenuEntry("低速落下", SlowFall);
     *move += new MenuEntry("壁貫通", WallThrough, "OFFで元に戻す");
     *move += WithOption(new MenuEntry("移動速度変更", MoveSpeed, MoveSpeedMenu, "移動速度の定数(0x636354)を変更。OFFで元に戻す。倍率は歯車から"), "×2.0");
@@ -76,14 +75,13 @@ static void InitMenu(PluginMenu &menu) {
     *hp += new MenuEntry("攻撃効かない", NoDamageTaken, "未検証");
     *hp += MakePatchEntry("敵味方攻撃不可能", 0x004B7FA4, {0xECC19A06});
     *hp += new MenuEntry("全ての敵が向かって来る", AllEnemiesAggro);
-    *hp += MakePatchEntry("ライフポイント最大値", 0x00419B48, {0xE3A01FFA});
-    *hp += MakePatchEntry("戦闘系アイテムを使っても減らない", 0x004A44EC, {0xE1A00000},
+    *hp += new MenuEntry("コロン残り数MAX", InfiniteColon, "常に最大数に書き戻す");
+    *hp += new MenuEntry("ドリンク残り数MAX", InfiniteDrink, "常に最大数に書き戻す");
+    *hp += MakePatchEntry("コロンとドリンク使っても減らない", 0x004A44EC, {0xE1A00000},
                           "コロン・ドリンクを使っても数がそのまま（0x4A44EC の -1 を消す）");
-    *hp += new MenuEntry("コロン減らない", InfiniteColon, "常に最大数に書き戻す");
-    *hp += new MenuEntry("ドリンク減らない", InfiniteDrink, "常に最大数に書き戻す");
     *battle += hp;
 
-    MenuFolder *skill = new MenuFolder("技");
+    MenuFolder *skill = new MenuFolder("攻撃");
     *skill += WithOption(new MenuEntry("即技発動", InstantSkill, InstantSkillMenu,
                                        "自分の技だけ。攻撃判定を即出し、モーションを最初から最後まで速くする。\n"
                                        "斬撃・ビームは通常の速さと長さ。倍率は歯車から（標準15）"),
@@ -101,9 +99,6 @@ static void InitMenu(PluginMenu &menu) {
     *skill += new MenuEntry("JP常にMAX", MaxJp);
     *battle += skill;
 
-    MenuFolder *attack = new MenuFolder("攻撃・回避");
-    *battle += attack;
-
     MenuFolder *stat = new MenuFolder("ステータス強化");
     *stat += new MenuEntry("回復速度上昇", FastRecovery);
     *stat += new MenuEntry("攻撃速度上昇", FastAttack);
@@ -120,7 +115,7 @@ static void InitMenu(PluginMenu &menu) {
 
     MenuFolder *boss = new MenuFolder("ボス");
     *boss += new MenuEntry("ボス座標移動", BossMove, "Cスティックでボスを動かす");
-    *boss += new MenuEntry("ボスしぬHP0", BossKill, "未検証。自分以外で最大HPが一番大きいキャラのHPを0にする。一度だけ実行");
+    *boss += new MenuEntry("ボス即死亡", BossKill, "未検証。自分以外で最大HPが一番大きいキャラのHPを0にする。一度だけ実行");
     *battle += boss;
 
     MenuFolder *mission = new MenuFolder("ミッション");
@@ -154,7 +149,7 @@ static void InitMenu(PluginMenu &menu) {
     // ===== スナック =====
     MenuFolder *snack = new MenuFolder("スナック");
     *snack += sw::CreateSnackEditorEntry();
-    *snack += new MenuEntry("全スナックステータス9999", SnackStatusMax);
+    *snack += new MenuEntry("全スナックステータス9999", nullptr, SnackStatusMenu, "0ー9999で入力");
     *snack += sw::CreateBulkSnackEntry("全スナック変更", 0);
     *snack += sw::CreateBulkSnackEntry("全スナックキズナ変更", 1);
     *snack += new MenuEntry("フレン度MAX", MaxFriendship);
@@ -173,8 +168,6 @@ static void InitMenu(PluginMenu &menu) {
     *misc += MakeHookEntry("もちものでみためチェンジ", 0x003FC804, {0xE3A00C08, 0xE280000D, 0xE58D0000, 0xE12FFF1E});
     *misc += MakePatchEntry("朝6時まで待たずにイベント復活", 0x00642BEC, {0xE3A00001}, "建物などに出入りすると1日1回イベントが復活する");
     *misc += MakeFairyponEntry();
-    *misc += new MenuEntry("3gxを更新", nullptr, Updater::Run,
-                           std::string("GitHub Releases から最新版（と変換辞書）を取得して差し替える\n今のバージョン: ") + PLUGIN_VERSION);
     menu += misc;
 
     // ===== 設定（いちばん下） =====
@@ -183,6 +176,8 @@ static void InitMenu(PluginMenu &menu) {
         "ON の間、ロード時にボス技（技表に無いワザ / ブレイク）が振り直されない。\n"
         "ボスにしたスナックが一覧から外れない。\n起動時に ON。A（⚙️）で ON / OFF を切り替える");
     *settings += bossKeep;
+    *settings += new MenuEntry("3gxを更新", nullptr, Updater::Run,
+                               std::string("GitHub Releases から最新版（と変換辞書）を取得して差し替える\n今のバージョン: ") + PLUGIN_VERSION);
     menu += settings;
     BossKeepInit(bossKeep);   // エントリの Enable は使わない（CTRPFData.bin の ON 保存に載せない）
 }
@@ -200,6 +195,7 @@ int main(void) {
         OSD::Notify("Unsupported game version (update data v5 required)", Color::Red); // OSD は日本語が化けるので英字
 
     InitMenu(*menu);
+    CtrpfData::ForgetIfMenuChanged(*menu);   // 並びが変わったら「前回 ON / お気に入り / エントリのホットキー」を捨てる
     Process::SetProcessEventCallback(OnProcessEvent);
 
     menu->Run();

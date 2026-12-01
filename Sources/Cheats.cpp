@@ -471,14 +471,24 @@ void NoItemConsume(MenuEntry *entry) {
     PatchToggle(entry, sItemConsumeSet, sItemConsumeOn);
 }
 
-void SnackStatusMax(MenuEntry *entry) {
-    if (!IsSupportedBuild() || !entry->IsActivated())
-        return;
+// 全スナックステータス: ⚙️ で値を入れて、所持スナック全部に一度だけ書く。
+// 書く場所と形は AR コード（Addr::Snacks + i*0x60 の +0x00..+0x10 に 0x0000FFFF）のまま、値だけ入力値にする
+static u32 sSnackStat = 9999;
+void SnackStatusMenu(MenuEntry *entry) {
+    if (!IsSupportedBuild()) return;
+    Keyboard kb("全スナックステータス（0〜9999）");
+    kb.IsHexadecimal(false);
+    u32 v = sSnackStat;
+    if (kb.Open(v, sSnackStat) < 0) return;
+    if (v > 9999) v = 9999;
+    sSnackStat = v;
     for (u32 i = 0; i < 0x12B; i++) {
-        u32 base = Addr::Snacks + i * 0x60;
+        const u32 base = Addr::Snacks + i * 0x60;
         for (u32 off = 0; off <= 0x10; off += 4)
-            Process::Write32(base + off, 0x0000FFFF);
+            Process::Write32(base + off, v);
     }
+    SetEntrySuffix(entry, std::to_string(v));
+    OSD::Notify(Utils::Format("Snack stats -> %u", v));
 }
 
 void AllMissionsClear(MenuEntry *entry) {

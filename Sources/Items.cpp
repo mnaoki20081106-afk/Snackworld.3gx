@@ -2,6 +2,7 @@
 #include "Cheats.hpp"
 #include "Game.hpp"
 #include "Patch.hpp"
+#include "MenuStyle.hpp"
 #include <string>
 #include <vector>
 
@@ -69,7 +70,7 @@ void ValueMenu(MenuEntry *e) {
 
 MenuEntry *MakeValueEntry(const std::string &name, void (*write)(u32), u32 def, u32 maxV, const std::string &unit,
                           const std::string &note) {
-    MenuEntry *e = new MenuEntry(name, ValueFunc, ValueMenu, note);
+    MenuEntry *e = AsGearCheck(new MenuEntry(name, ValueFunc, ValueMenu, note));
     e->SetArg(new ValueArg{write, def, maxV, name, unit});
     SetEntrySuffix(e, std::to_string(def) + unit);
     return e;
@@ -84,73 +85,81 @@ void AllMax(MenuEntry *e) {
     WriteCp(item::CpMax);
 }
 
-// ---- 増減命令の差し替え（同じ場所を使うエントリは 1 つだけ ON） ----
-struct SiteGroup {
+// ---- 増減命令の差し替え: ⚙️ で「減らない」か「使用後 ○○」を選ぶ ----
+struct UseKeep {
     u32 site, orig;
-    MenuEntry *owner;
-};
-
-struct SiteMode {
-    SiteGroup *g;
-    u32 cave;                 // 0 = ケーブなし（site に direct を書く）
-    std::vector<u32> body;    // ケーブの中身
-    int valueIdx;             // body の中の値の位置（-1 = なし）
+    bool viaB;                  // true = B で飛ぶ（葉関数）、false = BL
+    std::vector<u32> useBody;   // 使用後 ○○ のケーブ
+    int valueIdx;               // useBody の中の値の位置
+    std::vector<u32> keepBody;  // 減らない のケーブ（空なら site に keepDirect を直接書く）
+    u32 keepDirect;
     u32 maxV;
-    u32 direct;               // cave == 0 のとき site に書く命令
-    bool viaB;                // true = B で飛ぶ（葉関数）、false = BL
     std::string title, unit;
+    u32 useCave = 0, keepCave = 0;
+    bool keep = true;           // 起動時は「減らない」
+    bool applied = false;
+    bool appliedKeep = false;
 };
 
-void ApplyMode(SiteMode *m) {
-    if (m->cave) {
-        for (size_t i = 0; i < m->body.size(); ++i) Process::Patch(m->cave + i * 4, m->body[i]);
-        Process::Patch(m->g->site, m->viaB ? MakeB(m->g->site, m->cave) : MakeBL(m->g->site, m->cave));
+void ApplyUseKeep(UseKeep *u) {
+    if (u->keep && u->keepBody.empty()) {
+        Process::Patch(u->site, u->keepDirect);
     } else {
-        Process::Patch(m->g->site, m->direct);
+        const u32 cave = u->keep ? u->keepCave : u->useCave;
+        const std::vector<u32> &body = u->keep ? u->keepBody : u->useBody;
+        for (size_t i = 0; i < body.size(); ++i) Process::Patch(cave + i * 4, body[i]);
+        Process::Patch(u->site, u->viaB ? MakeB(u->site, cave) : MakeBL(u->site, cave));
     }
+    u->applied = true;
+    u->appliedKeep = u->keep;
 }
 
-void SiteModeFunc(MenuEntry *e) {
+void UseKeepFunc(MenuEntry *e) {
     if (!IsSupportedBuild()) return;
-    auto *m = reinterpret_cast<SiteMode *>(e->GetArg());
-    SiteGroup *g = m->g;
+    auto *u = reinterpret_cast<UseKeep *>(e->GetArg());
     if (e->IsActivated()) {
-        if (g->owner != e) {
-            MenuEntry *prev = g->owner;
-            g->owner = e;
-            ApplyMode(m);                     // 同じ場所を上書きするので、前の持ち主は OFF にするだけ
-            if (prev && prev->IsActivated()) prev->Disable();
-        }
-    } else if (g->owner == e) {
-        Process::Patch(g->site, g->orig);
-        g->owner = nullptr;
+        if (!u->applied || u->appliedKeep != u->keep) ApplyUseKeep(u);
+    } else if (u->applied) {
+        Process::Patch(u->site, u->orig);
+        u->applied = false;
     }
 }
 
-void SiteModeMenu(MenuEntry *e) {
-    auto *m = reinterpret_cast<SiteMode *>(e->GetArg());
-    if (m->valueIdx < 0) return;
-    u32 v = m->body[m->valueIdx];
-    if (!AskNumber(m->title, m->maxV, v)) return;
-    m->body[m->valueIdx] = v;
-    SetEntrySuffix(e, std::to_string(v) + m->unit);
-    if (m->g->owner == e) Process::Patch(m->cave + m->valueIdx * 4, v);   // ON 中ならケーブの値だけ書き換え
+void UseKeepSuffix(MenuEntry *e, const UseKeep *u) {
+    SetEntrySuffix(e, u->keep ? std::string("減らない") : "使用後 " + std::to_string(u->useBody[u->valueIdx]) + u->unit);
 }
 
-MenuEntry *MakeSiteMode(const std::string &name, SiteGroup *g, std::vector<u32> body, int valueIdx, u32 maxV,
-                        bool viaB, const std::string &unit, const std::string &note, u32 direct = 0) {
-    auto *m = new SiteMode{g, 0, std::move(body), valueIdx, maxV, direct, viaB, name, unit};
-    if (!m->body.empty()) m->cave = AllocHookCave(m->body.size() * 4);
-    MenuEntry *e = valueIdx >= 0 ? new MenuEntry(name, SiteModeFunc, SiteModeMenu, note)
-                                 : new MenuEntry(name, SiteModeFunc, note);
-    e->SetArg(m);
-    if (valueIdx >= 0) SetEntrySuffix(e, std::to_string(m->body[valueIdx]) + unit);
+void UseKeepMenu(MenuEntry *e) {
+    auto *u = reinterpret_cast<UseKeep *>(e->GetArg());
+    const u32 cur = u->useBody[u->valueIdx];
+    // キーボードの文に「個」を入れない（下の AddItemEntries の注意と同じ理由）
+    Keyboard kb(u->title, {"減らない", "使用後 この値にする（今 " + std::to_string(cur) + "）"});
+    const int r = kb.Open();
+    if (r < 0) return;
+    if (r == 0) {
+        u->keep = true;
+    } else {
+        u32 v = cur;
+        if (!AskNumber(u->title, u->maxV, v)) return;
+        u->useBody[u->valueIdx] = v;
+        u->keep = false;
+    }
+    UseKeepSuffix(e, u);
+    if (e->IsActivated() && IsSupportedBuild()) ApplyUseKeep(u);   // ON 中なら今すぐ切り替え
+}
+
+MenuEntry *MakeUseKeep(const std::string &name, u32 site, u32 orig, bool viaB, std::vector<u32> useBody, int valueIdx,
+                       std::vector<u32> keepBody, u32 keepDirect, u32 maxV, const std::string &unit, const std::string &note) {
+    std::string title = name;   // キーボードの文に「個」を入れない
+    for (size_t p; (p = title.find("個")) != std::string::npos;) title.erase(p, std::string("個").size());
+    auto *u = new UseKeep{site, orig, viaB, std::move(useBody), valueIdx, std::move(keepBody), keepDirect, maxV, title, unit};
+    u->useCave = AllocHookCave(u->useBody.size() * 4);
+    if (!u->keepBody.empty()) u->keepCave = AllocHookCave(u->keepBody.size() * 4);
+    MenuEntry *e = AsGearCheck(new MenuEntry(name, UseKeepFunc, UseKeepMenu, note));
+    e->SetArg(u);
+    UseKeepSuffix(e, u);
     return e;
 }
-
-SiteGroup sMoneySite{item::MoneySite, item::MoneyOrig, nullptr};
-SiteGroup sItemSite{item::ItemSite, item::ItemOrig, nullptr};
-SiteGroup sCpSite{item::CpSite, item::CpOrig, nullptr};
 
 } // namespace
 
@@ -162,54 +171,51 @@ void AddItemEntries(CTRPluginFramework::MenuFolder *f) {
 
     // ---- ギラン ----
     *f += MakeValueEntry("ギラン数変更", WriteMoney, item::MoneyMax, item::MoneyMax, "", "ON の間この額にする。額は歯車から");
-    *f += MakeSiteMode("ギラン使用後○○", &sMoneySite,
-                       {0xE59F1004,            // ldr  r1,[pc,#4]   増減のかわりに設定値
-                        0xE1B01001,            // movs r1,r1        後の bmi 用にフラグを立てる（元は adds）
-                        0xE12FFF1E,            // bx   lr
-                        item::MoneyMax},
-                       3, item::MoneyMax, false, "", "ギランが増減したあと、この額になる。額は歯車から。減らない とは同時に使えない");
-    *f += MakeSiteMode("ギラン減らない", &sMoneySite,
-                       {0xE3510000,            // cmp   r1,#0
-                        0xB3A01000,            // movlt r1,#0       減る分は 0 にする
-                        0xE0911002,            // adds  r1,r1,r2    元の命令
-                        0xE12FFF1E},           // bx    lr
-                       -1, 0, false, "", "増える分はそのまま、減る分は無視。使用後○○ とは同時に使えない");
+    *f += MakeUseKeep("ギラン使用後○○", item::MoneySite, item::MoneyOrig, false,
+                      {0xE59F1004,            // ldr  r1,[pc,#4]   増減のかわりに設定値
+                       0xE1B01001,            // movs r1,r1        後の bmi 用にフラグを立てる（元は adds）
+                       0xE12FFF1E,            // bx   lr
+                       item::MoneyMax},
+                      3,
+                      {0xE3510000,            // cmp   r1,#0
+                       0xB3A01000,            // movlt r1,#0       減る分は 0 にする
+                       0xE0911002,            // adds  r1,r1,r2    元の命令
+                       0xE12FFF1E},           // bx    lr
+                      0, item::MoneyMax, "",
+                      "歯車で選ぶ:\n・減らない: 増える分はそのまま、減る分は無視\n・使用後: 増減したあと、この額になる");
 
     // ---- アイテム / 素材 ----
     *f += MakeValueEntry("全アイテム数変更", WriteItems, 99, item::CountMax, "個", "ON の間この値にする。値は歯車から");
     *f += MakeValueEntry("全素材数変更", WriteMaterials, 99, item::CountMax, "個", "ON の間この値にする。値は歯車から");
-    *f += MakeSiteMode("アイテム使用後○○個", &sItemSite,
-                       {0xE59F1000,            // ldr r1,[pc,#0]    使った後の個数 = 設定値
-                        0xE12FFF1E,            // bx  lr
-                        item::CountMax},
-                       2, item::CountMax, false, "個", "使ったあとこの値になる。値は歯車から。減らない とは同時に使えない");
-    *f += MakeSiteMode("アイテム減らない", &sItemSite, {}, -1, 0, false, "", "使っても減らない。使用後 とは同時に使えない",
-                       0xE1A01001);            // mov r1,r1
+    *f += MakeUseKeep("アイテム使用後○○個", item::ItemSite, item::ItemOrig, false,
+                      {0xE59F1000,            // ldr r1,[pc,#0]    使った後の個数 = 設定値
+                       0xE12FFF1E,            // bx  lr
+                       item::CountMax},
+                      2,
+                      {}, 0xE1A01001,         // 減らない: site を mov r1,r1 に
+                      item::CountMax, "個",
+                      "歯車で選ぶ:\n・減らない: 使っても減らない\n・使用後: 使ったあとこの値になる");
 
     // ---- カルボナーラポイント ----
     *f += MakeValueEntry("カルボナーラポイント(CP)変更", WriteCp, item::CpMax, item::CpMax, "", "ON の間この CP にする。値は歯車から");
-    MenuEntry *cpUse = MakeSiteMode("カルボナーラポイント使用後○○", &sCpSite,
-                       {0xE59F2004,            // ldr  r2,[pc,#4]   増減後の CP = 設定値
-                        0xE1B02002,            // movs r2,r2        後の movmi / bmi 用（元は adds）
-                        0,                     // b    0x3F5948（下で埋める）
-                        item::CpMax},
-                       3, item::CpMax, true, "", "CP が増減したあと、この値になる。値は歯車から。減らない とは同時に使えない");
+    MenuEntry *cp = MakeUseKeep("カルボナーラポイント使用後○○", item::CpSite, item::CpOrig, true,
+                      {0xE59F2004,            // ldr  r2,[pc,#4]   増減後の CP = 設定値
+                       0xE1B02002,            // movs r2,r2        後の movmi / bmi 用（元は adds）
+                       0,                     // b    0x3F5948（下で埋める）
+                       item::CpMax},
+                      3,
+                      {0xE3510000,            // cmp   r1,#0
+                       0xB3A01000,            // movlt r1,#0
+                       0xE0922001,            // adds  r2,r2,r1   元の命令
+                       0},                    // b     0x3F5948（下で埋める）
+                      0, item::CpMax, "",
+                      "歯車で選ぶ:\n・減らない: 増える分はそのまま、減る分は無視\n・使用後: 増減したあと、この値になる");
     {
-        auto *m = reinterpret_cast<SiteMode *>(cpUse->GetArg());
-        m->body[2] = MakeB(m->cave + 8, item::CpResume);
+        auto *u = reinterpret_cast<UseKeep *>(cp->GetArg());
+        u->useBody[2] = MakeB(u->useCave + 8, item::CpResume);
+        u->keepBody[3] = MakeB(u->keepCave + 12, item::CpResume);
     }
-    *f += cpUse;
-    MenuEntry *cpKeep = MakeSiteMode("カルボナーラポイント減らない", &sCpSite,
-                       {0xE3510000,            // cmp   r1,#0
-                        0xB3A01000,            // movlt r1,#0
-                        0xE0922001,            // adds  r2,r2,r1   元の命令
-                        0},                    // b     0x3F5948（下で埋める）
-                       -1, 0, true, "", "増える分はそのまま、減る分は無視。使用後○○ とは同時に使えない");
-    {
-        auto *m = reinterpret_cast<SiteMode *>(cpKeep->GetArg());
-        m->body[3] = MakeB(m->cave + 12, item::CpResume);
-    }
-    *f += cpKeep;
+    *f += cp;
 }
 
 } // namespace SW

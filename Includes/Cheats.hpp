@@ -51,7 +51,7 @@ void ItemCountMenu(MenuEntry *entry);
 void MaterialCount(MenuEntry *entry);
 void MaterialCountMenu(MenuEntry *entry);
 void NoItemConsume(MenuEntry *entry);
-void SnackStatusMax(MenuEntry *entry);
+void SnackStatusMenu(MenuEntry *entry);
 void AllMissionsClear(MenuEntry *entry);
 void StorySkip(MenuEntry *entry);
 void FairyponJump(MenuEntry *entry);

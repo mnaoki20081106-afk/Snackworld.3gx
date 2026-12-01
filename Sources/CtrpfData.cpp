@@ -90,9 +90,66 @@ void OnAbort() {
     WriteAbortLog();
 }
 
+constexpr const char *kLayoutFile = "menu_layout.bin";
+
+u32 Fnv(u32 h, const std::string &s) {
+    for (unsigned char c : s) h = (h ^ c) * 16777619u;
+    return (h ^ 0xFF) * 16777619u;   // 区切り
+}
+
+// SetEntrySuffix の " (値)" は設定で変わるので外す
+std::string BaseName(const std::string &n) {
+    const size_t p = n.rfind(" (");
+    return p != std::string::npos && !n.empty() && n.back() == ')' ? n.substr(0, p) : n;
+}
+
+u32 HashFolder(u32 h, const std::vector<MenuFolder *> &folders, const std::vector<MenuEntry *> &entries) {
+    for (MenuEntry *e : entries) h = Fnv(h, "E" + BaseName(e->Name()));
+    for (MenuFolder *f : folders) {
+        h = Fnv(h, "F" + f->Name());
+        h = HashFolder(h, f->GetFolderList(), f->GetEntryList());
+        h = Fnv(h, "/");
+    }
+    return h;
+}
+
 } // namespace
 
 void InstallAbortGuard() { System::OnAbort = OnAbort; }
+
+void ForgetIfMenuChanged(const PluginMenu &menu) {
+    const u32 now = HashFolder(2166136261u, menu.GetFolderList(), menu.GetEntryList());
+    u32 prev = 0;
+    bool had = false;
+    File lf;
+    if (File::Open(lf, kLayoutFile, File::READ) == 0) {
+        had = lf.GetSize() == sizeof(u32) && lf.Read(&prev, sizeof(prev)) == 0;
+        lf.Close();
+    }
+    if (had && prev == now) return;
+
+    File f;
+    if (File::Open(f, kDataFile, File::READ | File::WRITE) == 0) {
+        if (f.GetSize() >= sizeof(Header) && f.Read(&sHeader, sizeof(Header)) == 0 &&
+            std::memcmp(sHeader.sig, kSig, sizeof(kSig)) == 0 && sHeader.version == kSettingsVersion) {
+            sHeader.enabledCheatsCount = 0;
+            sHeader.enabledCheatsOffset = 0;
+            sHeader.favoritesCount = 0;
+            sHeader.favoritesOffset = 0;
+            sHeader.hotkeysCount = 0;
+            sHeader.hotkeysOffset = 0;
+            f.Rewind();
+            f.Write(&sHeader, sizeof(Header));
+            f.Flush();
+        }
+        f.Close();
+    }
+    if (File::Open(lf, kLayoutFile, File::RWC | File::TRUNCATE) == 0) {
+        lf.Write(&now, sizeof(now));
+        lf.Flush();
+        lf.Close();
+    }
+}
 
 } // namespace CtrpfData
 } // namespace SW
