@@ -118,8 +118,13 @@ static CodePatch sAtkHook(0x004E2C44, {MakeBL(0x004E2C44, kAtkCaveAddr)});
 static CodePatch sExitCave(kExitCaveAddr, kExitCave, COUNT_OF(kExitCave));
 static CodePatch sExitHook(0x004E33D8, {MakeBL(0x004E33D8, kExitCaveAddr)});
 static CodePatch sTickHook(0x004E1BF4, {MakeBL(0x004E1BF4, kExitTick)});
-static PatchSet  sSkipSet{&sSkipCave, &sKeepCave, &sAtkCave, &sExitCave, &sSkipHook1, &sSkipHook2,
-                          &sSkipHook3, &sKeepHook1, &sKeepHook2, &sAtkHook, &sExitHook, &sTickHook};
+// 連鎖コマンドの作成 0x492214 は、元のコマンドの速度を写さないとき 1.0 で始める（0x4923D0）。杖のチャージ後の攻撃は
+// この経路で、モーションが通常速度のままだった。参照先のコマンドがちょうど N 倍（＝自分の ×N の技）なら N にする
+// （tools/link.s）。待ち時間（CmdLinkTime 0x493610）も ÷N になり、その先の 0x4B5C98 タイマーは skip.s が即発動する
+static CodePatch sLinkCave(kLinkCaveAddr, kLinkCave, COUNT_OF(kLinkCave));
+static CodePatch sLinkHook(0x00492414, {MakeBL(0x00492414, kLinkCaveAddr)});
+static PatchSet  sSkipSet{&sSkipCave, &sKeepCave, &sAtkCave, &sExitCave, &sLinkCave, &sSkipHook1, &sSkipHook2,
+                          &sSkipHook3, &sKeepHook1, &sKeepHook2, &sAtkHook, &sExitHook, &sTickHook, &sLinkHook};
 
 // ---------------------------------------------------------------------------
 // 移動・映像
