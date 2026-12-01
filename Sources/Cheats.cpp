@@ -124,9 +124,13 @@ static CodePatch sTickHook(0x004E1BF4, {MakeBL(0x004E1BF4, kExitTick)});
 static CodePatch sChargeCave(kChargeCaveAddr, kChargeCave, COUNT_OF(kChargeCave));
 static CodePatch sChargeHook1(0x004AD874, {MakeBL(0x004AD874, kChargeCaveAddr)});
 static CodePatch sChargeHook2(0x004C9DF0, {MakeBL(0x004C9DF0, kChargeCaveAddr)});
-static PatchSet  sSkipSet{&sSkipCave, &sKeepCave, &sAtkCave, &sExitCave, &sChargeCave, &sSkipHook1, &sSkipHook2,
-                          &sSkipHook3, &sKeepHook1, &sKeepHook2, &sAtkHook, &sExitHook, &sTickHook,
-                          &sChargeHook1, &sChargeHook2};
+// 0x492214 が作るコマンドは、元のコマンドの速度を写さないとき 1.0 で始まる（0x4923D0）。杖のチャージを離したあとの
+// 攻撃はこの経路で、モーションが通常速度だった。持ち主が自分なら N にする（tools/link.s。ログ 0x8B8FC8）
+static CodePatch sLinkCave(kLinkCaveAddr, kLinkCave, COUNT_OF(kLinkCave));
+static CodePatch sLinkHook(0x00492414, {MakeBL(0x00492414, kLinkCaveAddr)});
+static PatchSet  sSkipSet{&sSkipCave, &sKeepCave, &sAtkCave, &sExitCave, &sChargeCave, &sLinkCave, &sSkipHook1,
+                          &sSkipHook2, &sSkipHook3, &sKeepHook1, &sKeepHook2, &sAtkHook, &sExitHook, &sTickHook,
+                          &sChargeHook1, &sChargeHook2, &sLinkHook};
 
 // ---------------------------------------------------------------------------
 // 移動・映像
