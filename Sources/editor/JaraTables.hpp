@@ -62,6 +62,7 @@ private:
 
 struct JaraTables {
     Table jara, waza, jbreak, omake, snack;
+    Table charaWaza;                  // chara_waza.csv: param id -> technic ids the character uses (extra columns)
     void LoadAll(const std::string &dir);
 };
 

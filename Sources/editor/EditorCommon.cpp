@@ -1,8 +1,10 @@
 // C++ / EditorCommon.cpp / CTRPF 3gx / Snack World
 #include "EditorCommon.hpp"
 #include "JaraSearch.hpp"
+#include "SnackEditor.hpp"
 #include <CTRPluginFramework.hpp>
 #include <algorithm>
+#include <cstdlib>
 #include <malloc.h>
 #include <unistd.h>
 
@@ -69,7 +71,7 @@ std::string EditorAssets::MissingList() const
     std::string m;
     auto add = [&](bool ok, const char *n) { if (!ok) m += std::string(m.empty() ? "" : " ") + n; };
     add(t.jara.Loaded(), "jara.csv"); add(t.waza.Loaded(), "waza.csv"); add(t.jbreak.Loaded(), "break.csv");
-    add(t.omake.Loaded(), "omake.csv"); add(t.snack.Loaded(), "snack.csv");
+    add(t.omake.Loaded(), "omake.csv"); add(t.snack.Loaded(), "snack.csv"); add(t.charaWaza.Loaded(), "chara_waza.csv");
     add(jaraIcons.Loaded(), "jara_icons.bin"); add(parts.Loaded(), "ui_parts.bin");
     add(faces.Loaded(), "snack_faces.bin"); add(cards.Loaded(), "snack_cards.bin");
     return m;
@@ -219,7 +221,8 @@ bool PickSkill(const std::string &title, std::vector<std::pair<std::string, cons
 
 // ジャラワザ用の一覧: 武器ごとのカテゴリに「わざ（白）」「ジャラブレイク（黄）」「魔王ワザ（紫）」をまとめる。
 // 魔王ワザの武器は名前から（魔斬スラッシュ=ソード / 魔撃ブレイク=アックス / 魔刃ストライク=ナイフ /
-// 魔閃ジャベリン=スピア / 魔弓ショット=ボウ / 魔弾ジェノサイド=スタッフ）。敵・ボス・没は「その他」1 つにまとめる
+// 魔閃ジャベリン=スピア / 魔弓ショット=ボウ / 魔弾ジェノサイド=スタッフ）。
+// 敵・ボス・没のワザは「キャラから選ぶ」（chara_waza.csv: そのキャラが使うワザ）と、どのキャラも使わないものだけの一覧
 bool PickWaza(const std::string &title, const Table &waza, const Table &brk, u32 current, u32 &out)
 {
     if (FreeHeapBytes() < 160u * 1024) {
@@ -234,6 +237,16 @@ bool PickWaza(const std::string &title, const Table &waza, const Table &brk, u32
         { 0xC4CAA732, "スピア" }, { 0x7C76C057, "ボウ" },     { 0x6EC36FB9, "スタッフ" },
     };
     const std::string kOther = "その他(敵・ボス・没)";
+    const std::string kByChara = "キャラから選ぶ (人物・モンスター・ボス)";
+    const std::string kNoChara = "キャラが使わないワザ (没など)";
+    const Table &cw = Assets().t.charaWaza;
+    std::vector<u32> usedByChara;                            // 何かのキャラが使うワザ
+    if (cw.Loaded()) {
+        for (const TableEntry &c : cw.All())
+            for (const Str &x : c.extra) usedByChara.push_back((u32)std::strtoul(x.c_str(), nullptr, 16));
+        std::sort(usedByChara.begin(), usedByChara.end());
+    }
+    auto charaUses = [&](u32 id) { return std::binary_search(usedByChara.begin(), usedByChara.end(), id); };
     std::vector<std::string> cats(std::begin(kWeapons), std::end(kWeapons));
     auto catIndex = [&](const std::string &name) {
         auto it = std::find(cats.begin(), cats.end(), name);
@@ -266,9 +279,12 @@ bool PickWaza(const std::string &title, const Table &waza, const Table &brk, u32
     };
     if (waza.Loaded()) for (const TableEntry &e : waza.All()) add(e, kNormal);
     if (brk.Loaded()) for (const TableEntry &e : brk.All()) add(e, kBreak);
+    const u16 byCharaIdx = cw.Loaded() ? catIndex(kByChara) : 0xFFFF;
     if (!other.empty()) {
-        const u16 oi = catIndex(kOther);
-        for (Ref r : other) { r.cat = oi; all.push_back(r); }
+        // chara_waza.csv があれば、キャラが使うものは「キャラから選ぶ」へ（ここには並べない。すべて・検索には出る）
+        const u16 oi = catIndex(cw.Loaded() ? kNoChara : kOther);
+        const u16 hidden = cw.Loaded() ? byCharaIdx : oi;
+        for (Ref r : other) { r.cat = (cw.Loaded() && charaUses(r.e->id)) ? hidden : oi; all.push_back(r); }
         std::vector<Ref>().swap(other);
     }
     // カテゴリの中は わざ → ブレイク → 魔王ワザ の順
@@ -295,6 +311,35 @@ bool PickWaza(const std::string &title, const Table &waza, const Table &brk, u32
             return true;
         }
         if (ci == (int)cItems.size() - 1) { out = 0; return true; }
+        if (ci - 1 == (int)byCharaIdx) {
+            // キャラを顔の一覧から選ぶ → そのキャラが使うワザ。B でキャラ選びに戻る
+            static u32 lastChara = 0;
+            for (;;) {
+                u32 who = lastChara;
+                if (!PickCharaGrid(title + "：ワザを使うキャラを選ぶ", who)) break;
+                lastChara = who;
+                const TableEntry *ce = cw.Find(who);
+                if (!ce) continue;
+                std::vector<const TableEntry *> list;
+                for (const Str &x : ce->extra) {
+                    const u32 id = (u32)std::strtoul(x.c_str(), nullptr, 16);
+                    const TableEntry *e = waza.Find(id);
+                    if (!e && brk.Loaded()) e = brk.Find(id);
+                    if (e) list.push_back(e);
+                }
+                if (list.empty()) continue;
+                const std::string ttl = head + "\n" + ce->name.c_str() + " のワザ";
+                auto lab = [&](size_t k) {
+                    return std::string(list[k]->id == current ? "> " : "  ") + list[k]->name + Mark(list[k]) + "  " + Hex8(list[k]->id);
+                };
+                auto hy = [&](size_t k) { return Haystack(*list[k]); };
+                const int wi = PickWithSearch(ttl, list.size(), lab, hy);
+                if (wi < 0) continue;
+                out = list[wi]->id;
+                return true;
+            }
+            continue;
+        }
         std::vector<u16> pick;
         for (size_t i = 0; i < all.size(); ++i)
             if (ci == 0 || all[i].cat == (u16)(ci - 1)) pick.push_back((u16)i);

@@ -132,6 +132,41 @@ bool PickSnackKind(u32 current, u32 &out)
     return true;
 }
 
+GridState g_charaWazaState{ 0, 1, "" };   // starts on the モンスター tab
+
+bool PickCharaGrid(const std::string &title, u32 &param)
+{
+    std::vector<GridCell> cells;
+    for (const TableEntry &e : Assets().t.snack.All()) {
+        if (!Assets().t.charaWaza.Find(e.id)) continue;            // ワザの分からないキャラは出さない
+        GridCell g;
+        g.id = e.id;
+        g.search = FoldForSearch(e.name + " " + ExtraStr(&e, col::SYomi) + " " + e.category + " "
+                                 + TribeName(ExtraInt(&e, col::STribe)) + " " + Hex8(e.id));
+        g.tail = e.category == "図鑑外" || ExtraInt(&e, col::SSnap) == 0;
+        cells.push_back(g);
+    }
+    GridSpec sp = SnackGridSpec();
+    sp.title = title;
+    sp.unit = "体";
+    sp.subBar = true;
+    sp.tabs = { "人物", "モンスター", "ボス" };
+    GridHooks hk;
+    hk.drawCell = [](Canvas &c, const GridCell &g, int x, int y) { DrawFace(c, g.id, x + 1, y + 1); };
+    hk.less = [](const GridCell &a, const GridCell &b, int s) { return SnackLess(a.id, b.id, s); };
+    hk.inTab = [](const GridCell &g, int tab) {
+        const TableEntry *e = SE(g.id);
+        if (tab == 2) return IsBoss(e);
+        return !IsBoss(e) && Kind(e) == (tab == 0 ? 1 : 2);
+    };
+    hk.name = [](const GridCell &g) { return SnackName(g.id); };
+    hk.drawTop = [](Canvas &top, const GridCell *g, int) { if (g) DrawTopRows(top, SnackKindRows(g->id)); };
+    const GridResult r = RunGrid(sp, hk, cells, g_charaWazaState, param);
+    if (r.kind != GridResult::Picked) return false;
+    param = r.id;
+    return true;
+}
+
 int PickOwnedSnack(const std::vector<SnackSlot> &owned, u32 startId)
 {
     std::vector<GridCell> cells;
