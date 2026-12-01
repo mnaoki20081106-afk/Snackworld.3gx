@@ -129,9 +129,13 @@ static CodePatch sChargeHook2(0x004C9DF0, {MakeBL(0x004C9DF0, kChargeCaveAddr)})
 // 即技ONなら、ここでも記録 +0x918 を使う（自分だけ N。tools/reuse.s。ログ 0x8B8FC8）
 static CodePatch sReuseCave(kReuseCaveAddr, kReuseCave, COUNT_OF(kReuseCave));
 static CodePatch sReuseHook(0x004E8334, {MakeBL(0x004E8334, kReuseCaveAddr)});
-static PatchSet  sSkipSet{&sSkipCave, &sKeepCave, &sAtkCave, &sExitCave, &sChargeCave, &sReuseCave, &sSkipHook1,
+// 段階4 0x49CE58 は、引いたコマンドの +0x5C を攻撃モーションの速度に使う。杖のチャージを離したあとの攻撃は
+// reuse.s を入れても 1.0 で来た（実機）。自分のコマンドが 1.0 のままなら、ここで記録 +0x918 を入れる（tools/p4.s）
+static CodePatch sP4Cave(kP4CaveAddr, kP4Cave, COUNT_OF(kP4Cave));
+static CodePatch sP4Hook(0x0049CE94, {MakeBL(0x0049CE94, kP4CaveAddr)});
+static PatchSet  sSkipSet{&sSkipCave, &sKeepCave, &sAtkCave, &sExitCave, &sChargeCave, &sReuseCave, &sP4Cave, &sSkipHook1,
                           &sSkipHook2, &sSkipHook3, &sKeepHook1, &sKeepHook2, &sAtkHook, &sExitHook, &sTickHook,
-                          &sChargeHook1, &sChargeHook2, &sReuseHook};
+                          &sChargeHook1, &sChargeHook2, &sReuseHook, &sP4Hook};
 
 // ---------------------------------------------------------------------------
 // 移動・映像
