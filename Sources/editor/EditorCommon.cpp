@@ -217,4 +217,104 @@ bool PickSkill(const std::string &title, std::vector<std::pair<std::string, cons
     }
 }
 
+// ジャラワザ用の一覧: 武器ごとのカテゴリに「わざ（白）」「ジャラブレイク（黄）」「魔王ワザ（紫）」をまとめる。
+// 魔王ワザの武器は名前から（魔斬スラッシュ=ソード / 魔撃ブレイク=アックス / 魔刃ストライク=ナイフ /
+// 魔閃ジャベリン=スピア / 魔弓ショット=ボウ / 魔弾ジェノサイド=スタッフ）。敵・ボス・没は「その他」1 つにまとめる
+bool PickWaza(const std::string &title, const Table &waza, const Table &brk, u32 current, u32 &out)
+{
+    if (FreeHeapBytes() < 160u * 1024) {
+        MessageBox(Utils::Format("メモリが足りないので一覧を開けません (空き %u KB)", (unsigned)(FreeHeapBytes() / 1024)))();
+        return false;
+    }
+    enum : u8 { kNormal, kBreak, kMaou };
+    struct Ref { const TableEntry *e; u16 cat; u8 kind; };
+    static const char *const kWeapons[] = { "ソード", "アックス", "ナイフ", "スピア", "ボウ", "スタッフ", "シールド" };
+    static const struct { u32 id; const char *weapon; } kMaouWeapon[] = {
+        { 0xF3145700, "ソード" }, { 0xE1A1F8EE, "アックス" }, { 0x591D9F8B, "ナイフ" },
+        { 0xC4CAA732, "スピア" }, { 0x7C76C057, "ボウ" },     { 0x6EC36FB9, "スタッフ" },
+    };
+    const std::string kOther = "その他(敵・ボス・没)";
+    std::vector<std::string> cats(std::begin(kWeapons), std::end(kWeapons));
+    auto catIndex = [&](const std::string &name) {
+        auto it = std::find(cats.begin(), cats.end(), name);
+        if (it == cats.end()) { cats.push_back(name); it = cats.end() - 1; }
+        return (u16)(it - cats.begin());
+    };
+    auto after = [](const std::string &s, const std::string &prefix) {
+        return s.compare(0, prefix.size(), prefix) == 0 ? s.substr(prefix.size()) : std::string();
+    };
+    std::vector<Ref> all;
+    std::vector<Ref> other;                                  // その他 は最後に並べる
+    all.reserve((waza.Loaded() ? waza.All().size() : 0) + (brk.Loaded() ? brk.All().size() : 0));
+    const u16 otherIdx = 0xFFFF;
+    auto add = [&](const TableEntry &e, u8 kind) {
+        const std::string cat(e.category.c_str());
+        std::string w;
+        if (kind == kNormal) {
+            if (cat == "魔王ワザ") {
+                for (const auto &m : kMaouWeapon) if (m.id == e.id) w = m.weapon;
+                if (!w.empty()) { all.push_back({ &e, catIndex(w), kMaou }); return; }
+                all.push_back({ &e, catIndex(cat), kMaou });
+                return;
+            }
+            w = after(cat, "わざ:");
+        } else {
+            w = after(cat, "ブレイク:");
+        }
+        if (cat.compare(0, kOther.size(), kOther) == 0) { other.push_back({ &e, otherIdx, kind }); return; }
+        all.push_back({ &e, catIndex(w.empty() ? cat : w), kind });
+    };
+    if (waza.Loaded()) for (const TableEntry &e : waza.All()) add(e, kNormal);
+    if (brk.Loaded()) for (const TableEntry &e : brk.All()) add(e, kBreak);
+    if (!other.empty()) {
+        const u16 oi = catIndex(kOther);
+        for (Ref r : other) { r.cat = oi; all.push_back(r); }
+        std::vector<Ref>().swap(other);
+    }
+    // カテゴリの中は わざ → ブレイク → 魔王ワザ の順
+    std::stable_sort(all.begin(), all.end(), [](const Ref &a, const Ref &b) {
+        return a.cat != b.cat ? a.cat < b.cat : a.kind < b.kind;
+    });
+    const std::string yellow = Color(255, 215, 0), purple = Color(200, 120, 255);
+    const std::string white = Color(255, 255, 255);
+    const std::string head = title + "\n現在: " + Hex8(current) + "\n" + yellow + "黄=ジャラブレイク " + purple + "紫=魔王ワザ" + white;
+    for (;;) {
+        std::vector<PickItem> cItems;
+        cItems.push_back({ "すべて (" + std::to_string(all.size()) + "件)", "" });
+        for (const std::string &c : cats) cItems.push_back({ c, "" });
+        cItems.push_back({ "ID入力 (16進)", "" });
+        cItems.push_back({ "(なし) = 00000000", "" });
+        const int ci = PickWithSearch(head + "\nカテゴリ", cItems);
+        if (ci < 0) return false;
+        if (ci == (int)cItems.size() - 2) {
+            Keyboard kh(title + "\nIDを16進で入力 (一覧に無いIDはゲームが落ちることがある)");
+            kh.IsHexadecimal(true);
+            u32 v = current;
+            if (kh.Open(v, current) < 0) continue;
+            out = v;
+            return true;
+        }
+        if (ci == (int)cItems.size() - 1) { out = 0; return true; }
+        std::vector<u16> pick;
+        for (size_t i = 0; i < all.size(); ++i)
+            if (ci == 0 || all[i].cat == (u16)(ci - 1)) pick.push_back((u16)i);
+        const std::string catTitle = cItems[ci].label;
+        std::vector<PickItem>().swap(cItems);
+        auto label = [&](size_t k) {
+            const Ref &r = all[pick[k]];
+            const std::string col = r.kind == kBreak ? yellow : r.kind == kMaou ? purple : std::string();
+            return col + (r.e->id == current ? "> " : "  ") + r.e->name + Mark(r.e) + "  " + Hex8(r.e->id)
+                   + (ci == 0 ? "  <" + cats[r.cat] + ">" : "");
+        };
+        auto hay = [&](size_t k) {
+            const Ref &r = all[pick[k]];
+            return Haystack(*r.e) + " " + cats[r.cat] + (r.kind == kBreak ? " ブレイク" : r.kind == kMaou ? " 魔王" : "");
+        };
+        const int ei = PickWithSearch(head + "\n" + catTitle, pick.size(), label, hay);
+        if (ei < 0) continue;
+        out = all[pick[ei]].e->id;
+        return true;
+    }
+}
+
 } // namespace sw

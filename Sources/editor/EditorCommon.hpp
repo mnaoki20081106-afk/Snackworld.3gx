@@ -44,6 +44,8 @@ void DrawTopRows(Canvas &top, const std::vector<std::pair<std::string, std::stri
 
 // waza / break / omake list picker (category list + search, CTRPF keyboard UI)
 bool PickSkill(const std::string &title, std::vector<std::pair<std::string, const Table *>> sources, u32 current, u32 &out);
+// ジャラワザ用: 武器カテゴリに わざ（白）/ ジャラブレイク（黄）/ 魔王ワザ（紫）をまとめた一覧
+bool PickWaza(const std::string &title, const Table &waza, const Table &brk, u32 current, u32 &out);
 
 // technic icon on its base (20x20): pedestal 2 (blue rim) for waza, 1 (plain) for jara break, as in the mock
 void DrawTechIcon(Canvas &c, int x, int y, u32 techId, bool isBreak);
