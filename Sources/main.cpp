@@ -8,6 +8,7 @@
 #include "Updater.hpp"
 #include "Editor.hpp"
 #include "FolderIcon.hpp"
+#include "NoteCheck.hpp"
 
 namespace CTRPluginFramework {
 using namespace SW;
@@ -200,6 +201,7 @@ int main(void) {
         OSD::Notify("Unsupported game version (update data v5 required)", Color::Red); // OSD は日本語が化けるので英字
 
     InitMenu(*menu);
+    NoteCheck::Install(*menu);        // 診断: メニューを開く前に説明文の折り返しを実機の文字幅で試す
     Process::SetProcessEventCallback(OnProcessEvent);
 
     menu->Run();
