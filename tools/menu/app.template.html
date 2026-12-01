@@ -96,9 +96,7 @@ dialog textarea{min-height:260px;font:13px/1.45 ui-monospace,monospace}
   <button class="btn" id="undo" title="元に戻す">↶ 戻す</button>
   <button class="btn" id="redo" title="やり直す">↷ やり直す</button>
   <button class="btn" id="showChg">変更一覧 <span id="nchg">0</span></button>
-  <button class="btn" id="exp">JSON</button>
-  <button class="btn" id="ghSet">GitHub 設定</button>
-  <button class="btn pri" id="ghSave">GitHub に保存</button>
+  <button class="btn pri" id="exp">JSON を書き出す</button>
 </header>
 <main>
   <section>
@@ -346,7 +344,7 @@ $("#showChg").onclick = () => {
 };
 $("#exp").onclick = () => {
   const json = JSON.stringify({title: doc.title, version: doc.version, items: strip(doc.items)}, null, 1);
-  dialogShow("JSON を書き出す", `<p class="small">編集はこのブラウザに自動で下書き保存されます。Claude に渡すときは「GitHub に保存」を押すか、これをコピーして貼ってください。</p><textarea readonly id="expT">${esc(json)}</textarea>`,
+  dialogShow("JSON を書き出す", `<p class="small">保存はこのページに自動で残り、Claude はそこから読めます。別の場所に控えたいときはコピーしてください。</p><textarea readonly id="expT">${esc(json)}</textarea>`,
     [["コピー", async b => { try { await navigator.clipboard.writeText(json); b.textContent = "コピーしました"; } catch { $("#expT").select(); b.textContent = "選択したのでコピーしてください"; } return false; }], ["閉じる", null]]);
 };
 
@@ -363,50 +361,12 @@ function ask(t, ph, v, cb) {
   $("#askI").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); cb($("#askI").value); $("#dlg").close(); } };
 }
 
-/* ---------- GitHub (Pages から開いたとき) ---------- */
-const GH = {owner: "mnaoki20081106-afk", repo: "Snackworld.3gx", path: "docs/menu/layout.json", branch: "main"};
-const ghToken = () => { try { return localStorage.getItem("ghToken") || ""; } catch { return ""; } };
-const b64 = s => { const u = new TextEncoder().encode(s); let b = ""; for (const c of u) b += String.fromCharCode(c); return btoa(b); };
-const layoutJson = () => JSON.stringify({title: doc.title, version: doc.version, at: Date.now(), items: strip(doc.items)}, null, 1);
-async function ghApi(method, body) {
-  const r = await fetch(`https://api.github.com/repos/${GH.owner}/${GH.repo}/contents/${GH.path}` + (method === "GET" ? `?ref=${GH.branch}` : ""), {
-    method, headers: {Accept: "application/vnd.github+json", ...(ghToken() ? {Authorization: "Bearer " + ghToken()} : {}), ...(body ? {"Content-Type": "application/json"} : {})},
-    body: body ? JSON.stringify(body) : undefined});
-  if (r.status === 404 && method === "GET") return null;
-  if (!r.ok) throw new Error(r.status + " " + (await r.text()).slice(0, 120));
-  return r.json();
-}
-$("#ghSet").onclick = () => dialogShow("GitHub に保存する設定",
-  `<p class="small">リポジトリ ${esc(GH.owner)}/${esc(GH.repo)} の <code>${esc(GH.path)}</code> に保存します。Claude はここから読んで 3gx に反映します。</p>
-   <p class="small">GitHub の Settings → Developer settings → Fine-grained tokens で、このリポジトリだけ・Contents を Read and write にしたトークンを作って貼ってください。トークンはこのブラウザにだけ残ります。</p>
-   <input type="text" id="tokI" placeholder="github_pat_..." value="${esc(ghToken())}" autocomplete="off">`,
-  [["保存", () => { try { localStorage.setItem("ghToken", $("#tokI").value.trim()); } catch {} setSync(ghToken() ? "GitHub に保存できます" : "トークン未設定"); }], ["やめる", null]]);
-$("#ghSave").onclick = async () => {
-  if (!ghToken()) { $("#ghSet").click(); return; }
-  setSync("GitHub に保存中…");
-  try {
-    const cur0 = await ghApi("GET");
-    await ghApi("PUT", {message: "menu layout: edited on the menu editor site", content: b64(layoutJson()), branch: GH.branch, ...(cur0?.sha ? {sha: cur0.sha} : {})});
-    setSync("GitHub に保存しました（" + new Date().toLocaleTimeString() + "）");
-  } catch (e) { setSync("GitHub に保存できませんでした: " + e.message); }
-};
-async function loadFromGitHub() {
-  try {
-    const f = await ghApi("GET"); if (!f?.content) return false;
-    const txt = new TextDecoder().decode(Uint8Array.from(atob(f.content.replace(/\n/g, "")), c => c.charCodeAt(0)));
-    const d = JSON.parse(txt); if (!d?.items) return false;
-    let draft = null; try { draft = JSON.parse(localStorage.getItem("menuDraft") || "null"); } catch {}
-    if (draft?.items && (draft.at || 0) > (d.at || 0)) return false;   // このブラウザの下書きのほうが新しい
-    doc.items = withIds(d.items); stack = []; sel = 0; render(); setSync("GitHub の保存内容を読み込みました"); return true;
-  } catch { return false; }
-}
-
 /* ---------- save ---------- */
 function setSync(t) { $("#sync").textContent = t; }
 function queueSave() {
   updChg(); clearTimeout(saveTimer);
   try { localStorage.setItem("menuDraft", JSON.stringify({items: strip(doc.items), at: Date.now()})); } catch {}
-  if (!db) { setSync(dirty ? "下書き保存済み（GitHub に保存で共有）" : "未変更"); return; }
+  if (!db) { setSync(dirty ? "このブラウザにだけ保存（共有の保存は使えません）" : "未変更"); return; }
   setSync("保存待ち…");
   saveTimer = setTimeout(async () => {
     try { await db.doc("layout/main").set({json: JSON.stringify({title: doc.title, version: doc.version, items: strip(doc.items)}), at: Date.now()}); setSync("保存しました"); }
@@ -418,16 +378,16 @@ function render() { const l = cur(); if (sel >= l.length) sel = Math.max(0, l.le
 render(); fit();
 try { const d = JSON.parse(localStorage.getItem("menuDraft") || "null"); if (d?.items) { doc.items = withIds(d.items); render(); setSync("このブラウザの下書きを表示中"); } } catch {}
 (async () => {
-  const t = setTimeout(() => { if (!db) setSync("下書きはこのブラウザに保存。共有は「GitHub に保存」"); }, 10000);
+  const t = setTimeout(() => { if (!db) setSync("共有の保存につながりません（このブラウザに保存します）"); }, 10000);
   try {
     db = await window.claude?.use?.("db") ?? null;
-    if (!db) { clearTimeout(t); if (!(await loadFromGitHub())) setSync(ghToken() ? "下書き / 今の 3gx を表示中" : "下書きはこのブラウザに保存。共有は「GitHub に保存」"); return; }
+    if (!db) { clearTimeout(t); setSync("共有の保存につながりません（このブラウザに保存します）"); return; }
     const snap = await db.doc("layout/main").get();
     clearTimeout(t);
     const v = snap?.data ? (typeof snap.data === "function" ? snap.data() : snap.data) : snap;
     if (v?.json) { const d = JSON.parse(v.json); doc.items = withIds(d.items); stack = []; sel = 0; render(); setSync("保存済みの内容を読み込みました"); }
     else setSync("まだ保存はありません（今の 3gx の状態）");
-  } catch { clearTimeout(t); db = null; if (!(await loadFromGitHub())) setSync("下書きはこのブラウザに保存。共有は「GitHub に保存」"); }
+  } catch { clearTimeout(t); db = null; setSync("共有の保存につながりません（このブラウザに保存します）"); }
 })();
 }
 </script>
