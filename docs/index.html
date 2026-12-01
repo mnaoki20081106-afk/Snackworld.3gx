@@ -106,7 +106,7 @@ dialog textarea{min-height:260px;font:13px/1.45 ui-monospace,monospace}
   <button class="btn" id="redo" title="やり直す">↷ やり直す</button>
   <button class="btn" id="showChg">変更一覧 <span id="nchg">0</span></button>
   <button class="btn" id="saveNow">保存</button>
-  <button class="btn pri" id="exp">JSON を書き出す</button>
+  <button class="btn pri" id="exp">変更を書き出す</button>
 </header>
 <main>
   <section>
@@ -410,10 +410,68 @@ $("#showChg").onclick = () => {
   dialogShow("今の 3gx からの変更", c.length ? `<ul class="chg">${c.map(s => `<li>${esc(s)}</li>`).join("")}</ul>` : `<p>まだ変更はありません。</p>`,
     [["閉じる", null], ["最初の状態に戻す", () => { hist.push(snapshot()); fut = []; doc.items = withIds(BASE.items); stack = []; sel = 0; render(); queueSave(); }]]);
 };
+/* ---------- 書き出し: Claude に貼る独自形式（SWMENU） ----------
+#SWMENU 1 base=<3gx のバージョン>
+NAME <元の名前> => <新しい名前>
+DEL <場所 › 名前>
+ADD <場所> | <folder か 種類> | <名前>
+MOVE <名前> => <場所>
+TYPE / NOTE / SUFFIX / HOTKEY / STATUS / SEP / MEMO <名前> = <値>   （改行は \n）
+ORDER <場所> = <名前> / <名前> / ...   （並びが変わった・増減したフォルダだけ、今の並びを全部）
+名前は今の名前。場所は「フォルダ › フォルダ」、いちばん上は「/」 */
+function exportText() {
+  const one = v => String(v ?? "").replace(/\\/g, "\\\\").replace(/\n/g, "\\n");
+  const base = new Map(); walk(BASE.items, (x, l, i, p) => base.set(x.key, {x, parent: p.length ? p[p.length - 1].key : "", path: [...p.map(f => f.name), x.name].join(" › ")}));
+  const hk = x => (x.hotkeys || []).map(k => k.keys.join("+") + (k.label ? ":" + k.label : "")).join(" ; ");
+  const out = [`#SWMENU 1 base=${BASE.version}`], seen = new Set(), dirty = new Set();
+  walk(doc.items, (x, l, i, p) => {
+    const parent = p.length ? p[p.length - 1].key || "#" + p[p.length - 1].id : "";
+    const where = p.map(f => f.name).join(" › ") || "/";
+    if (!x.key) {
+      dirty.add(parent);
+      out.push(`ADD ${where} | ${x.kind === "folder" ? "folder" : x.type} | ${one(x.name)}`);
+      if (x.kind === "entry") {
+        if (x.note) out.push(`NOTE ${one(x.name)} = ${one(x.note)}`);
+        if (x.suffix) out.push(`SUFFIX ${one(x.name)} = ${one(x.suffix)}`);
+        if ((x.hotkeys || []).length) out.push(`HOTKEY ${one(x.name)} = ${one(hk(x))}`);
+        if ((x.status || "done") !== "done") out.push(`STATUS ${one(x.name)} = ${x.status}`);
+      } else if (x.note) out.push(`NOTE ${one(x.name)} = ${one(x.note)}`);
+      if (x.sepBefore) out.push(`SEP ${one(x.name)} = on`);
+      if (x.memo) out.push(`MEMO ${one(x.name)} = ${one(x.memo)}`);
+      return;
+    }
+    const b = base.get(x.key); if (!b) return; seen.add(x.key);
+    if (b.x.name !== x.name) out.push(`NAME ${one(b.x.name)} => ${one(x.name)}`);
+    if (b.parent !== parent) { out.push(`MOVE ${one(x.name)} => ${where}`); dirty.add(parent); dirty.add(b.parent); }
+    if ((b.x.note || "") !== (x.note || "")) out.push(`NOTE ${one(x.name)} = ${one(x.note)}`);
+    if (x.kind === "entry") {
+      if (b.x.type !== x.type) out.push(`TYPE ${one(x.name)} = ${x.type}`);
+      if ((b.x.suffix || "") !== (x.suffix || "")) out.push(`SUFFIX ${one(x.name)} = ${one(x.suffix)}`);
+      if (JSON.stringify(b.x.hotkeys || []) !== JSON.stringify(x.hotkeys || [])) out.push(`HOTKEY ${one(x.name)} = ${one(hk(x))}`);
+      if ((b.x.status || "done") !== (x.status || "done")) out.push(`STATUS ${one(x.name)} = ${x.status}`);
+    }
+    if (!!b.x.sepBefore !== !!x.sepBefore) out.push(`SEP ${one(x.name)} = ${x.sepBefore ? "on" : "off"}`);
+    if ((b.x.memo || "") !== (x.memo || "")) out.push(`MEMO ${one(x.name)} = ${one(x.memo)}`);
+  });
+  for (const [k, b] of base) if (!seen.has(k)) { out.push(`DEL ${one(b.path)}`); dirty.add(b.parent); }
+  // 並び: 元の項目どうしの順番が変わったフォルダも ORDER に出す
+  const seq = items => { const m = new Map(); walk(items, (x, l, i, p) => { const par = p.length ? p[p.length - 1].key : ""; if (x.key) { if (!m.has(par)) m.set(par, []); m.get(par).push(x.key); } }); return m; };
+  const bs = seq(BASE.items), ds = seq(doc.items);
+  for (const [par, now] of ds) { const was = (bs.get(par) || []).filter(k => now.includes(k)); if (was.join("\n") !== now.filter(k => was.includes(k)).join("\n")) dirty.add(par); }
+  walk([{kind: "folder", key: "", name: "", children: doc.items}], (x, l, i, p) => {
+    if (x.kind !== "folder") return;
+    const id = x.key === "" && !p.length ? "" : x.key || "#" + x.id;
+    if (!dirty.has(id)) return;
+    const where = [...p.slice(1).map(f => f.name), x.name].filter(Boolean).join(" › ") || "/";
+    out.push(`ORDER ${where} = ${x.children.map(c => one(c.name)).join(" / ")}`);
+  });
+  return out.join("\n");
+}
 $("#exp").onclick = () => {
-  const json = JSON.stringify({title: doc.title, version: doc.version, items: strip(doc.items)}, null, 1);
-  dialogShow("JSON を書き出す", `<p class="small">保存はこのページに自動で残り、Claude はそこから読めます。別の場所に控えたいときはコピーしてください。</p><textarea readonly id="expT">${esc(json)}</textarea>`,
-    [["コピー", async b => { try { await navigator.clipboard.writeText(json); b.textContent = "コピーしました"; } catch { $("#expT").select(); b.textContent = "選択したのでコピーしてください"; } return false; }], ["閉じる", null]]);
+  const t = exportText();
+  const n = t.split("\n").length - 1;
+  dialogShow("変更を書き出す", `<p class="small">${n ? `今の 3gx からの変更 ${n} 行。コピーして Claude に貼ってください。` : "今の 3gx からの変更はありません。"}</p><textarea readonly id="expT">${esc(t)}</textarea>`,
+    [["コピー", async b => { try { await navigator.clipboard.writeText(t); b.textContent = "コピーしました"; } catch { $("#expT").select(); b.textContent = "選択したのでコピーしてください"; } return false; }], ["閉じる", null]]);
 };
 
 /* ---------- dialogs ---------- */
