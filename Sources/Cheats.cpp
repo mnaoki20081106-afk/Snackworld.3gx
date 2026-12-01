@@ -306,19 +306,24 @@ void NoRecoil(MenuEntry *entry) { FlagToggle(entry, sNoRecoilSet, sNoRecoilOn, A
 // 即技発動: 攻撃判定を即出す + 技全体（モーションは最初から最後まで）を sSkillSpeed 倍。攻撃は通常速度
 static float sSkillSpeed = 15.0f;
 static bool  sInstantOn = false;
+static bool  sAtkAtN = false;   // 試験: true なら atk.s を外す（攻撃も ×N のまま）
 void InstantSkill(MenuEntry *entry) {
     if (!IsSupportedBuild())
         return;
     Process::WriteFloat(Addr::InstantMotionSpeed, sSkillSpeed);
     Process::Write32(Addr::InstantCleanupDelay, 120); // 技の終了から片付けまでのフレーム数
     FlagToggle(entry, sSkipSet, sInstantOn, Addr::FlagInstant);
+    if (entry->IsActivated()) {
+        if (sAtkAtN) sAtkHook.Restore();
+        else sAtkHook.Apply();
+    }
     u32 rec = GetPlayerRecord();
     if (rec)
         Process::WriteFloat(rec + 0x918, entry->IsActivated() ? sSkillSpeed : 1.0f);
 
     // 試験: 自分の攻撃モーション（段階4）に渡った速度を出す。chg = charge.s、re = reuse.s の通過回数
     static u32 sLastP4 = 0;
-    u32 n = 0, owner = 0, chg = 0, re = 0, nm = 0;
+    u32 n = 0, owner = 0, chg = 0, re = 0, nm = 0, atk = 0;
     float spd = 0.0f, mine = 0.0f;
     if (entry->IsActivated() && rec && Process::Read32(0x008B8FF0, n) && n != sLastP4) {
         sLastP4 = n;
@@ -329,13 +334,24 @@ void InstantSkill(MenuEntry *entry) {
             Process::Read32(0x008B8FC4, chg);
             Process::Read32(0x008B8FC8, re);
             Process::Read32(0x008B8FEC, nm);
-            OSD::Notify(Utils::Format("P4 %.2f rec %.2f chg %lu re %lu nm %lu", spd, mine,
-                                      (unsigned long)chg, (unsigned long)re, (unsigned long)nm));
+            Process::Read32(0x008B8FE0, atk);
+            OSD::Notify(Utils::Format("P4 %.2f rec %.2f chg %lu re %lu nm %lu atk %lu%s", spd, mine,
+                                      (unsigned long)chg, (unsigned long)re, (unsigned long)nm,
+                                      (unsigned long)atk, sAtkAtN ? " (atk xN)" : ""));
         }
     }
 }
 
 void InstantSkillMenu(MenuEntry *entry) {
+    // 試験: 攻撃（0x4A40FC。ビーム・斬撃飛ばし）を通常速度に戻す atk.s を外して比べる
+    int m = Keyboard("即技発動", {"技モーションの再生速度", sAtkAtN ? "試験: 攻撃も ×N（今: ON）→ OFF にする"
+                                                                   : "試験: 攻撃も ×N（今: OFF）→ ON にする"}).Open();
+    if (m < 0)
+        return;
+    if (m == 1) {
+        sAtkAtN = !sAtkAtN;
+        return;
+    }
     float v = sSkillSpeed;
     if (Keyboard("技モーションの再生速度（標準 15.0）").Open(v, sSkillSpeed) >= 0 && v > 0.0f) {
         sSkillSpeed = v;
