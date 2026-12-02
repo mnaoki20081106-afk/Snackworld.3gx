@@ -232,9 +232,11 @@ struct Pad {
     bool Hit(u32 k) const { return (pressed & k) != 0; }
 };
 
+// 1 フレーム出す。VBlank は待たない（上の説明）。GSP は次の VBlank で切り替える
 void Frame() {
-    Renderer::EndFrame();
-    svcSleepThread(16 * 1000 * 1000);
+    ScreenImpl::Top->SwapBuffer();
+    ScreenImpl::Bottom->SwapBuffer();
+    svcSleepThread(17 * 1000 * 1000);
 }
 
 bool MenuOpen() {
@@ -246,16 +248,24 @@ bool MenuOpen() {
 // CTRPF の一時停止（ProcessImpl::Pause）から「描画の停止を待つ」を抜いたもの（止まったのが描画スレッドだと終わらないため）
 bool sHolding = false;
 
-// Renderer::EndFrame は画面の切り替わり（VBlank）を待つ。VBlank を知らせるのは CTRPF の GSP 割り込みスレッドで、
-// CTRPF は一時停止のときだけそれを動かす（OSDImpl::WaitFramePaused → GSP::ResumeInterruptReceiver）。
-// 動かさずに描くと、最初の EndFrame で永遠に待つ（v1.0.81〜83 のフリーズの原因）。
-// CTRPF の例外画面（ProcessImpl::ExceptionHandler）と同じく、画面を取る前に動かし、返したあとで止める
+// GSP の割り込み（VBlank・描画の完了など）を CTRPF の割り込みスレッドに受け取らせるかどうか。
+// ・Renderer::EndFrame は VBlank を待ち、それを知らせるのはこのスレッド（CTRPF は一時停止のときだけ動かす）。
+//   動かさないと EndFrame が終わらない（v1.0.81〜83 のフリーズ）
+// ・動かしている間、ゲームあての割り込みもこのスレッドが取ってしまい、続行したあとゲームが描画の完了を待ったまま止まる
+//   （v1.0.84 の「閉じるとフリーズ」）
+// そこで BP 画面そのものは EndFrame を使わずに自分で画面を切り替え（VBlank を待たない）、割り込みスレッドは
+// CTRPF の画面（メニュー・Hex Editor）を出している間だけ動かす。続行したあとは CTRPF と同じく PSC の完了を送り直す
 bool sReceiverOn = false;
+void ReceiverOn() {
+    if (!sReceiverOn) { CTRPluginFrameworkImpl::Services::GSP::ResumeInterruptReceiver(); sReceiverOn = true; }
+}
+void ReceiverOff() {
+    if (sReceiverOn) { CTRPluginFrameworkImpl::Services::GSP::PauseInterruptReceiver(); sReceiverOn = false; }
+}
 
 void AcquireScreens() {
     ++ProcessImpl::IsPaused;
     ProcessImpl::Status |= CTRPluginFramework::Paused;
-    if (!sReceiverOn) { CTRPluginFrameworkImpl::Services::GSP::ResumeInterruptReceiver(); sReceiverOn = true; }
     ScreenImpl::AcquireFromGsp();
     OSDImpl::UpdateScreens();
 }
@@ -263,7 +273,7 @@ void AcquireScreens() {
 void ReleaseScreens() {
     ScreenImpl::Top->Release();
     ScreenImpl::Bottom->Release();
-    if (sReceiverOn) { CTRPluginFrameworkImpl::Services::GSP::PauseInterruptReceiver(); sReceiverOn = false; }
+    ReceiverOff();
     ProcessImpl::Status &= ~CTRPluginFramework::Paused;
     if (ProcessImpl::IsPaused) --ProcessImpl::IsPaused;
 }
@@ -282,7 +292,12 @@ void DropSnapshot() { ::operator delete(sSnap); sSnap = nullptr; }
 // メニューが開いていれば閉じるまで待ち、CTRPF が画面を返していたら取り直す
 void HoldScreens(Pad &pad) {
     bool again = false;
-    while (MenuOpen()) { svcSleepThread(50 * 1000 * 1000); again = true; }
+    if (MenuOpen()) {
+        ReceiverOn();   // メニューは EndFrame で VBlank を待つ
+        while (MenuOpen()) svcSleepThread(50 * 1000 * 1000);
+        ReceiverOff();
+        again = true;
+    }
     if (!sHolding || ProcessImpl::IsPaused == 0) {
         // メニューを閉じると CTRPF は一時停止を全部解く（Play(true)）ので、もう一度取る
         if (PluginMenu *m = PluginMenu::GetRunningInstance()) m->SynchronizeWithFrame(false);
@@ -376,10 +391,12 @@ void HexTick() {
 }
 
 void OpenHexOnPluginThread(u32 address) {
+    ReceiverOn();   // CTRPF の Hex Editor は EndFrame で VBlank を待つ
     sHexAddress = address;
     LightEvent_Clear(&sHexDone);
     sHexRequest = true;
     LightEvent_Wait(&sHexDone);
+    ReceiverOff();
 }
 
 // ---- 止まっている BP（ゲームのスレッド → 画面のスレッド） ----
@@ -387,6 +404,9 @@ Hit sHit;
 LightEvent sHitEvent;    // ゲームのスレッド → 画面のスレッド
 LightEvent sResume;      // 画面のスレッド → ゲームのスレッド
 Thread sUiThread = nullptr;
+volatile bool sGameDrew = false;   // ゲームが描画した（OSD のコールバックが呼ばれた）
+
+bool MarkGameDrew(const Screen &) { sGameDrew = true; return false; }
 
 const char *kRegNames[17] = {"r0", "r1", "r2", "r3", "r4", "r5", "r6", "r7", "r8", "r9", "r10", "r11", "r12",
                              "sp", "lr", "pc", "cpsr"};
@@ -490,7 +510,14 @@ void UiThreadMain(void *) {
         DropSnapshot();
         if (sHolding) { ReleaseScreens(); sHolding = false; }
         if (PluginMenu *m = PluginMenu::GetRunningInstance()) m->SynchronizeWithFrame(true);
+        sGameDrew = false;
         LightEvent_Signal(&sResume);
+        // CTRPF が一時停止から戻すとき（OSDImpl::ResumeFrame の CheckFrameResumedTask）と同じく、
+        // ゲームが次のフレームを描くまで 32ms ごとに PSC の完了を送り直す（最大 5 秒）
+        for (int i = 0; i < 160 && !sGameDrew; ++i) {
+            svcSleepThread(32 * 1000 * 1000);
+            if (!sGameDrew) CTRPluginFrameworkImpl::Services::GSP::TriggerPSCEvents();
+        }
     }
 }
 
@@ -500,6 +527,7 @@ void BreakpointInit(PluginMenu &menu) {
     LightLock_Init(&sHitLock);
     LightEvent_Init(&sHexDone, RESET_ONESHOT);
     menu += HexTick;
+    OSD::Run(MarkGameDrew);
     LightEvent_Init(&sHitEvent, RESET_ONESHOT);
     LightEvent_Init(&sResume, RESET_ONESHOT);
     sLockInit = true;
