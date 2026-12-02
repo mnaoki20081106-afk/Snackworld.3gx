@@ -192,9 +192,6 @@ static void InitMenu(PluginMenu &menu) {
     *debug += new MenuEntry("ウォッチポイント管理", nullptr, dbg::WatchpointMenu,
                             "指定したアドレスを読む / 書く命令を、止めずに記録する（CPU のウォッチポイント、最大 2）。\n"
                             "新しい命令は上画面に通知。記録は「ヒットしたアドレス」から");
-    *debug += new MenuEntry("戦闘メモリ保存", nullptr, dbg::BattleDumpMenu,
-                            "戦闘中に歯車を押すと、戦闘の管理 [[0x804CA8]] から 0xA0000 バイトを\n"
-                            "/luma/plugins/00040000001C1800/dump/battle_NN.bin に保存する（解析用）");
     *debug += new MenuEntry("電卓", nullptr, dbg::CalculatorMenu,
                             "プログラマー電卓。HEX / DEC / OCT / BIN、QWORD〜BYTE、ビット演算とシフト");
     menu += debug;
