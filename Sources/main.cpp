@@ -161,6 +161,9 @@ static void InitMenu(PluginMenu &menu) {
     *snack += new MenuEntry("ボススナックの大きさ補正", BossScaleFix,
                             "ゲームの元データで小さく出るボスのスナックを元の大きさにする。\n"
                             "聖王デミグラス 0.5 → 1.0、ヴァンパイア・地獄のジョーカー 0.85 → 1.0。OFF で元に戻す");
+    *snack += new MenuEntry("ボススナックをボスのAIで動かす", BossAlly,
+                            "ボスのスナックが、敵のボスと同じ行動スクリプト（hs_<キャラ>.xq）で動く。\n"
+                            "呼び出したときに決まるので、ON にしてからスナックを呼び出す。OFF で元に戻す");
     menu += snack;
 
     // ===== アイテム =====
