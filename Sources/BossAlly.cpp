@@ -15,6 +15,7 @@
 #include "Patch.hpp"
 
 extern "C" void sw_stub_boss_ai(void);
+extern "C" void sw_stub_boss_slots(void);
 
 namespace {
 
@@ -110,31 +111,49 @@ extern "C" u32 sw_boss_ally_lookup(u32 paramId, u32 rec) {
     return info;   // 今回はボス情報 +0（0）のまま。次から +0x908 で元の流れ
 }
 
+// 0x506968 の代わり（sw_stub_boss_slots）。ctx +0xC = 記録、+0x10 = キャラ。
+// 実機（v1.0.105）: ボスのスナックは関門を通って評価 0x506878 まで来るが、味方側は技の枠を 4 個しか見ないので 0 が返る
+// （BP 0x504FD0、lr 0x50699C）。ボスのスナックで、フェーズが入っていれば全部（24 個）見る
+extern "C" u32 sw_boss_all_slots(u32 ctx) {
+    if (!g_bossAllyOn || ctx == 0) return 0;
+    const u32 rec = R32(ctx + 0xC), chara = R32(ctx + 0x10);
+    if (rec == 0 || chara == 0) return 0;
+    return IsBossSnackParam(R32(chara + 0x28)) && R32(rec + 0x908) != 0 ? 1 : 0;
+}
+
 namespace SW {
 using namespace CTRPluginFramework;
 
 namespace {
 constexpr u32 kSite = 0x0056544C;
 constexpr u32 kOrig0 = 0xEBFC0064, kOrig1 = 0xE3500000;   // bl 0x4655E4 / cmp r0,#0
-CodePatch *sHook = nullptr;
+constexpr u32 kSite2 = 0x00506968;
+constexpr u32 kOrig2a = 0xE3100003, kOrig2b = 0x13A08004; // tst r0,#3 / movne r8,#4
+CodePatch *sHook = nullptr, *sHook2 = nullptr;
 }
 
 void BossAlly(MenuEntry *entry) {
     if (!IsSupportedBuild()) return;
     if (sHook == nullptr)
         sHook = new CodePatch(kSite, {0xE51FF004, reinterpret_cast<u32>(&sw_stub_boss_ai)});   // ldr pc,[pc,#-4]
+    if (sHook2 == nullptr)
+        sHook2 = new CodePatch(kSite2, {0xE51FF004, reinterpret_cast<u32>(&sw_stub_boss_slots)});
     if (entry->IsActivated()) {
         if (!g_bossAllyOn) {
             u32 w0 = 0, w1 = 0;
             Process::Read32(kSite, w0);
             Process::Read32(kSite + 4, w1);
-            if (w0 != kOrig0 || w1 != kOrig1) {
-                OSD::Notify("BossAlly: 0x56544C is not the expected code");
+            u32 w2 = 0, w3 = 0;
+            Process::Read32(kSite2, w2);
+            Process::Read32(kSite2 + 4, w3);
+            if (w0 != kOrig0 || w1 != kOrig1 || w2 != kOrig2a || w3 != kOrig2b) {
+                OSD::Notify("BossAlly: hook site is not the expected code");
                 entry->Disable();
                 return;
             }
             g_bossAllyOn = true;
             sHook->Apply();
+            sHook2->Apply();
         }
         static u32 shown = 0;
         if (shown != g_dbgSeq) {
@@ -143,6 +162,7 @@ void BossAlly(MenuEntry *entry) {
                                       (unsigned long)g_dbgPhase, (unsigned long)g_dbgAi));
         }
     } else if (g_bossAllyOn) {
+        sHook2->Restore();
         sHook->Restore();
         g_bossAllyOn = false;
     }
