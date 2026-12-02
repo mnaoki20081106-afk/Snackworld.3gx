@@ -22,7 +22,6 @@
 
 extern "C" {
 void BpCommon(void);
-void BpCallOnStack(void (*fn)(void *), void *arg, void *stackTop);
 void BpOnHit(u32 *regs, u32 index, u32 *cpsr);
 }
 
@@ -32,6 +31,15 @@ using namespace CTRPluginFramework;
 namespace {
 
 constexpr int kMax = 16;
+
+// 明るめの色（暗い緑・赤は見づらいので使わない）
+const Color kOrange(255, 170, 60);
+const Color kYellow(255, 235, 40);
+const Color kDim(200, 200, 200);
+const Color kGood(110, 255, 140);
+const Color kBad(255, 110, 110);
+const Color kOff(190, 190, 190);
+
 constexpr int kStubWords = 11;
 // 中継の置き場所（ゲームの .text の末尾の空き。どちらもほかのケーブの後ろ: 0x792B00+0xA0 / 0x792F00+0xC0）
 constexpr u32 kTrampolines[kMax] = {
@@ -52,7 +60,6 @@ Bp sBps[kMax];
 u32 sStubs[kMax][kStubWords] __attribute__((aligned(32)));   // プラグインのメモリ（CTRPF の Hook と同じく実行できる）
 LightLock sHitLock;
 bool sLockInit = false;
-alignas(8) u8 sUiStack[0x10000];
 
 void FlushCode(u32 addr, u32 size) {
     svcFlushProcessDataCache(CUR_PROCESS_HANDLE, addr, size);
@@ -145,7 +152,7 @@ bool TrampolineFree(int i) {
 }
 
 void ErrorBox(const std::string &text) {
-    MessageBox(Color::Red << "エラー" << Color::White << "\n\n" + text)();
+    MessageBox(kBad << "エラー" << Color::White << "\n\n" + text)();
 }
 
 // 置けるか確かめて、置く。エラーなら文を返す
@@ -180,17 +187,19 @@ void Remove(int i, bool running) {
 }
 
 // ---------------------------------------------------------------------------
-// 当たったときの画面（止めたスレッドの上で、専用のスタックで動く）
+// 当たったときの画面
+// 当たったゲームのスレッドは BpOnHit で待つだけ。画面と入力は CTRPF のプラグインスレッド（メニューと同じスレッド）が
+// 毎ループのコールバック BpTick で 1 フレームずつ処理する。
+//  ・入力をメニューと同じスレッドで読むので、キーの「押した瞬間」を取り合わない（v1.0.81 で操作が効かなかった原因）
+//  ・コールバックはメニューを閉じている間だけ呼ばれるので、メニューを開けば BP 画面は止まり、閉じれば戻る
 // ---------------------------------------------------------------------------
 struct Hit {
     u32 *regs;     // r0..r12, lr
     u32 index;
     u32 *cpsr;
+    u32 threadId;
+    s32 prio;
 };
-
-const Color kOrange(255, 160, 40);
-const Color kYellow(255, 230, 0);
-const Color kDim(170, 170, 170);
 
 void Mono(const std::string &s, int x, int y, const Color &fg, const Color &bg = Color::Black) {
     int yy = y;
@@ -276,111 +285,6 @@ void Backdrop() {
     else Renderer::DrawRect(0, 0, 400, 240, Color::Black, true);
 }
 
-void BpScreen(void *arg) {
-    Hit &h = *static_cast<Hit *>(arg);
-    Bp &bp = sBps[h.index];
-    static const char *names[17] = {"r0", "r1", "r2", "r3", "r4", "r5", "r6", "r7", "r8", "r9", "r10", "r11", "r12",
-                                    "sp", "lr", "pc", "cpsr"};
-    const u32 sp = (u32)(h.regs + 14);
-    auto regValue = [&](int r) -> u32 {
-        if (r <= 12) return h.regs[r];
-        if (r == 13) return sp;
-        if (r == 14) return h.regs[13];
-        if (r == 15) return bp.addr;
-        return *h.cpsr;
-    };
-    u32 threadId = 0;
-    s32 prio = 0;
-    svcGetThreadId(&threadId, CUR_THREAD_HANDLE);
-    svcGetThreadPriority(&prio, CUR_THREAD_HANDLE);
-
-    int sel = 0;
-    std::string msg = Utils::Format("%08X: ブレークポイントで停止しました", bp.addr);
-
-    // 押しっぱなしのキーが離れるまで待つ
-    for (int i = 0; i < 60; ++i) { Controller::Update(); if (!Controller::GetKeysDown()) break; svcSleepThread(16 * 1000 * 1000); }
-
-    for (;;) {
-        // CTRPF のメニューが開いている間は、画面と入力をメニューに渡して待つ
-        if (PluginMenu *m = PluginMenu::GetRunningInstance(); m && m->IsOpen()) {
-            svcSleepThread(50 * 1000 * 1000);
-            continue;
-        }
-        Controller::Update();
-        if (Controller::IsKeyPressed(Key::B)) break;
-        if (Controller::IsKeyPressed(Key::DPadDown)) sel = (sel + 1) % 17;
-        if (Controller::IsKeyPressed(Key::DPadUp)) sel = (sel + 16) % 17;
-        if (Controller::IsKeyPressed(Key::A)) {
-            Keyboard kb(Utils::Format("%s: %08X", names[sel], regValue(sel)), {"値の変更", "Hex Editorを開く"});
-            const int r = kb.Open();
-            if (r == 0) {
-                if (sel == 13 || sel == 15) {
-                    msg = "sp と pc は変更できません";
-                } else {
-                    Keyboard in(Utils::Format("%s の新しい値", names[sel]));
-                    in.IsHexadecimal(true);
-                    u32 v = regValue(sel);
-                    if (in.Open(v, v) >= 0) {
-                        if (sel <= 12) h.regs[sel] = v;
-                        else if (sel == 14) h.regs[13] = v;
-                        else *h.cpsr = v;   // 続行時に反映されるのはフラグ（NZCVQ）だけ
-                        msg = Utils::Format("%s = %08X", names[sel], v);
-                    }
-                }
-            } else if (r == 1) {
-                HexEditor(regValue(sel));
-            }
-        }
-        if (Controller::IsKeyPressed(Key::X)) {
-            Keyboard kb(Utils::Format("ブレークポイント: 0x%08X", bp.addr),
-                        {bp.enabled ? "無効にする" : "有効にする", "削除"});
-            const int r = kb.Open();
-            if (r == 0) {
-                if (bp.enabled) { Disarm(h.index); msg = Utils::Format("%08X: ブレークポイントを無効にしました", bp.addr); }
-                else { Arm(h.index); msg = Utils::Format("%08X: ブレークポイントを有効にしました", bp.addr); }
-            } else if (r == 1) {
-                const u32 a = bp.addr;
-                Remove(h.index, true);
-                msg = Utils::Format("%08X: ブレークポイントを削除しました", a);
-            }
-        }
-
-        // ---- 描画（ゲームの絵の上に、黒背景の文字で） ----
-        Backdrop();
-        Mono("Registers", 2, 2, Color::White);
-        for (int r = 0; r < 17; ++r) {
-            const bool s = r == sel;
-            Mono(Utils::Format("%-5s", (std::string(names[r]) + ":").c_str()), 2, 14 + r * 10, s ? Color::Black : Color::White, s ? kYellow : Color::Black);
-            Mono(Utils::Format("%08X", regValue(r)), 38, 14 + r * 10, s ? Color::Black : Color::White, s ? kYellow : Color::Black);
-        }
-        const u32 c = *h.cpsr;
-        const u32 mode = c & 0x1F;
-        const char *mname = mode == 0x10 ? "USR" : mode == 0x1F ? "SYS" : "???";
-        Mono(Utils::Format("flags: %c%c%c%c %s %s", (c >> 31) & 1 ? 'N' : '-', (c >> 30) & 1 ? 'Z' : '-', (c >> 29) & 1 ? 'C' : '-',
-                           (c >> 28) & 1 ? 'V' : '-', (c & 0x20) ? "THUMB" : "ARM", mname),
-             2, 14 + 17 * 10, Color::White);
-        Mono("Thread info", 2, 198, Color::White);
-        Mono(Utils::Format("ID: %08X  Priority: %d", threadId, (int)prio), 2, 208, Color::White);
-        Mono(Utils::Format("BP: %08X  hit:%u%s", bp.addr, bp.hits, bp.used && !bp.freeAfterHit ? (bp.enabled ? "" : " (off)") : " (deleted)"),
-             2, 218, kOrange);
-
-        Mono("Stacks", 200, 2, Color::White);
-        for (int k = 0; k < 18; ++k) {
-            bool ok;
-            const u32 a = sp + k * 4;
-            const u32 v = ReadOr(a, ok);
-            Mono(ok ? Utils::Format("%08X: %08X", a, v) : Utils::Format("%08X: --------", a), 200, 14 + k * 10, Color::White);
-        }
-        // メッセージ（固定幅で消してから）
-        Renderer::DrawRect(150, 196, 250, 18, Color::Black, true);
-        int my = 197;
-        Renderer::DrawSysString(msg.c_str(), 152, my, 398, Color::White);
-        Mono("A: Register options | X: BP options | B: Close", 2, 230, Color::White);
-        Renderer::EndFrame();
-        svcSleepThread(16 * 1000 * 1000);
-    }
-}
-
 // CTRPF の一時停止（ProcessImpl::Pause）から「描画の停止を待つ」を抜いたもの。
 // 当たったスレッドが描画スレッドだと、待つと二度と終わらないため
 void AcquireScreens() {
@@ -397,15 +301,152 @@ void ReleaseScreens() {
     if (ProcessImpl::IsPaused) --ProcessImpl::IsPaused;
 }
 
-void UiEntry(void *arg) {
-    AcquireScreens();
-    TakeSnapshot();
-    BpScreen(arg);
+// ---- 止まっている BP（ゲームのスレッド → プラグインスレッド） ----
+Hit sHit;
+volatile bool sHitPending = false;
+volatile bool sHitSeen = false;   // BpTick が拾った
+LightEvent sResume;
+bool sResumeInit = false;
+
+struct UiState {
+    bool holding = false;     // 画面を取っている
+    int sel = 0;
+    u32 prevKeys = 0;
+    std::string msg;
+} sUi;
+
+const char *kRegNames[17] = {"r0", "r1", "r2", "r3", "r4", "r5", "r6", "r7", "r8", "r9", "r10", "r11", "r12",
+                             "sp", "lr", "pc", "cpsr"};
+
+u32 RegValue(const Hit &h, int r) {
+    if (r <= 12) return h.regs[r];
+    if (r == 13) return (u32)(h.regs + 14);
+    if (r == 14) return h.regs[13];
+    if (r == 15) return sBps[h.index].addr;
+    return *h.cpsr;
+}
+
+void DrawBpScreen(const Hit &h) {
+    const Bp &bp = sBps[h.index];
+    Backdrop();
+    Mono("Registers", 2, 2, Color::White);
+    for (int r = 0; r < 17; ++r) {
+        const bool s = r == sUi.sel;
+        Mono(Utils::Format("%-5s", (std::string(kRegNames[r]) + ":").c_str()), 2, 14 + r * 10, s ? Color::Black : Color::White, s ? kYellow : Color::Black);
+        Mono(Utils::Format("%08X", RegValue(h, r)), 38, 14 + r * 10, s ? Color::Black : Color::White, s ? kYellow : Color::Black);
+    }
+    const u32 c = *h.cpsr;
+    const u32 mode = c & 0x1F;
+    Mono(Utils::Format("flags: %c%c%c%c %s %s", (c >> 31) & 1 ? 'N' : '-', (c >> 30) & 1 ? 'Z' : '-', (c >> 29) & 1 ? 'C' : '-',
+                       (c >> 28) & 1 ? 'V' : '-', (c & 0x20) ? "THUMB" : "ARM", mode == 0x10 ? "USR" : mode == 0x1F ? "SYS" : "???"),
+         2, 14 + 17 * 10, Color::White);
+    Mono("Thread info", 2, 198, Color::White);
+    Mono(Utils::Format("ID: %08X  Priority: %d", h.threadId, (int)h.prio), 2, 208, Color::White);
+    const char *state = bp.freeAfterHit ? " (deleted)" : bp.enabled ? "" : " (off)";
+    Mono(Utils::Format("BP: %08X  hit:%u%s", bp.addr, bp.hits, state), 2, 218, kOrange);
+
+    const u32 sp = (u32)(h.regs + 14);
+    Mono("Stacks", 200, 2, Color::White);
+    for (int k = 0; k < 18; ++k) {
+        bool ok;
+        const u32 a = sp + k * 4;
+        const u32 v = ReadOr(a, ok);
+        Mono(ok ? Utils::Format("%08X: %08X", a, v) : Utils::Format("%08X: --------", a), 200, 14 + k * 10, Color::White);
+    }
+    Renderer::DrawRect(150, 196, 250, 18, Color::Black, true);
+    int my = 197;
+    Renderer::DrawSysString(sUi.msg.c_str(), 152, my, 398, Color::White);
+    Mono("A: Register options | X: BP options | B: Close", 2, 230, Color::White);
+    Renderer::EndFrame();
+}
+
+// 1 フレーム分。false = 閉じて続行
+bool StepBpScreen(Hit &h) {
+    Bp &bp = sBps[h.index];
+    // 押した瞬間は「今押されている」と「前のフレームに押されていた」の差で取る
+    const u32 held = Controller::GetKeysDown();
+    const u32 pressed = held & ~sUi.prevKeys;
+    sUi.prevKeys = held;
+
+    if (pressed & Key::B) return false;
+    if (pressed & Key::DPadDown) sUi.sel = (sUi.sel + 1) % 17;
+    if (pressed & Key::DPadUp) sUi.sel = (sUi.sel + 16) % 17;
+    if (pressed & Key::A) {
+        const int sel = sUi.sel;
+        Keyboard kb(Utils::Format("%s: %08X", kRegNames[sel], RegValue(h, sel)), {"値の変更", "Hex Editorを開く"});
+        const int r = kb.Open();
+        if (r == 0) {
+            if (sel == 13 || sel == 15) {
+                sUi.msg = "sp と pc は変更できません";
+            } else {
+                Keyboard in(Utils::Format("%s の新しい値", kRegNames[sel]));
+                in.IsHexadecimal(true);
+                u32 v = RegValue(h, sel);
+                if (in.Open(v, v) >= 0) {
+                    if (sel <= 12) h.regs[sel] = v;
+                    else if (sel == 14) h.regs[13] = v;
+                    else *h.cpsr = v;   // 続行時に反映されるのはフラグ（NZCVQ）だけ
+                    sUi.msg = Utils::Format("%s = %08X", kRegNames[sel], v);
+                }
+            }
+        } else if (r == 1) {
+            HexEditor(RegValue(h, sel));
+        }
+        sUi.prevKeys = Controller::GetKeysDown();   // キーボードを閉じた A / B を拾わない
+    }
+    if (pressed & Key::X) {
+        Keyboard kb(Utils::Format("ブレークポイント: 0x%08X", bp.addr),
+                    {bp.enabled ? "無効にする" : "有効にする", "削除"});
+        const int r = kb.Open();
+        if (r == 0) {
+            if (bp.enabled) { Disarm(h.index); sUi.msg = Utils::Format("%08X: ブレークポイントを無効にしました", bp.addr); }
+            else { Arm(h.index); sUi.msg = Utils::Format("%08X: ブレークポイントを有効にしました", bp.addr); }
+        } else if (r == 1) {
+            const u32 a = bp.addr;
+            Remove(h.index, true);
+            sUi.msg = Utils::Format("%08X: ブレークポイントを削除しました", a);
+        }
+        sUi.prevKeys = Controller::GetKeysDown();
+    }
+    DrawBpScreen(h);
+    return true;
+}
+
+// プラグインスレッドの毎ループ（メニューを閉じている間）
+void BpTick() {
+    if (!sHitPending) return;
+    PluginMenu *menu = PluginMenu::GetRunningInstance();
+    // 画面を取る（初回と、メニューを閉じたとき CTRPF が一時停止を解いた後）
+    if (!sUi.holding || ProcessImpl::IsPaused == 0) {
+        if (menu) menu->SynchronizeWithFrame(false);   // 描画スレッドが止まっていても、ループがフレームを待たないように
+        if (sUi.holding) { DropSnapshot(); sUi.holding = false; }
+        AcquireScreens();
+        TakeSnapshot();
+        sUi.holding = true;
+        sUi.prevKeys = Controller::GetKeysDown();
+        sHitSeen = true;
+    }
+    if (StepBpScreen(sHit)) {
+        svcSleepThread(16 * 1000 * 1000);
+        return;
+    }
+    // 続行
     DropSnapshot();
     ReleaseScreens();
+    sUi.holding = false;
+    if (menu) menu->SynchronizeWithFrame(true);
+    sHitPending = false;
+    LightEvent_Signal(&sResume);
 }
 
 } // namespace
+
+void BreakpointInit(PluginMenu &menu) {
+    LightLock_Init(&sHitLock);
+    LightEvent_Init(&sResume, RESET_ONESHOT);
+    sLockInit = sResumeInit = true;
+    menu += BpTick;
+}
 
 // ほかのツール（ウォッチポイント）から使う
 void HexEditorOpen(u32 address) { HexEditor(address); }
@@ -415,14 +456,13 @@ std::string AddBreakpoint(u32 address) { return TryAdd(address); }
 // メニュー: ブレークポイントの管理
 // ---------------------------------------------------------------------------
 void BreakpointMenu(MenuEntry *) {
-    if (!sLockInit) { LightLock_Init(&sHitLock); sLockInit = true; }
     for (;;) {
         std::vector<std::string> opts{"ブレークポイントを追加"};
         std::vector<int> idx;
         for (int i = 0; i < kMax; ++i) {
             if (!sBps[i].used || sBps[i].freeAfterHit) continue;
             const std::string t = Utils::Format("0x%08X  hit:%u", sBps[i].addr, sBps[i].hits);
-            opts.push_back(sBps[i].enabled ? (Color::Green << t) : (Color::Gray << (t + "  (off)")));
+            opts.push_back(sBps[i].enabled ? (kGood << t) : (kOff << (t + "  (off)")));
             idx.push_back(i);
         }
         Keyboard kb("ブレークポイントの管理", opts);
@@ -454,13 +494,27 @@ extern "C" void BpOnHit(u32 *regs, u32 index, u32 *cpsr) {
     using namespace dbg;
     using namespace CTRPluginFramework;
     if (index >= (u32)kMax) return;
-    if (!sLockInit) { LightLock_Init(&sHitLock); sLockInit = true; }
-    LightLock_Lock(&sHitLock);   // 同時に当たったほかのスレッドは、前の画面が閉じるまで待つ
-    // メニューが開いている間は待つ（画面を取り合わないように）
-    while (ProcessImpl::IsPaused) svcSleepThread(50 * 1000 * 1000);
+    LightLock_Lock(&sHitLock);   // 同時に当たったほかのスレッドは、前の BP が続行するまで待つ
     ++sBps[index].hits;
-    Hit h{regs, index, cpsr};
-    BpCallOnStack(UiEntry, &h, sUiStack + sizeof(sUiStack));
+    u32 tid = 0;
+    s32 prio = 0;
+    svcGetThreadId(&tid, CUR_THREAD_HANDLE);         // 当たったスレッド（ここはゲームのスレッド）
+    svcGetThreadPriority(&prio, CUR_THREAD_HANDLE);
+    sHit = Hit{regs, index, cpsr, tid, prio};
+    sUi.sel = 0;
+    sUi.msg = Utils::Format("%08X: ブレークポイントで停止しました", sBps[index].addr);
+    LightEvent_Clear(&sResume);
+    __sync_synchronize();
+    sHitSeen = false;
+    sHitPending = true;
+    // プラグインスレッドは「次のフレーム」を待って寝ていることがある（SynchronizeWithFrame）。
+    // 止まったのが描画スレッドだと次のフレームは来ないので、フレーム待ちを切って、拾われるまで起こし続ける
+    if (PluginMenu *m = PluginMenu::GetRunningInstance()) m->SynchronizeWithFrame(false);
+    while (!sHitSeen) {
+        LightEvent_Pulse(&OSDImpl::OnNewFrameEvent);
+        svcSleepThread(5 * 1000 * 1000);
+    }
+    LightEvent_Wait(&sResume);   // プラグインスレッドの BpTick が B で続行するまで
     if (sBps[index].freeAfterHit) sBps[index] = Bp{};
     LightLock_Unlock(&sHitLock);
 }

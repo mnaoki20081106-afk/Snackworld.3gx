@@ -128,7 +128,7 @@ void Clear(int id) {
 }
 
 void ErrorBox(const std::string &text) {
-    MessageBox(Color::Red << "エラー" << Color::White << "\n\n" + text)();
+    MessageBox(Color(255, 110, 110) << "エラー" << Color::White << "\n\n" + text)();
 }
 
 bool AskAddress(u32 start, u32 &out) {
@@ -226,7 +226,7 @@ void WatchpointMenu(MenuEntry *) {
         const int count = (int)sWp[0].used + (int)sWp[1].used;
         std::vector<std::string> opts{"アドレスを追加"};
         std::vector<int> ids;
-        for (int i = 0; i < 2; ++i) if (sWp[i].used) { opts.push_back(Color::Green << Label(i)); ids.push_back(i); }
+        for (int i = 0; i < 2; ++i) if (sWp[i].used) { opts.push_back(Color(110, 255, 140) << Label(i)); ids.push_back(i); }
         Keyboard kb(Utils::Format("ウォッチポイント管理:\n\n追加されたアドレスの数: %d/2", count), opts);
         const int r = kb.Open();
         if (r < 0) return;

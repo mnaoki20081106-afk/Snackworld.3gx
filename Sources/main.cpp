@@ -216,6 +216,7 @@ int main(void) {
     InitMenu(*menu);
     dbg::AddressMonitorInit();
     dbg::WatchpointInit();
+    dbg::BreakpointInit(*menu);
     CtrpfData::ForgetIfMenuChanged(*menu);   // 並びが変わったら「前回 ON / お気に入り / エントリのホットキー」を捨てる
     Process::SetProcessEventCallback(OnProcessEvent);
 

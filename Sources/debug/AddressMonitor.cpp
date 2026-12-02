@@ -24,7 +24,7 @@ bool AskAddress(const std::string &msg, u32 start, u32 &out) {
         u32 v = start;
         if (kb.Open(v, start) < 0) return false;
         if (Process::CheckAddress(v, MEMPERM_READ)) { out = v; return true; }
-        MessageBox(Color::Red << "エラー" << Color::White << "\n\n有効なアドレスではありません。")();
+        MessageBox(Color(255, 110, 110) << "エラー" << Color::White << "\n\n有効なアドレスではありません。")();
         start = v;
     }
 }
@@ -48,13 +48,13 @@ void AddressMonitorInit() { OSD::Run(DrawMonitor); }
 void AddressMonitorMenu(MenuEntry *) {
     for (;;) {
         std::vector<std::string> opts{"アドレスを追加"};
-        for (u32 a : sAddrs) opts.push_back(Color::Green << Utils::Format("0x%08X", a));
+        for (u32 a : sAddrs) opts.push_back(Color(110, 255, 140) << Utils::Format("0x%08X", a));
         Keyboard kb(Utils::Format("アドレスの監視:\n\n追加されたアドレスの数: %d", (int)sAddrs.size()), opts);
         const int r = kb.Open();
         if (r < 0) return;
         if (r == 0) {
             if (sAddrs.size() >= kMax) {
-                MessageBox(Color::Red << "エラー" << Color::White << Utils::Format("\n\nこれ以上追加できません（最大 %d）。", (int)kMax))();
+                MessageBox(Color(255, 110, 110) << "エラー" << Color::White << Utils::Format("\n\nこれ以上追加できません（最大 %d）。", (int)kMax))();
                 continue;
             }
             u32 a;

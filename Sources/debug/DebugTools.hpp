@@ -15,6 +15,7 @@ void AddressMonitorInit();
 
 // ブレークポイント管理: 歯車で追加 / 有効・無効 / 削除。当たるとゲームを止めてレジスタ画面を出す
 void BreakpointMenu(CTRPluginFramework::MenuEntry *entry);
+void BreakpointInit(CTRPluginFramework::PluginMenu &menu);   // 止まった BP の画面をプラグインスレッドで回すコールバックを登録
 std::string AddBreakpoint(u32 address);   // エラーなら文、置けたら空
 void HexEditorOpen(u32 address);          // 上画面の簡易 Hex Editor（B で戻る）
 
