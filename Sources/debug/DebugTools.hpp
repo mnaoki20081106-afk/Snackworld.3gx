@@ -30,4 +30,7 @@ void RegisterAddress(u32 address, u32 size, bool isFloat);
 void AddWatchpointAt(u32 address, u32 size, bool isFloat);   // Watchpoints.cpp
 std::string AddMonitorAddress(u32 address);                   // AddressMonitor.cpp。エラーなら文
 
+// 戦闘メモリ保存: [[0x804CA8]] から 0xA0000 バイトを SD の dump/battle_NN.bin に（MemDump.cpp）
+void BattleDumpMenu(CTRPluginFramework::MenuEntry *entry);
+
 } // namespace dbg
