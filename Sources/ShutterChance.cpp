@@ -44,58 +44,54 @@ const u32 kDefeatCave[] = {
 constexpr u32 kDefeatSite = 0x0042CD78;
 
 // ---------------------------------------------------------------------------
-// 最初からいるボス: 敵を出す処理 0x4319F0 の「出た瞬間」（[データ]&4）を通らないので、キーが付かない
-// （実機 2026-12-02: 聖王デミグラス戦で 0x4335C4 に来たのはお供だけ）。
-// そこで状態1（ふつうのバトル）に入る時（vtable 0x7E053C の +8、元 0x543870 = bx lr、呼び方は enter(状態, battle)）を
-// 3gx の関数に差し替え、キーのない記録に 0x4335BC〜0x43378C と同じ登録をする（毎フレームではない）:
-//   種類（記録+0x9FF、0x432234 で入る）が 3 なら飛ばす（ゲームも 0x4335C4 で飛ばす）
-//   0x6DDDA8 で対象か → キー = crc("obtain_chara_%d" % 記録+2) → 記録+0x63C、0x5D4804 で種類表、
-//   ShutterChanceLoadExtObj(名前, キー) を 0x4E4D74 で呼ぶ
+// ボス: シャッターチャンスを始めるのは battle+0x990AC = キー（0x60FDC4）。状態1 がそれを見て状態2 に切り替える。
+// ボスには出た時の登録（キー・候補・写真用モデル）が無いので、倒した時に直接始める:
+//  1. 倒した時 0x42C860（元 ldr r0,[r4,#0x63C]）: キーのないボス（記録+4 & 0x10、実機: 黒竜ダークファルク = 0x10）なら
+//     キー = crc("obtain_chara_%d" % 記録+2) を作り、種類表に 0x5D4804 で足して（状態2の入口 0x6EF4F0 が引く）、
+//     0x60FC84 と同じ条件（battle+0x999C1 == 0、battle+0x975E4 == 0）なら battle+0x990AC = キー。
+//     記録+0x63C には書かない（倒した時の写真用ポーズ作り＝読み込んでいないモデルを使う処理には入れない）
+//  2. 状態2の入口 0x530DB0（bl 0x6EEE54 = 候補のモデル）: 候補が無ければボス自身のモデル（記録+0x2C、
+//     倒した時の処理 0x42CA90 もこれで 0x6FB138 を引く）を返す
+//  3. ランク行が無ければ先頭の行（0x6F0F10）
 // ---------------------------------------------------------------------------
-constexpr u32 kEnterSlot = 0x007E0544;   // 状態1の vtable の enter（元 0x543870）
+constexpr u32 kBossDefeatSite = 0x0042C860;
+constexpr u32 kBossModelSite  = 0x00530DB0;
 
-using Fn2      = u32 (*)(u32, u32);
-using Fn3      = u32 (*)(u32, u32, u32);
-using FnStr    = u32 (*)(const char *);
-using FnVal    = void (*)(void *, u32);
-using FnScript = u32 (*)(u32, u32, u32, void **, u32);
-using FnDtor   = void (*)(void *, u32, u32, u32);
+using Fn2   = u32 (*)(u32, u32);
+using Fn3   = u32 (*)(u32, u32, u32);
+using FnStr = u32 (*)(const char *);
 
-bool sBossOn = false;
+bool sBossOn  = false;
+u32  sBossKey = 0;
+u32  sBossRec = 0;
 
-void RegisterRecord(u32 battle, u32 rec) {
-    const u32 kindMgr = battle + 0x98F68;
-    if (reinterpret_cast<Fn2>(0x006DDDA8)(kindMgr, rec) == 0)
-        return;
+extern "C" u32 ShutterBossDefeat(u32 rec) {
+    const u32 key = *(u32 *)(rec + 0x63C);
+    if (key != 0 || !sBossOn || (*(u32 *)(rec + 4) & 0x10) == 0)
+        return key;
+    const u32 battle = GetBattleManager();
+    if (battle == 0)
+        return key;
     const u32 chara = reinterpret_cast<Fn2>(Addr::FnGetChara)(battle + 0x35050, rec + 8);
     if (chara == 0)
-        return;
+        return key;
     char name[32];
     snprintf(name, sizeof(name), "obtain_chara_%d", (int)*(u16 *)(rec + 2));
-    const u32 key = reinterpret_cast<FnStr>(0x0013574C)(name);
-    *(u32 *)(rec + 0x63C) = key;
-    reinterpret_cast<Fn3>(0x005D4804)(kindMgr, key, *(u32 *)(chara + 0x28));
-    u32 res = *(u32 *)(chara + 0x20);
-    if ((*(u8 *)(rec + 0x681) & 0x20) && *(u32 *)(rec + 0x694) != 0)
-        res = 0x71842605;
-    alignas(8) u8 vals[16];
-    reinterpret_cast<FnVal>(0x006A5BD4)(vals, res);
-    reinterpret_cast<FnVal>(0x006A5BD4)(vals + 8, key);
-    void *argv[2] = {vals, vals + 8};
-    reinterpret_cast<FnScript>(0x004E4D74)(battle, 0, 0x7BDCD904, argv, 2);   // ShutterChanceLoadExtObj
-    reinterpret_cast<FnDtor>(0x00100294)(vals, 0x002443D8, 8, 2);
+    const u32 k = reinterpret_cast<FnStr>(0x0013574C)(name);
+    reinterpret_cast<Fn3>(0x005D4804)(battle + 0x98F68, k, *(u32 *)(chara + 0x28));
+    if (*(u8 *)(battle + 0x999C1) == 0 && *(u8 *)(battle + 0x975E4) == 0) {
+        sBossKey = k;
+        sBossRec = rec;
+        *(u32 *)(battle + 0x990AC) = k;
+    }
+    return key;   // 0 のまま（写真用ポーズ作りには入れない）
 }
 
-void ShutterBossEnter(u32 /*state*/, u32 battle) {
-    if (!sBossOn || battle == 0)
-        return;
-    const u32 player = GetPlayerRecord();
-    for (u32 i = 0; i < 42; ++i) {
-        const u32 rec = battle + 0x18160 + i * 0xA70;
-        if (*(s16 *)rec == -1 || rec == player || *(u32 *)(rec + 0x63C) != 0 || *(u8 *)(rec + 0x9FF) == 3)
-            continue;
-        RegisterRecord(battle, rec);
-    }
+extern "C" u32 ShutterBossModel(u32 list, u32 *keyPtr) {
+    const u32 r = reinterpret_cast<Fn2>(0x006EEE54)(list, (u32)keyPtr);
+    if (r == 0 && sBossOn && sBossKey != 0 && *keyPtr == sBossKey)
+        return *(u32 *)(sBossRec + 0x2C);
+    return r;
 }
 
 struct Patches {
@@ -136,18 +132,35 @@ void ShutterChanceSure(MenuEntry *entry) {
 void ShutterChanceBoss(MenuEntry *entry) {
     static Patches p;
     if (p.set == nullptr) {
+        // 倒した時: BL ケーブ → d0-d7 も保存して ShutterBossDefeat(r4) の戻り値を r0 に
+        const u32 cave1 = AllocHookCave(12 * 4);
+        static u32 c1[12];
+        c1[0]  = 0xE92D50EE;   // push  {r1-r3,r5-r7,r12,lr}
+        c1[1]  = 0xED2D0B10;   // vpush {d0-d7}
+        c1[2]  = 0xE1A00004;   // mov   r0,r4
+        c1[3]  = 0xE59FC00C;   // ldr   r12,=ShutterBossDefeat
+        c1[4]  = 0xE12FFF3C;   // blx   r12
+        c1[5]  = 0xECBD0B10;   // vpop  {d0-d7}
+        c1[6]  = 0xE8BD50EE;   // pop   {r1-r3,r5-r7,r12,lr}
+        c1[7]  = 0xE12FFF1E;   // bx    lr
+        c1[8]  = (u32)&ShutterBossDefeat;
+        c1[9]  = 0; c1[10] = 0; c1[11] = 0;
+        // 状態2の入口: bl 0x6EEE54 → ケーブ → ShutterBossModel(r0, r1)（lr はそのまま）
+        const u32 cave2 = AllocHookCave(2 * 4);
+        static u32 c2[2];
+        c2[0] = 0xE51FF004;   // ldr pc,[pc,#-4]
+        c2[1] = (u32)&ShutterBossModel;
         p.set = new PatchSet{
-            new CodePatch(kEnterSlot, {(u32)&ShutterBossEnter}),
-            // 0x6DDDD0 ands r0,r0,#0x60 → #0x70: 記録+4 の 0x10（ボス）も敵として通す
-            // （実機 2026-12-02: 黒竜ダークファルクの記録+4 = 0x10、+0x950 = 0x10、種類表の数 = 0 → ここで対象外だった）
-            new CodePatch(0x006DDDD0, {0xE2100070}),
-            // 0x6DDEF8 beq（[+0x26]&0x3FF == 0 なら対象外）→ nop
-            new CodePatch(0x006DDEF8, {0xE1A00000}),
+            new CodePatch(cave1, c1, 12),
+            new CodePatch(cave2, c2, 2),
+            new CodePatch(kBossDefeatSite, {MakeBL(kBossDefeatSite, cave1)}),
+            new CodePatch(kBossModelSite, {MakeBL(kBossModelSite, cave2)}),
             // 0x6F0F10 mov r0,#0（ランク行なし）→ ldr r0,[r3,#8]: 先頭の行を使う
             new CodePatch(0x006F0F10, {0xE5930008}),
         };
     }
     sBossOn = entry->IsActivated() && IsSupportedBuild();
+    if (!sBossOn) sBossKey = 0;
     Toggle(entry, p);
 }
 
