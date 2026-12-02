@@ -107,7 +107,14 @@ extern "C" u32 sw_boss_ally_lookup(u32 paramId, u32 rec) {
     if (battle == 0 || !FirstPhase(battle, info, phase)) return info;
     const s16 idx = static_cast<s16>(R16(rec));
     if (idx < 0 || idx >= 0x2A) return info;
+    // 実機（v1.0.106）: スナックの記録 +4 = 01、敵のボスは 10。フェーズ設定の中の 0x5656A0（技の枠に AI 設定の技の
+    // カテゴリを割り当てる）は +4 & 0x10（か +0x18）が無いと、枠を順に並べるだけになり、ボスの AI の
+    // 「カテゴリ N の技を使え」（D34ADF66）が見つからない。呼ぶ間だけ 0x10 を立てて、戻す
+    volatile u8 *flags = reinterpret_cast<volatile u8 *>(rec + 4);
+    const u8 saved = *flags;
+    *flags = saved | 0x10;
     reinterpret_cast<FnSetPhase>(0x004DAC28)(battle, idx, phase);   // 敵の出撃と同じフェーズ設定
+    *flags = saved;
     g_dbgParam = paramId; g_dbgIdx = static_cast<u32>(idx); g_dbgPhase = phase; g_dbgAi = R32(rec + 0x908); ++g_dbgSeq;
     return info;   // 今回はボス情報 +0（0）のまま。次から +0x908 で元の流れ
 }
