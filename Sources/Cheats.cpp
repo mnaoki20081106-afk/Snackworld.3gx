@@ -340,7 +340,22 @@ static CodePatch sCooldown2(0x004D1014, {0xE3A00001});
 // 0x6D8B98 自体は AI(0x505914) / 同期(0x5067DC) も使うので、HUD の2か所だけ差し替える
 static CodePatch sCooldownHud1(0x004B2CF4, {0xEE300A40});
 static CodePatch sCooldownHud2(0x004B2F58, {0xEE300A40});
-static PatchSet  sCooldownSet{&sCooldown1, &sCooldown2, &sCooldownHud1, &sCooldownHud2};
+// 実機（v1.0.90）: 上の2か所だけでは技ゲージは普通に減った。見た目のゲージは残り時間ではなく、ゲージ値
+// 0x6D8C04（マップ +0xD14 のエントリ +8、無ければ設定 +0xDC = 最大）で描いている。HUD がこれを読む4か所
+// （0x4A0EB4 / 0x4B2C44 / 0x4B2E6C / 0x4BADC8）を、常に最大（[0x4EB904()+0xDC]）を返すケーブへ。
+// 0x6D8C04 自体は GetActGaugeRate（0x5E0208）や AI（0x430D04 / 0x6E2408）も使うので触らない。
+// ケーブ 0x7924C0〜0x7924CF（keep 0x7924B4 の後の空き）
+static constexpr u32 kGaugeMaxCave = 0x007924C0;
+static CodePatch sGaugeMaxCave(kGaugeMaxCave, {0xE92D4010,    // push {r4,lr}
+                                               0xEBF5650E,    // bl 0x4EB904
+                                               0xED900A37,    // vldr s0,[r0,#0xDC]
+                                               0xE8BD8010});  // pop {r4,pc}
+static CodePatch sGaugeMax1(0x004A0EB4, {MakeBL(0x004A0EB4, kGaugeMaxCave)});
+static CodePatch sGaugeMax2(0x004B2C44, {MakeBL(0x004B2C44, kGaugeMaxCave)});
+static CodePatch sGaugeMax3(0x004B2E6C, {MakeBL(0x004B2E6C, kGaugeMaxCave)});
+static CodePatch sGaugeMax4(0x004BADC8, {MakeBL(0x004BADC8, kGaugeMaxCave)});
+static PatchSet  sCooldownSet{&sCooldown1,    &sCooldown2,    &sCooldownHud1, &sCooldownHud2, &sGaugeMaxCave,
+                              &sGaugeMax1,    &sGaugeMax2,    &sGaugeMax3,    &sGaugeMax4};
 static bool      sCooldownOn = false;
 void NoCooldown(MenuEntry *entry) { PatchToggle(entry, sCooldownSet, sCooldownOn); }
 
