@@ -93,13 +93,24 @@ bool FirstPhase(u32 battle, u32 info, u32 &phase) {
 
 } // namespace
 
+// 記録 +4 を敵のボスと同じ 0x10 に書き換えたボスのスナック（OFF / 戦闘が変わったら戻す・忘れる）
+struct Conv { u32 rec; u8 orig; };
+Conv g_conv[8];
+u32 g_convCount = 0;
+u32 g_convBattle = 0;
+bool IsConverted(u32 rec) {
+    for (u32 i = 0; i < g_convCount; ++i)
+        if (g_conv[i].rec == rec) return true;
+    return false;
+}
+
 volatile u32 g_dbgParam = 0, g_dbgIdx = 0, g_dbgPhase = 0, g_dbgAi = 0, g_dbgSeq = 0;   // エントリが OSD に出す
 
 // 0x56544C の代わり。r0 = [キャラ+0x28]（CHARA_PARAM id）、r1 = 記録（スタブが r4 を渡す）
 extern "C" u32 sw_boss_ally_lookup(u32 paramId, u32 rec) {
     const u32 info = reinterpret_cast<FnBossInfo>(0x004655E4)(paramId);
     if (!g_bossAllyOn || info == 0 || rec == 0 || !IsBossSnackParam(paramId)) return info;
-    if ((R8(rec + 4) & 3) == 0) return info;   // 敵側（本物のボス）は触らない。snack.csv のボスの param は敵のボスと同じ
+    if ((R8(rec + 4) & 3) == 0 && !IsConverted(rec)) return info;   // 敵側（本物のボス）は触らない。param は敵のボスと同じ
     if (R32(rec + 0x908) != 0 || R32(info) != 0) return info;   // もうフェーズがある / ボス情報に AI 設定がある
     u32 p = R32(0x00804CA8);
     const u32 battle = p != 0 ? R32(p) : 0;
@@ -140,6 +151,45 @@ constexpr u32 kOrig2a = 0xE3100003, kOrig2b = 0x13A08004; // tst r0,#3 / movne r
 CodePatch *sHook = nullptr, *sHook2 = nullptr;
 }
 
+namespace {
+constexpr u32 kRecBase = 0x18160, kRecSize = 0xA70, kCharaBase = 0x35050, kCharaSize = 0x1998;
+
+u32 CurrentBattle() {
+    const u32 p = R32(0x00804CA8);
+    return p != 0 ? R32(p) : 0;
+}
+
+void RestoreConverted() {
+    if (g_convBattle != 0 && g_convBattle == CurrentBattle())
+        for (u32 i = 0; i < g_convCount; ++i)
+            if (static_cast<s16>(R16(g_conv[i].rec)) != -1)
+                *reinterpret_cast<volatile u8 *>(g_conv[i].rec + 4) = g_conv[i].orig;
+    g_convCount = 0;
+    g_convBattle = 0;
+}
+
+// 味方側のボスのスナックの記録 +4 を、敵のボスと同じ 0x10 にする（キャラの AI 更新 0x4A1170 の中の
+// 「敵か味方か」の分かれ道を全部敵のボスの道にする）。実機: スナック 01 / 敵スカーギラン 10
+void ConvertBossSnacks() {
+    const u32 battle = CurrentBattle();
+    if (battle != g_convBattle) { g_convCount = 0; g_convBattle = battle; }
+    if (battle == 0) return;
+    for (u32 i = 0; i < 0x2A && g_convCount < 8; ++i) {
+        const u32 rec = battle + kRecBase + i * kRecSize;
+        if (static_cast<s16>(R16(rec)) == -1 || IsConverted(rec)) continue;
+        const u8 flags = R8(rec + 4);
+        if ((flags & 3) == 0) continue;                       // 味方側だけ
+        const u32 ci = R32(rec + 0xC);
+        if (ci >= 0x2E) continue;
+        const u32 chara = battle + kCharaBase + ci * kCharaSize;
+        if (!IsBossSnackParam(R32(chara + 0x28))) continue;
+        g_conv[g_convCount++] = Conv{rec, flags};
+        *reinterpret_cast<volatile u8 *>(rec + 4) = 0x10;
+        OSD::Notify(Utils::Format("BossAI: chara %lu  %02X -> 10", (unsigned long)i, (unsigned)flags));
+    }
+}
+} // namespace
+
 void BossAlly(MenuEntry *entry) {
     if (!IsSupportedBuild()) return;
     if (sHook == nullptr)
@@ -163,6 +213,7 @@ void BossAlly(MenuEntry *entry) {
             sHook->Apply();
             sHook2->Apply();
         }
+        ConvertBossSnacks();
         static u32 shown = 0;
         if (shown != g_dbgSeq) {
             shown = g_dbgSeq;
@@ -170,6 +221,7 @@ void BossAlly(MenuEntry *entry) {
                                       (unsigned long)g_dbgPhase, (unsigned long)g_dbgAi));
         }
     } else if (g_bossAllyOn) {
+        RestoreConverted();
         sHook2->Restore();
         sHook->Restore();
         g_bossAllyOn = false;
