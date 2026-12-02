@@ -1,11 +1,11 @@
 // C++20 / Breakpoints.cpp / CTRPF 3gx / Snack World — ブレークポイント管理
 //
-// 配布されていたツール（写真 2026-12-02）と同じやり方: CPU のブレークポイントではなく、
-// 置いた場所の 2 命令を「ldr pc,[pc,#-4] / スタブのアドレス」に書き換える。
-// スタブはレジスタを保存して BpCommon → BpOnHit を呼び、戻ったら元の 2 命令を実行して address+8 に戻る。
-// そのため:
+// CPU のブレークポイントではなく、置いた場所の 1 命令を「b 中継」に書き換える。
+//   中継（ゲームのコード内の空き 0x792BA0〜 / 0x792FC0〜、8 バイトずつ）: ldr pc,[pc,#-4] / スタブのアドレス
+//   スタブ（プラグインのメモリ）: レジスタを保存して BpCommon → BpOnHit、戻ったら元の 1 命令を実行して address+4 へ
+// 書き換えるのは 1 命令だけなので、次の命令へ別の場所から飛んできても問題ない。
 //  ・4 バイト境界だけ（Thumb は不可）
-//  ・元の 2 命令に分岐 / PC 相対の命令があると置けない（別の場所で実行するため）
+//  ・元の命令が分岐 / PC 相対だと置けない（別の場所で実行するため）
 // 当たったら、そのスレッドを止めて上画面にレジスタ・スタックを出す（ゲームの描画も止まる）。
 //  A: レジスタの操作（値の変更 / Hex Editor）  X: BP の操作（有効・無効 / 削除）  B: 閉じて続行
 #include "DebugTools.hpp"
@@ -32,14 +32,19 @@ using namespace CTRPluginFramework;
 namespace {
 
 constexpr int kMax = 16;
-constexpr int kStubWords = 12;
+constexpr int kStubWords = 11;
+// 中継の置き場所（ゲームの .text の末尾の空き。どちらもほかのケーブの後ろ: 0x792B00+0xA0 / 0x792F00+0xC0）
+constexpr u32 kTrampolines[kMax] = {
+    0x792BA0, 0x792BA8, 0x792BB0, 0x792BB8, 0x792BC0, 0x792BC8, 0x792BD0, 0x792BD8,
+    0x792BE0, 0x792BE8, 0x792BF0, 0x792BF8, 0x792FC0, 0x792FC8, 0x792FD0, 0x792FD8,
+};
 
 struct Bp {
     bool used = false;
     bool enabled = false;
     bool freeAfterHit = false;   // 止まっている間に削除された（スタブを実行中なので、戻ってから空ける）
     u32 addr = 0;
-    u32 orig[2] = {0, 0};
+    u32 orig = 0;
     u32 hits = 0;
 };
 
@@ -104,27 +109,39 @@ void BuildStub(int i) {
     s[5] = (u32)i;
     s[6] = (u32)&BpCommon;
     s[7] = 0xE8BD5FFF;   // ldmfd sp!, {r0-r12, lr}
-    s[8] = b.orig[0];
-    s[9] = b.orig[1];
-    s[10] = 0xE51FF004;  // ldr pc, [pc, #-4]
-    s[11] = b.addr + 8;
+    s[8] = b.orig;       // 元の命令
+    s[9] = 0xE51FF004;   // ldr pc, [pc, #-4]
+    s[10] = b.addr + 4;
     FlushCode((u32)s, sizeof(sStubs[i]));
 }
 
+u32 MakeB(u32 from, u32 to) { return 0xEA000000 | (((to - (from + 8)) >> 2) & 0x00FFFFFF); }
+
 void Arm(int i) {
     Bp &b = sBps[i];
-    Process::Patch(b.addr + 4, (u32)sStubs[i]);
-    Process::Patch(b.addr, 0xE51FF004);   // ldr pc, [pc, #-4]
-    FlushCode(b.addr, 8);
+    const u32 t = kTrampolines[i];
+    Process::Patch(t, 0xE51FF004);        // ldr pc, [pc, #-4]
+    Process::Patch(t + 4, (u32)sStubs[i]);
+    FlushCode(t, 8);
+    Process::Patch(b.addr, MakeB(b.addr, t));   // 1 命令だけ書き換える
+    FlushCode(b.addr, 4);
     b.enabled = true;
 }
 
 void Disarm(int i) {
     Bp &b = sBps[i];
-    Process::Patch(b.addr, b.orig[0]);
-    Process::Patch(b.addr + 4, b.orig[1]);
-    FlushCode(b.addr, 8);
+    Process::Patch(b.addr, b.orig);
+    FlushCode(b.addr, 4);
     b.enabled = false;
+}
+
+// 中継の置き場所が空いているか（0 か、前にこのスロットで書いた中継）
+bool TrampolineFree(int i) {
+    const u32 t = kTrampolines[i];
+    u32 a = 1, c = 1;
+    Process::Read32(t, a);
+    Process::Read32(t + 4, c);
+    return (a == 0 && c == 0) || (a == 0xE51FF004 && c == (u32)sStubs[i]);
 }
 
 void ErrorBox(const std::string &text) {
@@ -136,22 +153,21 @@ std::string TryAdd(u32 addr) {
     if (addr & 3) return "アドレスが 4 バイト境界ではありません。\n(Thumb コードには設定できません)";
     if (!InGameCode(addr)) return "有効なアドレスではありません。";
     for (const Bp &b : sBps)
-        if (b.used && addr + 8 > b.addr && addr < b.addr + 8) return "ほかのブレークポイントと重なっています。";
-    u32 o0 = 0, o1 = 0;
-    Process::Read32(addr, o0);
-    Process::Read32(addr + 4, o1);
-    if (!Relocatable(o0) || !Relocatable(o1))
-        return Utils::Format("この位置には設定できません。\n\n%08X: %08X\n%08X: %08X\n\n分岐命令 / PC 相対命令が含まれています。\n1、2 命令ずらしてください。",
-                             addr, o0, addr + 4, o1);
+        if (b.used && !b.freeAfterHit && b.addr == addr) return "このアドレスにはもう置いてあります。";
+    for (u32 t : kTrampolines)
+        if (addr >= t && addr < t + 8) return "有効なアドレスではありません。";
+    u32 o = 0;
+    Process::Read32(addr, o);
+    if (!Relocatable(o))
+        return Utils::Format("この位置には設定できません。\n\n%08X: %08X\n\n分岐命令 / PC 相対命令です。\n1 命令ずらしてください。", addr, o);
     int slot = -1;
-    for (int i = 0; i < kMax; ++i) if (!sBps[i].used) { slot = i; break; }
+    for (int i = 0; i < kMax; ++i) if (!sBps[i].used && TrampolineFree(i)) { slot = i; break; }
     if (slot < 0) return Utils::Format("これ以上追加できません（最大 %d）。", kMax);
     Bp &b = sBps[slot];
     b = Bp{};
     b.used = true;
     b.addr = addr;
-    b.orig[0] = o0;
-    b.orig[1] = o1;
+    b.orig = o;
     BuildStub(slot);
     Arm(slot);
     return "";
@@ -285,6 +301,11 @@ void BpScreen(void *arg) {
     for (int i = 0; i < 60; ++i) { Controller::Update(); if (!Controller::GetKeysDown()) break; svcSleepThread(16 * 1000 * 1000); }
 
     for (;;) {
+        // CTRPF のメニューが開いている間は、画面と入力をメニューに渡して待つ
+        if (PluginMenu *m = PluginMenu::GetRunningInstance(); m && m->IsOpen()) {
+            svcSleepThread(50 * 1000 * 1000);
+            continue;
+        }
         Controller::Update();
         if (Controller::IsKeyPressed(Key::B)) break;
         if (Controller::IsKeyPressed(Key::DPadDown)) sel = (sel + 1) % 17;
@@ -385,6 +406,10 @@ void UiEntry(void *arg) {
 }
 
 } // namespace
+
+// ほかのツール（ウォッチポイント）から使う
+void HexEditorOpen(u32 address) { HexEditor(address); }
+std::string AddBreakpoint(u32 address) { return TryAdd(address); }
 
 // ---------------------------------------------------------------------------
 // メニュー: ブレークポイントの管理

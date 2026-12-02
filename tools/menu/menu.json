@@ -1,6 +1,6 @@
 {
  "title": "Snack World",
- "version": "v1.0.79",
+ "version": "v1.0.80",
  "items": [
   {
    "kind": "folder",
@@ -1049,7 +1049,18 @@
      "key": "entry:ブレークポイント管理",
      "name": "ブレークポイント管理",
      "type": "gear",
-     "note": "置いた場所を通ったら、ゲームを止めてレジスタとスタックを出す（4 バイト境界の ARM 命令だけ）。\n止まっている間: A レジスタの変更 / Hex Editor、X 有効・無効 / 削除、B 続行。\n止まっている間はメニューを開かないでください",
+     "note": "置いた場所を通ったら、ゲームを止めてレジスタとスタックを出す（4 バイト境界の ARM 命令だけ）。\n止まっている間: A レジスタの変更 / Hex Editor、X 有効・無効 / 削除、B 続行。メニューも開ける",
+     "suffix": "",
+     "hotkeys": [],
+     "status": "done",
+     "memo": ""
+    },
+    {
+     "kind": "entry",
+     "key": "entry:ウォッチポイント管理",
+     "name": "ウォッチポイント管理",
+     "type": "gear",
+     "note": "指定したアドレスを読む / 書く命令を、止めずに記録する（CPU のウォッチポイント、最大 2）。\n新しい命令は上画面に通知。記録は「ヒットしたアドレス」から",
      "suffix": "",
      "hotkeys": [],
      "status": "done",
@@ -1090,7 +1101,7 @@
      "key": "entry:3gxを更新",
      "name": "3gxを更新",
      "type": "gear",
-     "note": "GitHub Releases から最新版（と変換辞書）を取得して差し替える\n今のバージョン: v1.0.79",
+     "note": "GitHub Releases から最新版（と変換辞書）を取得して差し替える\n今のバージョン: v1.0.80",
      "suffix": "",
      "hotkeys": [],
      "status": "done",

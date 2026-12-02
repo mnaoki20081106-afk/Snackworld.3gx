@@ -13,16 +13,22 @@
     .section .text.BpCommon, "ax", %progbits
     .global BpCommon
     .type   BpCommon, %function
-@ r1 = index, sp -> 保存した r0-r12, lr（14 ワード）。フラグを壊さずにスタブへ戻る
+@ r1 = index, sp -> 保存した r0-r12, lr（14 ワード）。フラグと VFP（d0-d15・FPSCR）を壊さずにスタブへ戻る
+@ （画面の処理は C++ で VFP も使うので、ゲームが途中で持っている s0-s31 を守る）
+.fpu vfp
 BpCommon:
     mov     r0, sp              @ regs
     mrs     r3, cpsr
     push    {r3, r4, r5, lr}    @ [sp] = cpsr
+    mov     r2, sp              @ &cpsr（編集されたら書き戻す）
+    vmrs    r5, fpscr
+    vpush   {d0-d15}
     mov     r4, sp
     bic     sp, sp, #7          @ C を呼ぶ前に 8 バイト境界
-    mov     r2, r4              @ &cpsr（編集されたら書き戻す）
     bl      BpOnHit             @ void BpOnHit(u32 *regs, u32 index, u32 *cpsr)
     mov     sp, r4
+    vpop    {d0-d15}
+    vmsr    fpscr, r5
     pop     {r3, r4, r5, lr}
     msr     cpsr_f, r3
     bx      lr

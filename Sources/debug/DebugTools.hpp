@@ -1,6 +1,7 @@
 // C++20 / DebugTools.hpp / CTRPF 3gx / Snack World — デバッグツール（電卓・アドレス監視）
 #pragma once
 #include <CTRPluginFramework.hpp>
+#include <string>
 
 namespace dbg {
 
@@ -13,6 +14,12 @@ void AddressMonitorMenu(CTRPluginFramework::MenuEntry *entry);
 void AddressMonitorInit();
 
 // ブレークポイント管理: 歯車で追加 / 有効・無効 / 削除。当たるとゲームを止めてレジスタ画面を出す
-void BreakpointMenu(CTRPluginFramework::MenuEntry *entry);   // OSD コールバックを登録（main で 1 回）
+void BreakpointMenu(CTRPluginFramework::MenuEntry *entry);
+std::string AddBreakpoint(u32 address);   // エラーなら文、置けたら空
+void HexEditorOpen(u32 address);          // 上画面の簡易 Hex Editor（B で戻る）
+
+// ウォッチポイント管理（CPU のウォッチポイント 2 個）: 当たった命令のアドレスを止めずに記録
+void WatchpointMenu(CTRPluginFramework::MenuEntry *entry);
+void WatchpointInit();   // 新しく当たった命令を OSD で知らせるコールバックを登録（main で 1 回）   // OSD コールバックを登録（main で 1 回）
 
 } // namespace dbg
