@@ -13,6 +13,7 @@
 #include "CTRPluginFrameworkImpl/Graphics/OSDImpl.hpp"
 #include "CTRPluginFrameworkImpl/System/ProcessImpl.hpp"
 #include "CTRPluginFrameworkImpl/System/Screen.hpp"
+#include "CTRPluginFrameworkImpl/System/Services/Gsp.hpp"
 #include "csvc.h"
 #include <3ds.h>
 #include <algorithm>
@@ -245,9 +246,16 @@ bool MenuOpen() {
 bool sHolding = false;
 bool sMenuContext = false;   // メニューから開いた Hex Editor（画面はメニューが持っている）
 
+// Renderer::EndFrame は画面の切り替わり（VBlank）を待つ。VBlank を知らせるのは CTRPF の GSP 割り込みスレッドで、
+// CTRPF は一時停止のときだけそれを動かす（OSDImpl::WaitFramePaused → GSP::ResumeInterruptReceiver）。
+// 動かさずに描くと、最初の EndFrame で永遠に待つ（v1.0.81〜83 のフリーズの原因）。
+// CTRPF の例外画面（ProcessImpl::ExceptionHandler）と同じく、画面を取る前に動かし、返したあとで止める
+bool sReceiverOn = false;
+
 void AcquireScreens() {
     ++ProcessImpl::IsPaused;
     ProcessImpl::Status |= CTRPluginFramework::Paused;
+    if (!sReceiverOn) { CTRPluginFrameworkImpl::Services::GSP::ResumeInterruptReceiver(); sReceiverOn = true; }
     ScreenImpl::AcquireFromGsp();
     OSDImpl::UpdateScreens();
 }
@@ -255,6 +263,7 @@ void AcquireScreens() {
 void ReleaseScreens() {
     ScreenImpl::Top->Release();
     ScreenImpl::Bottom->Release();
+    if (sReceiverOn) { CTRPluginFrameworkImpl::Services::GSP::PauseInterruptReceiver(); sReceiverOn = false; }
     ProcessImpl::Status &= ~CTRPluginFramework::Paused;
     if (ProcessImpl::IsPaused) --ProcessImpl::IsPaused;
 }
