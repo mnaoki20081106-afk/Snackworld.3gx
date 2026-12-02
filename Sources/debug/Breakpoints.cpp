@@ -446,9 +446,9 @@ void DrawBpScreen(const Hit &h, int sel, const std::string &msg) {
         const u32 v = ReadOr(a, ok);
         Mono(ok ? Utils::Format("%08X: %08X", a, v) : Utils::Format("%08X: --------", a), 290, 14 + k * 10, Color::White);   // 右端に寄せる（18 文字 × 6 px）
     }
-    Renderer::DrawRect(150, 196, 250, 18, Color::Black, true);
-    int my = 197;
-    Renderer::DrawSysString(msg.c_str(), 152, my, 398, Color::White);
+    // メッセージは小さい英字で、BP の行の右に（大きい文字だとほかの表示に重なる）
+    Renderer::DrawRect(188, 218, 212, 10, Color::Black, true);
+    Mono(msg, 188, 218, Color::White);
     Mono("A: Register options | X: BP options | B: Close", 2, 230, Color::White);
 }
 
@@ -456,7 +456,7 @@ void RunBpScreen(Hit &h) {
     Pad pad;
     int sel = 0;
     Bp &bp = sBps[h.index];
-    std::string msg = Utils::Format("%08X: ブレークポイントで停止しました", bp.addr);
+    std::string msg = Utils::Format("%08X: stopped", bp.addr);
     auto draw = [&]() { DrawBpScreen(h, sel, msg); };
     pad.Sync();
     for (;;) {
@@ -469,7 +469,7 @@ void RunBpScreen(Hit &h) {
             const int r = Choose(pad, Utils::Format("%s: %08X", kRegNames[sel], RegValue(h, sel)), {"値の変更", "Hex Editorを開く"}, draw);
             if (r == 0) {
                 if (sel == 13 || sel == 15) {
-                    msg = "sp と pc は変更できません";
+                    msg = "sp / pc cannot be changed";
                 } else {
                     u32 v = RegValue(h, sel);
                     if (EditHex(pad, Utils::Format("%s の新しい値", kRegNames[sel]), 8, v, draw)) {
@@ -489,12 +489,12 @@ void RunBpScreen(Hit &h) {
             const int r = Choose(pad, Utils::Format("ブレークポイント: 0x%08X", bp.addr),
                                  {bp.enabled ? "無効にする" : "有効にする", "削除"}, draw);
             if (r == 0) {
-                if (bp.enabled) { Disarm(h.index); msg = Utils::Format("%08X: ブレークポイントを無効にしました", bp.addr); }
-                else if (!bp.freeAfterHit) { Arm(h.index); msg = Utils::Format("%08X: ブレークポイントを有効にしました", bp.addr); }
+                if (bp.enabled) { Disarm(h.index); msg = Utils::Format("%08X: BP disabled", bp.addr); }
+                else if (!bp.freeAfterHit) { Arm(h.index); msg = Utils::Format("%08X: BP enabled", bp.addr); }
             } else if (r == 1) {
                 const u32 a = bp.addr;
                 Remove(h.index, true);
-                msg = Utils::Format("%08X: ブレークポイントを削除しました", a);
+                msg = Utils::Format("%08X: BP deleted", a);
             }
             pad.Sync();
         }
