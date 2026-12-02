@@ -112,12 +112,10 @@ static void InitMenu(PluginMenu &menu) {
     *bsnack += new MenuEntry("スナックよびだしMAX", SnackCallMax,
                              "（仮）0x0C202A44 に 360.0 を書く固定アドレスのコード。ポインタ／ROM化はこれから");
     *bsnack += new MenuEntry("スナック呼び出しでゲージが減らない", NoSnackGaugeCost, "OFFで元に戻す");
-    // 0x60FC84（vtable 0x7E26F4 の関数）: ([this+0x20] & 2) かつ battle+0x999C1 == 0 かつ 0x6E096C(battle,4) == 0 なら
-    // battle+0x990AC = [this+0x10]。状態1の更新 0x543960 が +0x990AC != 0 を見て状態2（シャッターチャンス）へ切り替える。
-    // 実機 2026-12-02: WP(battle+0x990AC, Write) のヒットは 0x60FDC4（書く）と 0x5310F0（状態2の終了で 0 に戻す）
-    *bsnack += MakePatchEntry("シャッターチャンス確定(テスト)", 0x0060FD8C, {0xE1A00000},
-                              "テスト: シャッターチャンスを出すかどうかの印（[r6+0x20] の bit1）を見ないようにする。\n"
-                              "敵を倒すたびに出るか、ほかの場面でも出てしまうかを確かめる用。OFF で元に戻す");
+    *bsnack += new MenuEntry("シャッターチャンス確定", ShutterChanceSure,
+                             "倒した敵がシャッターチャンスの対象なら必ず出す。進み具合で対象外の敵も対象にする");
+    *bsnack += new MenuEntry("ボス妖怪もシャッターチャンス", ShutterChanceBoss,
+                             "ボスもシャッターチャンスの対象にする。確定と一緒に使う");
     *battle += bsnack;
 
     MenuFolder *boss = new MenuFolder("ボス");

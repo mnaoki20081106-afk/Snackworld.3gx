@@ -36,6 +36,8 @@ void MaxJp(MenuEntry *entry);
 void NoCharge(MenuEntry *entry);
 void MaxJaraBreak(MenuEntry *entry);
 void NoSnackGaugeCost(MenuEntry *entry);
+void ShutterChanceSure(MenuEntry *entry);
+void ShutterChanceBoss(MenuEntry *entry);
 void AlwaysCritical(MenuEntry *entry);
 void AlwaysEvade(MenuEntry *entry);
 void InfiniteColon(MenuEntry *entry);
