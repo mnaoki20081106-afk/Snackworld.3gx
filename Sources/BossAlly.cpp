@@ -92,13 +92,9 @@ struct Cache { u32 mgr, paramId, info; };
 Cache g_cache[4];
 u32 g_cacheNext = 0;
 
-} // namespace
 
-// 0x56544C の代わり。元の 0x4655E4 が 0 で、ボスのスナックなら、同じ CHARA_BASE の敵ボスの param のボス情報
-extern "C" u32 sw_boss_ally_lookup(u32 paramId) {
-    const u32 orig = reinterpret_cast<FnBossInfo>(0x004655E4)(paramId);
-    if (orig != 0 || !g_bossAllyOn || !IsBossSnackParam(paramId)) return orig;
-
+// 敵ボスのボス情報（同じ CHARA_BASE の敵ボスの param から）。無ければ 0
+u32 EnemyBossInfoFor(u32 paramId) {
     const u32 root = R32(kParamRoot);
     if (root == 0) return 0;
     const u32 mgr = R32(root + 0x10);
@@ -120,6 +116,43 @@ extern "C" u32 sw_boss_ally_lookup(u32 paramId) {
     g_cache[g_cacheNext] = Cache{mgr, paramId, info};
     g_cacheNext = (g_cacheNext + 1) % 4;
     return info;
+}
+
+// フェーズのあるボス（スカーギランなど）はボス情報 +0（AI 設定）が 0 で、敵としては出撃時の 0x4DAC28 が
+// 記録 +0x908 にフェーズの AI 設定を入れて動いている（実機: スカーギランの +0x908 = 5689BA2F、+0x90D = 1）。
+// 0x4DAC28 と同じ手順で最初のフェーズの AI 設定を求める:
+//   [[戦闘+0x999FC]+0x10] → 0x6EC7D8(…, ボス ID = ボス情報 +4, 0) → +4 フェーズの表（12 バイト、数 u16 +8）の先頭 +0
+using FnBossCfg = u32 (*)(u32 mgr, u32 id, u32 zero);   // 0x6EC7D8
+u32 FirstPhasePreset(u32 info) {
+    u32 p = R32(0x00804CA8);
+    if (p == 0) return 0;
+    const u32 battle = R32(p);
+    if (battle == 0) return 0;
+    const u32 m = R32(battle + 0x999FC);
+    if (m == 0) return 0;
+    const u32 cfgMgr = R32(m + 0x10);
+    if (cfgMgr == 0) return 0;
+    const u32 cfg = reinterpret_cast<FnBossCfg>(0x006EC7D8)(cfgMgr, R32(info + 4), 0);
+    if (cfg == 0 || R16(cfg + 8) == 0) return 0;
+    const u32 list = R32(cfg + 4);
+    return list != 0 ? R32(list) : 0;
+}
+
+u32 g_fakeInfo[6];   // +0 だけ使われる（0x565454: ldrne r0,[r0]）
+
+} // namespace
+
+// 0x56544C の代わり（0x565420 = AI 設定を選ぶ処理の中、ボス情報を引くところ）
+extern "C" u32 sw_boss_ally_lookup(u32 paramId) {
+    const u32 orig = reinterpret_cast<FnBossInfo>(0x004655E4)(paramId);
+    if (orig != 0 || !g_bossAllyOn || !IsBossSnackParam(paramId)) return orig;
+    const u32 info = EnemyBossInfoFor(paramId);
+    if (info == 0) return 0;
+    if (R32(info) != 0) return info;              // ボス情報に AI 設定がある
+    const u32 preset = FirstPhasePreset(info);   // フェーズのあるボス
+    if (preset == 0) return 0;
+    g_fakeInfo[0] = preset;
+    return reinterpret_cast<u32>(g_fakeInfo);
 }
 
 namespace SW {
