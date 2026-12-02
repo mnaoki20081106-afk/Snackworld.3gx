@@ -11,7 +11,6 @@
 #include "Cheats.hpp"
 #include "Patch.hpp"
 #include "Game.hpp"
-#include <cstdio>
 
 namespace SW {
 
@@ -44,59 +43,18 @@ const u32 kDefeatCave[] = {
 constexpr u32 kDefeatSite = 0x0042CD78;
 
 // ---------------------------------------------------------------------------
-// 最初からいるボス: 敵を出す処理 0x4319F0 の「出た瞬間」（[データ]&4）を通らないので、キーが付かない
-// （実機 2026-12-02: 聖王デミグラス戦で 0x4335C4 に来たのはお供だけ）。
-// そこで状態1（ふつうのバトル）に入る時（vtable 0x7E053C の +8、元 0x543870 = bx lr、呼び方は enter(状態, battle)）を
-// 3gx の関数に差し替え、キーのない記録に 0x4335BC〜0x43378C と同じ登録をする（毎フレームではない）:
-//   種類（記録+0x9FF、0x432234 で入る）が 3 なら飛ばす（ゲームも 0x4335C4 で飛ばす）
-//   0x6DDDA8 で対象か → キー = crc("obtain_chara_%d" % 記録+2) → 記録+0x63C、0x5D4804 で種類表、
-//   ShutterChanceLoadExtObj(名前, キー) を 0x4E4D74 で呼ぶ
+// 入手: シャッターチャンス成功 0x531B34 で 0x3DEDE8(6, キャラ, …) がスナックを作り、
+// battle+0x98860（最大 0x40、数は +0x98960）に足す（リザルト 0x541480 がここを読む）。
+// 0x3DEDE8 の中の 0x3DEEFC → 0x3DD1E0(キャラ, 6) は CHARA_PARAM+0x38 の下 4 ビットが 0 なら 0（ボス）→ スナックなし。
+// 0x3DD1E0 はほかの入手でも使うので、シャッターチャンスから呼んだ時だけ 1 にする:
+//   0x531B34 bl 0x3DEDE8 → ケーブ1（印を立てて 0x3DEDE8、印を消す）
+//   0x3DEEFC bl 0x3DD1E0 → ケーブ2（印があれば 1、なければ 0x3DD1E0）
 // ---------------------------------------------------------------------------
-constexpr u32 kEnterSlot = 0x007E0544;   // 状態1の vtable の enter（元 0x543870）
-
-using Fn2      = u32 (*)(u32, u32);
-using Fn3      = u32 (*)(u32, u32, u32);
-using FnStr    = u32 (*)(const char *);
-using FnVal    = void (*)(void *, u32);
-using FnScript = u32 (*)(u32, u32, u32, void **, u32);
-using FnDtor   = void (*)(void *, u32, u32, u32);
-
-bool sBossOn = false;
-
-void RegisterRecord(u32 battle, u32 rec) {
-    const u32 kindMgr = battle + 0x98F68;
-    if (reinterpret_cast<Fn2>(0x006DDDA8)(kindMgr, rec) == 0)
-        return;
-    const u32 chara = reinterpret_cast<Fn2>(Addr::FnGetChara)(battle + 0x35050, rec + 8);
-    if (chara == 0)
-        return;
-    char name[32];
-    snprintf(name, sizeof(name), "obtain_chara_%d", (int)*(u16 *)(rec + 2));
-    const u32 key = reinterpret_cast<FnStr>(0x0013574C)(name);
-    *(u32 *)(rec + 0x63C) = key;
-    reinterpret_cast<Fn3>(0x005D4804)(kindMgr, key, *(u32 *)(chara + 0x28));
-    u32 res = *(u32 *)(chara + 0x20);
-    if ((*(u8 *)(rec + 0x681) & 0x20) && *(u32 *)(rec + 0x694) != 0)
-        res = 0x71842605;
-    alignas(8) u8 vals[16];
-    reinterpret_cast<FnVal>(0x006A5BD4)(vals, res);
-    reinterpret_cast<FnVal>(0x006A5BD4)(vals + 8, key);
-    void *argv[2] = {vals, vals + 8};
-    reinterpret_cast<FnScript>(0x004E4D74)(battle, 0, 0x7BDCD904, argv, 2);   // ShutterChanceLoadExtObj
-    reinterpret_cast<FnDtor>(0x00100294)(vals, 0x002443D8, 8, 2);
-}
-
-void ShutterBossEnter(u32 /*state*/, u32 battle) {
-    if (!sBossOn || battle == 0)
-        return;
-    const u32 player = GetPlayerRecord();
-    for (u32 i = 0; i < 42; ++i) {
-        const u32 rec = battle + 0x18160 + i * 0xA70;
-        if (*(s16 *)rec == -1 || rec == player || *(u32 *)(rec + 0x63C) != 0 || *(u8 *)(rec + 0x9FF) == 3)
-            continue;
-        RegisterRecord(battle, rec);
-    }
-}
+constexpr u32 kShutterMakeSite  = 0x00531B34;
+constexpr u32 kObtainCheckSite  = 0x003DEEFC;
+constexpr u32 kMakeSnack        = 0x003DEDE8;
+constexpr u32 kCanObtain        = 0x003DD1E0;
+u32 sInShutterMake = 0;
 
 struct Patches {
     PatchSet *set = nullptr;
@@ -135,19 +93,51 @@ void ShutterChanceSure(MenuEntry *entry) {
 
 void ShutterChanceBoss(MenuEntry *entry) {
     static Patches p;
+    static u32 sCave1, sCave2;
+    static u32 sC1[10], sC2[7];
     if (p.set == nullptr) {
+        sCave1 = AllocHookCave(sizeof(sC1));
+        sC1[0] = 0xE92D4010;                          // push {r4,lr}
+        sC1[1] = 0xE59FC018;                          // ldr  r12,=&sInShutterMake
+        sC1[2] = 0xE3A04001;                          // mov  r4,#1
+        sC1[3] = 0xE58C4000;                          // str  r4,[r12]
+        sC1[4] = MakeBL(sCave1 + 16, kMakeSnack);     // bl   0x3DEDE8
+        sC1[5] = 0xE59FC008;                          // ldr  r12,=&sInShutterMake
+        sC1[6] = 0xE3A04000;                          // mov  r4,#0
+        sC1[7] = 0xE58C4000;                          // str  r4,[r12]
+        sC1[8] = 0xE8BD8010;                          // pop  {r4,pc}
+        sC1[9] = (u32)&sInShutterMake;
+        sCave2 = AllocHookCave(sizeof(sC2));
+        sC2[0] = 0xE59FC010;                          // ldr  r12,=&sInShutterMake
+        sC2[1] = 0xE59CC000;                          // ldr  r12,[r12]
+        sC2[2] = 0xE35C0000;                          // cmp  r12,#0
+        sC2[3] = 0x13A00001;                          // movne r0,#1
+        sC2[4] = 0x112FFF1E;                          // bxne lr
+        sC2[5] = MakeB(sCave2 + 20, kCanObtain);      // b    0x3DD1E0
+        sC2[6] = (u32)&sInShutterMake;
         p.set = new PatchSet{
-            new CodePatch(kEnterSlot, {(u32)&ShutterBossEnter}),
+            // 0x4EB360（0x6DDDA8 の最初で呼ぶ「このキャラはシャッターチャンスを出せるか」、呼び出し元はここだけ）:
+            //   CHARA_PARAM+0x38 の下 4 ビットが 0 / 1 なら不可、CHARA の値 [+0x26]&0x3FF が 0 なら不可（ボス）
+            //   → 下 4 ビットは 1 だけ不可にして、値の判定はやめて 1 を返す
+            new CodePatch(0x004EB3D8, {0xE200000F,     // and  r0,r0,#0xF
+                                       0xE3500001,     // cmp  r0,#1
+                                       0x0A000007,     // beq  0x4EB404（0 を返す）
+                                       0xE1A00000,     // nop
+                                       0xE3A00001,     // mov  r0,#1
+                                       0xE8BD8010}),   // pop  {r4,pc}
             // 0x6DDDD0 ands r0,r0,#0x60 → #0x70: 記録+4 の 0x10（ボス）も敵として通す
             // （実機 2026-12-02: 黒竜ダークファルクの記録+4 = 0x10、+0x950 = 0x10、種類表の数 = 0 → ここで対象外だった）
             new CodePatch(0x006DDDD0, {0xE2100070}),
             // 0x6DDEF8 beq（[+0x26]&0x3FF == 0 なら対象外）→ nop
             new CodePatch(0x006DDEF8, {0xE1A00000}),
+            new CodePatch(sCave1, sC1, 10),
+            new CodePatch(sCave2, sC2, 7),
+            new CodePatch(kShutterMakeSite, {MakeBL(kShutterMakeSite, sCave1)}),
+            new CodePatch(kObtainCheckSite, {MakeBL(kObtainCheckSite, sCave2)}),
             // 0x6F0F10 mov r0,#0（ランク行なし）→ ldr r0,[r3,#8]: 先頭の行を使う
             new CodePatch(0x006F0F10, {0xE5930008}),
         };
     }
-    sBossOn = entry->IsActivated() && IsSupportedBuild();
     Toggle(entry, p);
 }
 
