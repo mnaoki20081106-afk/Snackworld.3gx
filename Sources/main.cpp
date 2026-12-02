@@ -9,6 +9,7 @@
 #include "Editor.hpp"
 #include "FolderIcon.hpp"
 #include "MenuStyle.hpp"
+#include "DebugTools.hpp"
 
 namespace CTRPluginFramework {
 using namespace SW;
@@ -174,6 +175,14 @@ static void InitMenu(PluginMenu &menu) {
     menu += misc;
 
     // ===== 設定（いちばん下） =====
+    // ---- デバッグツール（配布されていた BP/WP ツールの代わり。WP・BP は後で足す） ----
+    MenuFolder *debug = new MenuFolder("デバッグツール");
+    *debug += new MenuEntry("アドレス監視", nullptr, dbg::AddressMonitorMenu,
+                            "上画面の左下に、登録したアドレスと値（4 バイト、16 進）を出し続ける。\n登録・変更・削除は歯車から");
+    *debug += new MenuEntry("電卓", nullptr, dbg::CalculatorMenu,
+                            "プログラマー電卓。HEX / DEC / OCT / BIN、QWORD〜BYTE、ビット演算とシフト");
+    menu += debug;
+
     MenuFolder *settings = new MenuFolder("設定");
     MenuEntry *bossKeep = new MenuEntry("ボス技・ボススナック保存", nullptr, BossKeep,
         "ON の間、ロード時にボス技（技表に無いワザ / ブレイク）が振り直されない。\n"
@@ -199,6 +208,7 @@ int main(void) {
         OSD::Notify("Unsupported game version (update data v5 required)", Color::Red); // OSD は日本語が化けるので英字
 
     InitMenu(*menu);
+    dbg::AddressMonitorInit();
     CtrpfData::ForgetIfMenuChanged(*menu);   // 並びが変わったら「前回 ON / お気に入り / エントリのホットキー」を捨てる
     Process::SetProcessEventCallback(OnProcessEvent);
 

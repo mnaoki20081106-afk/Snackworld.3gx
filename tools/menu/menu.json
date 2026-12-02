@@ -1,6 +1,6 @@
 {
  "title": "Snack World",
- "version": "v1.0.77",
+ "version": "v1.0.78",
  "items": [
   {
    "kind": "folder",
@@ -1027,6 +1027,38 @@
   },
   {
    "kind": "folder",
+   "key": "folder:デバッグツール",
+   "name": "デバッグツール",
+   "note": "",
+   "sepBefore": false,
+   "memo": "",
+   "children": [
+    {
+     "kind": "entry",
+     "key": "entry:アドレス監視",
+     "name": "アドレス監視",
+     "type": "gear",
+     "note": "上画面の左下に、登録したアドレスと値（4 バイト、16 進）を出し続ける。\n登録・変更・削除は歯車から",
+     "suffix": "",
+     "hotkeys": [],
+     "status": "done",
+     "memo": ""
+    },
+    {
+     "kind": "entry",
+     "key": "entry:電卓",
+     "name": "電卓",
+     "type": "gear",
+     "note": "プログラマー電卓。HEX / DEC / OCT / BIN、QWORD〜BYTE、ビット演算とシフト",
+     "suffix": "",
+     "hotkeys": [],
+     "status": "done",
+     "memo": ""
+    }
+   ]
+  },
+  {
+   "kind": "folder",
    "key": "folder:設定",
    "name": "設定",
    "note": "",
@@ -1047,7 +1079,7 @@
      "key": "entry:3gxを更新",
      "name": "3gxを更新",
      "type": "gear",
-     "note": "GitHub Releases から最新版（と変換辞書）を取得して差し替える\n今のバージョン: v1.0.77",
+     "note": "GitHub Releases から最新版（と変換辞書）を取得して差し替える\n今のバージョン: v1.0.78",
      "suffix": "",
      "hotkeys": [],
      "status": "done",
