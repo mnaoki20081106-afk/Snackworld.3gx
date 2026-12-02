@@ -142,17 +142,27 @@ u32 g_fakeInfo[6];   // +0 だけ使われる（0x565454: ldrne r0,[r0]）
 
 } // namespace
 
+volatile u32 g_dbgParam = 0, g_dbgInfo = 0, g_dbgPreset = 0, g_dbgSeq = 0;   // 何を渡したか（エントリが OSD に出す）
+
 // 0x56544C の代わり（0x565420 = AI 設定を選ぶ処理の中、ボス情報を引くところ）
+// 実機（v1.0.102）: ボスのスナックの param でも元の 0x4655E4 がボス情報を返していた（+0 = 0）。
+// なので元の結果があってもなくても、+0 が 0 なら最初のフェーズの AI 設定を入れた偽のボス情報を返す。
 extern "C" u32 sw_boss_ally_lookup(u32 paramId) {
     const u32 orig = reinterpret_cast<FnBossInfo>(0x004655E4)(paramId);
-    if (orig != 0 || !g_bossAllyOn || !IsBossSnackParam(paramId)) return orig;
-    const u32 info = EnemyBossInfoFor(paramId);
-    if (info == 0) return 0;
-    if (R32(info) != 0) return info;              // ボス情報に AI 設定がある
-    const u32 preset = FirstPhasePreset(info);   // フェーズのあるボス
-    if (preset == 0) return 0;
-    g_fakeInfo[0] = preset;
-    return reinterpret_cast<u32>(g_fakeInfo);
+    if (!g_bossAllyOn || !IsBossSnackParam(paramId)) return orig;
+    const u32 info = orig != 0 ? orig : EnemyBossInfoFor(paramId);
+    u32 ret = info, preset = info != 0 ? R32(info) : 0;
+    if (info != 0 && preset == 0) {
+        preset = FirstPhasePreset(info);   // フェーズのあるボス
+        if (preset != 0) {
+            g_fakeInfo[0] = preset;
+            ret = reinterpret_cast<u32>(g_fakeInfo);
+        }
+    }
+    if (g_dbgParam != paramId || g_dbgInfo != info || g_dbgPreset != preset) {
+        g_dbgParam = paramId; g_dbgInfo = info; g_dbgPreset = preset; ++g_dbgSeq;
+    }
+    return ret;
 }
 
 namespace SW {
@@ -181,6 +191,12 @@ void BossAlly(MenuEntry *entry) {
             for (auto &c : g_cache) c = Cache{0, 0, 0};
             g_bossAllyOn = true;
             sHook->Apply();
+        }
+        static u32 shown = 0;
+        if (shown != g_dbgSeq) {
+            shown = g_dbgSeq;
+            OSD::Notify(Utils::Format("BossAI param %08lX info %08lX AI %08lX", (unsigned long)g_dbgParam,
+                                      (unsigned long)g_dbgInfo, (unsigned long)g_dbgPreset));
         }
     } else if (g_bossAllyOn) {
         sHook->Restore();
