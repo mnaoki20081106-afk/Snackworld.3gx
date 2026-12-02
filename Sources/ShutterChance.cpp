@@ -81,6 +81,15 @@ void ShutterChanceBoss(MenuEntry *entry) {
     static Patches p;
     if (p.set == nullptr) {
         p.set = new PatchSet{
+            // 0x4EB360（0x6DDDA8 の最初で呼ぶ「このキャラはシャッターチャンスを出せるか」、呼び出し元はここだけ）:
+            //   CHARA_PARAM+0x38 の下 4 ビットが 0 / 1 なら不可、CHARA の値 [+0x26]&0x3FF が 0 なら不可（ボス）
+            //   → 下 4 ビットは 1 だけ不可にして、値の判定はやめて 1 を返す
+            new CodePatch(0x004EB3D8, {0xE200000F,     // and  r0,r0,#0xF
+                                       0xE3500001,     // cmp  r0,#1
+                                       0x0A000007,     // beq  0x4EB404（0 を返す）
+                                       0xE1A00000,     // nop
+                                       0xE3A00001,     // mov  r0,#1
+                                       0xE8BD8010}),   // pop  {r4,pc}
             // 0x6DDDD0 ands r0,r0,#0x60 → #0x70: 記録+4 の 0x10（ボス）も敵として通す
             // （実機 2026-12-02: 黒竜ダークファルクの記録+4 = 0x10、+0x950 = 0x10、種類表の数 = 0 → ここで対象外だった）
             new CodePatch(0x006DDDD0, {0xE2100070}),
