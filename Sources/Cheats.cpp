@@ -335,7 +335,12 @@ void InstantSkillMenu(MenuEntry *entry) {
 
 static CodePatch sCooldown1(0x004D00DC, {0xE3A00001});
 static CodePatch sCooldown2(0x004D1014, {0xE3A00001});
-static PatchSet  sCooldownSet{&sCooldown1, &sCooldown2};
+// 見た目の技ゲージ（HUD 0x4B2B00付近）：残りクールタイム 0x6D8B98 の BL を vsub.f32 s0,s0,s0 (= 0.0) に。
+// HUD は 経過 = (最大 - 残り)*k、経過 >= 最大*k で満タン表示なので、常に満タンになる。
+// 0x6D8B98 自体は AI(0x505914) / 同期(0x5067DC) も使うので、HUD の2か所だけ差し替える
+static CodePatch sCooldownHud1(0x004B2CF4, {0xEE300A40});
+static CodePatch sCooldownHud2(0x004B2F58, {0xEE300A40});
+static PatchSet  sCooldownSet{&sCooldown1, &sCooldown2, &sCooldownHud1, &sCooldownHud2};
 static bool      sCooldownOn = false;
 void NoCooldown(MenuEntry *entry) { PatchToggle(entry, sCooldownSet, sCooldownOn); }
 
