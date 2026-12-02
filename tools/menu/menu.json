@@ -1,6 +1,6 @@
 {
  "title": "Snack World",
- "version": "v1.0.82",
+ "version": "v1.0.83",
  "items": [
   {
    "kind": "folder",
@@ -1101,7 +1101,7 @@
      "key": "entry:3gxを更新",
      "name": "3gxを更新",
      "type": "gear",
-     "note": "GitHub Releases から最新版（と変換辞書）を取得して差し替える\n今のバージョン: v1.0.82",
+     "note": "GitHub Releases から最新版（と変換辞書）を取得して差し替える\n今のバージョン: v1.0.83",
      "suffix": "",
      "hotkeys": [],
      "status": "done",

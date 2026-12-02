@@ -29,7 +29,7 @@ const Color kBlue(18, 108, 214);       // = と選択中の進数
 const Color kFocus(250, 250, 250);
 const Color kTab(60, 62, 76);
 const Color kTabText(220, 220, 226);
-const Color kRed(255, 100, 100);
+const Color kRed(221, 46, 68);   // 🟥
 const Color kTopText(235, 235, 235);
 const Color kTopDim(170, 170, 176);
 
