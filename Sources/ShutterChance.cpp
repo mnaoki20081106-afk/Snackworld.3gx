@@ -44,15 +44,15 @@ const u32 kDefeatCave[] = {
 constexpr u32 kDefeatSite = 0x0042CD78;
 
 // ---------------------------------------------------------------------------
-// ボス: 最初からいるボスは敵を出す処理 0x4319F0 の「出た瞬間」（[データ]&4）を通らないので、キーが付かない
-// （実機 2026-12-02: 聖王デミグラス戦で 0x4335C4 に来たのはお供（種類 2）だけ）。
-// そこで毎フレームのバトル更新 0x53729C（bl 0x4CAF34、r0 = battle）からプラグインの関数を呼び、
-// キーのない記録に 0x433690〜0x43378C と同じ登録をする:
+// 最初からいるボス: 敵を出す処理 0x4319F0 の「出た瞬間」（[データ]&4）を通らないので、キーが付かない
+// （実機 2026-12-02: 聖王デミグラス戦で 0x4335C4 に来たのはお供だけ）。
+// そこで状態1（ふつうのバトル）に入る時（vtable 0x7E053C の +8、元 0x543870 = bx lr、呼び方は enter(状態, battle)）を
+// 3gx の関数に差し替え、キーのない記録に 0x4335BC〜0x43378C と同じ登録をする（毎フレームではない）:
+//   種類（記録+0x9FF、0x432234 で入る）が 3 なら飛ばす（ゲームも 0x4335C4 で飛ばす）
 //   0x6DDDA8 で対象か → キー = crc("obtain_chara_%d" % 記録+2) → 記録+0x63C、0x5D4804 で種類表、
 //   ShutterChanceLoadExtObj(名前, キー) を 0x4E4D74 で呼ぶ
 // ---------------------------------------------------------------------------
-constexpr u32 kTickSite = 0x0053729C;
-constexpr u32 kTickFunc = 0x004CAF34;
+constexpr u32 kEnterSlot = 0x007E0544;   // 状態1の vtable の enter（元 0x543870）
 
 using Fn2      = u32 (*)(u32, u32);
 using Fn3      = u32 (*)(u32, u32, u32);
@@ -62,9 +62,8 @@ using FnScript = u32 (*)(u32, u32, u32, void **, u32);
 using FnDtor   = void (*)(void *, u32, u32, u32);
 
 bool sBossOn = false;
-u64  sTried  = 0;   // 記録ごとに 1 回だけ調べる（記録が空になったら消す）
 
-void RegisterBoss(u32 battle, u32 rec) {
+void RegisterRecord(u32 battle, u32 rec) {
     const u32 kindMgr = battle + 0x98F68;
     if (reinterpret_cast<Fn2>(0x006DDDA8)(kindMgr, rec) == 0)
         return;
@@ -87,18 +86,15 @@ void RegisterBoss(u32 battle, u32 rec) {
     reinterpret_cast<FnDtor>(0x00100294)(vals, 0x002443D8, 8, 2);
 }
 
-extern "C" void ShutterBossTick(u32 battle) {
+void ShutterBossEnter(u32 /*state*/, u32 battle) {
     if (!sBossOn || battle == 0)
         return;
     const u32 player = GetPlayerRecord();
     for (u32 i = 0; i < 42; ++i) {
         const u32 rec = battle + 0x18160 + i * 0xA70;
-        const u64 bit = 1ull << i;
-        if (*(s16 *)rec == -1) { sTried &= ~bit; continue; }
-        if ((sTried & bit) || rec == player) continue;
-        sTried |= bit;
-        if (*(u32 *)(rec + 0x63C) == 0)
-            RegisterBoss(battle, rec);
+        if (*(s16 *)rec == -1 || rec == player || *(u32 *)(rec + 0x63C) != 0 || *(u8 *)(rec + 0x9FF) == 3)
+            continue;
+        RegisterRecord(battle, rec);
     }
 }
 
@@ -140,18 +136,11 @@ void ShutterChanceSure(MenuEntry *entry) {
 void ShutterChanceBoss(MenuEntry *entry) {
     static Patches p;
     if (p.set == nullptr) {
-        // 0x53729C bl 0x4CAF34 → ケーブ: ShutterBossTick(r0 = battle) を呼んでから 0x4CAF34 へ
-        const u32 cave = AllocHookCave(6 * 4);
-        static u32 tick[6];
-        tick[0] = 0xE92D503F;                     // push {r0-r5,r12,lr}
-        tick[1] = 0xE59FC008;                     // ldr  r12,=ShutterBossTick
-        tick[2] = 0xE12FFF3C;                     // blx  r12
-        tick[3] = 0xE8BD503F;                     // pop  {r0-r5,r12,lr}
-        tick[4] = MakeB(cave + 16, kTickFunc);    // b    0x4CAF34
-        tick[5] = (u32)&ShutterBossTick;
         p.set = new PatchSet{
-            new CodePatch(cave, tick, 6),
-            new CodePatch(kTickSite, {MakeBL(kTickSite, cave)}),
+            new CodePatch(kEnterSlot, {(u32)&ShutterBossEnter}),
+            // 0x6DDDD0 ands r0,r0,#0x60 → #0x70: 記録+4 の 0x10（ボス）も敵として通す
+            // （実機 2026-12-02: 黒竜ダークファルクの記録+4 = 0x10、+0x950 = 0x10、種類表の数 = 0 → ここで対象外だった）
+            new CodePatch(0x006DDDD0, {0xE2100070}),
             // 0x6DDEF8 beq（[+0x26]&0x3FF == 0 なら対象外）→ nop
             new CodePatch(0x006DDEF8, {0xE1A00000}),
             // 0x6F0F10 mov r0,#0（ランク行なし）→ ldr r0,[r3,#8]: 先頭の行を使う
@@ -159,7 +148,6 @@ void ShutterChanceBoss(MenuEntry *entry) {
         };
     }
     sBossOn = entry->IsActivated() && IsSupportedBuild();
-    if (!sBossOn) sTried = 0;
     Toggle(entry, p);
 }
 
