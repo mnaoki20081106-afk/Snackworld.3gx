@@ -64,6 +64,7 @@ u32 sStubs[kMax][kStubWords] __attribute__((aligned(32)));   // プラグイン�
 LightLock sHitLock;
 bool sLockInit = false;
 
+
 void FlushCode(u32 addr, u32 size) {
     svcFlushProcessDataCache(CUR_PROCESS_HANDLE, addr, size);
     svcInvalidateEntireInstructionCache();
@@ -244,7 +245,6 @@ bool MenuOpen() {
 // ---- 画面を取る / 返す ----
 // CTRPF の一時停止（ProcessImpl::Pause）から「描画の停止を待つ」を抜いたもの（止まったのが描画スレッドだと終わらないため）
 bool sHolding = false;
-bool sMenuContext = false;   // メニューから開いた Hex Editor（画面はメニューが持っている）
 
 // Renderer::EndFrame は画面の切り替わり（VBlank）を待つ。VBlank を知らせるのは CTRPF の GSP 割り込みスレッドで、
 // CTRPF は一時停止のときだけそれを動かす（OSDImpl::WaitFramePaused → GSP::ResumeInterruptReceiver）。
@@ -281,7 +281,6 @@ void DropSnapshot() { ::operator delete(sSnap); sSnap = nullptr; }
 
 // メニューが開いていれば閉じるまで待ち、CTRPF が画面を返していたら取り直す
 void HoldScreens(Pad &pad) {
-    if (sMenuContext) return;
     bool again = false;
     while (MenuOpen()) { svcSleepThread(50 * 1000 * 1000); again = true; }
     if (!sHolding || ProcessImpl::IsPaused == 0) {
@@ -362,62 +361,25 @@ bool EditHex(Pad &pad, const std::string &title, int digits, u32 &value, const s
     }
 }
 
-// 簡単な Hex Editor（上画面）: 十字で移動、L/R で 0x100 ずつ、A で 1 バイト書く、X でアドレス指定、B で戻る
-void HexEditorLoop(Pad &pad, u32 start) {
-    u32 base = start & ~0xFu;
-    int cur = (int)(start & 0xF);
-    std::string msg;
-    auto draw = [&]() {
-        Renderer::SetTarget(TOP);
-        Renderer::DrawRect(0, 0, 400, 240, Color::Black, true);
-        Mono("Hex Editor", 2, 2, Color::White);
-        for (int row = 0; row < 16; ++row) {
-            const u32 ra = base + row * 16;
-            Mono(Utils::Format("%08X", ra), 2, 16 + row * 12, kDim);
-            for (int col = 0; col < 16; ++col) {
-                const u32 a = ra + col;
-                u8 v = 0;
-                const bool ok = Process::CheckAddress(a, MEMPERM_READ) && Process::Read8(a, v);
-                const bool sel = row * 16 + col == cur;
-                Mono(ok ? Utils::Format("%02X", v) : "--", 58 + col * 18 + (col >= 8 ? 4 : 0), 16 + row * 12,
-                     sel ? Color::Black : Color::White, sel ? kSel : Color::Black);
-            }
-        }
-        Mono(msg.empty() ? Utils::Format("%08X", base + cur) : msg, 2, 212, kOrange);
-        Mono("A: Edit | X: Jump | L/R: Page | B: Back", 2, 228, Color::White);
-    };
-    pad.Sync();
-    for (;;) {
-        HoldScreens(pad);
-        pad.Poll();
-        if (pad.Hit(KEY_B)) return;
-        if (pad.Hit(KEY_DRIGHT)) { if (++cur > 0xFF) { cur -= 0x10; base += 0x10; } }
-        if (pad.Hit(KEY_DLEFT)) { if (--cur < 0) { cur += 0x10; base -= 0x10; } }
-        if (pad.Hit(KEY_DDOWN)) { if ((cur += 0x10) > 0xFF) { cur -= 0x10; base += 0x10; } }
-        if (pad.Hit(KEY_DUP)) { if ((cur -= 0x10) < 0) { cur += 0x10; base -= 0x10; } }
-        if (pad.Hit(KEY_R)) base += 0x100;
-        if (pad.Hit(KEY_L)) base -= 0x100;
-        if (pad.Hit(KEY_X)) {
-            u32 a = base + cur;
-            if (EditHex(pad, "移動するアドレス", 8, a, draw)) { base = (a & ~0xFu) - 0x80; cur = 0x80 + (int)(a & 0xF); }
-        }
-        if (pad.Hit(KEY_A)) {
-            const u32 a = base + cur;
-            u8 v = 0;
-            if (!Process::CheckAddress(a, MEMPERM_READ | MEMPERM_WRITE) || !Process::Read8(a, v)) {
-                msg = Utils::Format("%08X: write not allowed", a);
-            } else {
-                u32 nv = v;
-                if (EditHex(pad, Utils::Format("%08X の値（1 バイト）", a), 2, nv, draw)) {
-                    Process::Write8(a, (u8)nv);
-                    FlushCode(a & ~3u, 4);
-                    msg = Utils::Format("%08X: %02X -> %02X", a, v, (u8)nv);
-                }
-            }
-        }
-        draw();
-        Frame();
-    }
+// ---- CTRPF の Hex Editor（CTRPF のプラグインスレッドで開く） ----
+// 入力の読み込み（hidScanInput）は 1 つのスレッドだけにしたいので、BP 画面のスレッドからは頼むだけにして、
+// メニューを閉じている間に毎ループ呼ばれるコールバック（HexTick）で開く。その間 BP 画面のスレッドは待つ
+volatile bool sHexRequest = false;
+u32 sHexAddress = 0;
+LightEvent sHexDone;
+
+void HexTick() {
+    if (!sHexRequest) return;
+    RunCtrpfHexEditor(sHexAddress);
+    sHexRequest = false;
+    LightEvent_Signal(&sHexDone);
+}
+
+void OpenHexOnPluginThread(u32 address) {
+    sHexAddress = address;
+    LightEvent_Clear(&sHexDone);
+    sHexRequest = true;
+    LightEvent_Wait(&sHexDone);
 }
 
 // ---- 止まっている BP（ゲームのスレッド → 画面のスレッド） ----
@@ -457,12 +419,12 @@ void DrawBpScreen(const Hit &h, int sel, const std::string &msg) {
     Mono(Utils::Format("BP: %08X  hit:%u%s", bp.addr, bp.hits, state), 2, 218, kOrange);
 
     const u32 sp = (u32)(h.regs + 14);
-    Mono("Stacks", 200, 2, Color::White);
+    Mono("Stacks", 290, 2, Color::White);
     for (int k = 0; k < 18; ++k) {
         bool ok;
         const u32 a = sp + k * 4;
         const u32 v = ReadOr(a, ok);
-        Mono(ok ? Utils::Format("%08X: %08X", a, v) : Utils::Format("%08X: --------", a), 200, 14 + k * 10, Color::White);
+        Mono(ok ? Utils::Format("%08X: %08X", a, v) : Utils::Format("%08X: --------", a), 290, 14 + k * 10, Color::White);   // 右端に寄せる（18 文字 × 6 px）
     }
     Renderer::DrawRect(150, 196, 250, 18, Color::Black, true);
     int my = 197;
@@ -498,7 +460,8 @@ void RunBpScreen(Hit &h) {
                     }
                 }
             } else if (r == 1) {
-                HexEditorLoop(pad, RegValue(h, sel));
+                OpenHexOnPluginThread(RegValue(h, sel));
+                HoldScreens(pad);
             }
             pad.Sync();
         }
@@ -533,8 +496,10 @@ void UiThreadMain(void *) {
 
 } // namespace
 
-void BreakpointInit(PluginMenu &) {
+void BreakpointInit(PluginMenu &menu) {
     LightLock_Init(&sHitLock);
+    LightEvent_Init(&sHexDone, RESET_ONESHOT);
+    menu += HexTick;
     LightEvent_Init(&sHitEvent, RESET_ONESHOT);
     LightEvent_Init(&sResume, RESET_ONESHOT);
     sLockInit = true;
@@ -544,11 +509,8 @@ void BreakpointInit(PluginMenu &) {
 
 // ほかのツール（ウォッチポイント）から使う
 void HexEditorOpen(u32 address) {
-    // メニューから: 画面はメニューが持っているので、取らずに描く
-    Pad pad;
-    sMenuContext = true;
-    HexEditorLoop(pad, address);
-    sMenuContext = false;
+    // メニューの中（プラグインスレッド）から: そのまま CTRPF の Hex Editor を開く
+    RunCtrpfHexEditor(address);
 }
 std::string AddBreakpoint(u32 address) { return TryAdd(address); }
 

@@ -17,7 +17,8 @@ void AddressMonitorInit();
 void BreakpointMenu(CTRPluginFramework::MenuEntry *entry);
 void BreakpointInit(CTRPluginFramework::PluginMenu &menu);   // 止まった BP の画面をプラグインスレッドで回すコールバックを登録
 std::string AddBreakpoint(u32 address);   // エラーなら文、置けたら空
-void HexEditorOpen(u32 address);          // 上画面の簡易 Hex Editor（B で戻る）
+void HexEditorOpen(u32 address);          // CTRPF の Hex Editor（メニューの中から）
+bool RunCtrpfHexEditor(u32 address);      // CtrpfHex.cpp。CTRPF のプラグインスレッドから
 
 // ウォッチポイント管理（CPU のウォッチポイント 2 個）: 当たった命令のアドレスを止めずに記録
 void WatchpointMenu(CTRPluginFramework::MenuEntry *entry);
