@@ -42,6 +42,20 @@ const u32 kDefeatCave[] = {
 };
 constexpr u32 kDefeatSite = 0x0042CD78;
 
+// ---------------------------------------------------------------------------
+// 入手: シャッターチャンス成功 0x531B34 で 0x3DEDE8(6, キャラ, …) がスナックを作り、
+// battle+0x98860（最大 0x40、数は +0x98960）に足す（リザルト 0x541480 がここを読む）。
+// 0x3DEDE8 の中の 0x3DEEFC → 0x3DD1E0(キャラ, 6) は CHARA_PARAM+0x38 の下 4 ビットが 0 なら 0（ボス）→ スナックなし。
+// 0x3DD1E0 はほかの入手でも使うので、シャッターチャンスから呼んだ時だけ 1 にする:
+//   0x531B34 bl 0x3DEDE8 → ケーブ1（印を立てて 0x3DEDE8、印を消す）
+//   0x3DEEFC bl 0x3DD1E0 → ケーブ2（印があれば 1、なければ 0x3DD1E0）
+// ---------------------------------------------------------------------------
+constexpr u32 kShutterMakeSite  = 0x00531B34;
+constexpr u32 kObtainCheckSite  = 0x003DEEFC;
+constexpr u32 kMakeSnack        = 0x003DEDE8;
+constexpr u32 kCanObtain        = 0x003DD1E0;
+u32 sInShutterMake = 0;
+
 struct Patches {
     PatchSet *set = nullptr;
     bool      on  = false;
@@ -79,7 +93,28 @@ void ShutterChanceSure(MenuEntry *entry) {
 
 void ShutterChanceBoss(MenuEntry *entry) {
     static Patches p;
+    static u32 sCave1, sCave2;
+    static u32 sC1[10], sC2[7];
     if (p.set == nullptr) {
+        sCave1 = AllocHookCave(sizeof(sC1));
+        sC1[0] = 0xE92D4010;                          // push {r4,lr}
+        sC1[1] = 0xE59FC018;                          // ldr  r12,=&sInShutterMake
+        sC1[2] = 0xE3A04001;                          // mov  r4,#1
+        sC1[3] = 0xE58C4000;                          // str  r4,[r12]
+        sC1[4] = MakeBL(sCave1 + 16, kMakeSnack);     // bl   0x3DEDE8
+        sC1[5] = 0xE59FC008;                          // ldr  r12,=&sInShutterMake
+        sC1[6] = 0xE3A04000;                          // mov  r4,#0
+        sC1[7] = 0xE58C4000;                          // str  r4,[r12]
+        sC1[8] = 0xE8BD8010;                          // pop  {r4,pc}
+        sC1[9] = (u32)&sInShutterMake;
+        sCave2 = AllocHookCave(sizeof(sC2));
+        sC2[0] = 0xE59FC010;                          // ldr  r12,=&sInShutterMake
+        sC2[1] = 0xE59CC000;                          // ldr  r12,[r12]
+        sC2[2] = 0xE35C0000;                          // cmp  r12,#0
+        sC2[3] = 0x13A00001;                          // movne r0,#1
+        sC2[4] = 0x112FFF1E;                          // bxne lr
+        sC2[5] = MakeB(sCave2 + 20, kCanObtain);      // b    0x3DD1E0
+        sC2[6] = (u32)&sInShutterMake;
         p.set = new PatchSet{
             // 0x4EB360（0x6DDDA8 の最初で呼ぶ「このキャラはシャッターチャンスを出せるか」、呼び出し元はここだけ）:
             //   CHARA_PARAM+0x38 の下 4 ビットが 0 / 1 なら不可、CHARA の値 [+0x26]&0x3FF が 0 なら不可（ボス）
@@ -95,6 +130,10 @@ void ShutterChanceBoss(MenuEntry *entry) {
             new CodePatch(0x006DDDD0, {0xE2100070}),
             // 0x6DDEF8 beq（[+0x26]&0x3FF == 0 なら対象外）→ nop
             new CodePatch(0x006DDEF8, {0xE1A00000}),
+            new CodePatch(sCave1, sC1, 10),
+            new CodePatch(sCave2, sC2, 7),
+            new CodePatch(kShutterMakeSite, {MakeBL(kShutterMakeSite, sCave1)}),
+            new CodePatch(kObtainCheckSite, {MakeBL(kObtainCheckSite, sCave2)}),
             // 0x6F0F10 mov r0,#0（ランク行なし）→ ldr r0,[r3,#8]: 先頭の行を使う
             new CodePatch(0x006F0F10, {0xE5930008}),
         };
