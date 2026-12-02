@@ -24,4 +24,10 @@ bool RunCtrpfHexEditor(u32 address);      // CtrpfHex.cpp。CTRPF のプラグ�
 void WatchpointMenu(CTRPluginFramework::MenuEntry *entry);
 void WatchpointInit();   // 新しく当たった命令を OSD で知らせるコールバックを登録（main で 1 回）   // OSD コールバックを登録（main で 1 回）
 
+// 検索の結果 / Hex Editor の「WP/BP/Monitor」: そのアドレスを BP / WP / アドレス監視のどれに登録するか選んで登録
+// （ctrpf/source の PluginMenu_SearchMenu.cpp / HexEditor.cpp から呼ぶ）
+void RegisterAddress(u32 address, u32 size, bool isFloat);
+void AddWatchpointAt(u32 address, u32 size, bool isFloat);   // Watchpoints.cpp
+std::string AddMonitorAddress(u32 address);                   // AddressMonitor.cpp。エラーなら文
+
 } // namespace dbg

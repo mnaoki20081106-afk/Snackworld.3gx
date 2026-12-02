@@ -73,4 +73,13 @@ void AddressMonitorMenu(MenuEntry *) {
     }
 }
 
+// 検索 / Hex Editor から: 監視に足す。エラーなら文、足せたら空
+std::string AddMonitorAddress(u32 address) {
+    for (u32 a : sAddrs)
+        if (a == address) return "このアドレスはもう監視しています。";
+    if (sAddrs.size() >= kMax) return Utils::Format("これ以上追加できません（最大 %d）。", (int)kMax);
+    sAddrs.push_back(address);
+    return "";
+}
+
 } // namespace dbg

@@ -280,4 +280,24 @@ void WatchpointMenu(MenuEntry *) {
     }
 }
 
+// 検索 / Hex Editor から: address に WP を足す。大きさの初期値は size（Float なら Float）。
+// 書式と監視種類は管理画面と同じ画面で選ぶ（4 バイト境界をまたぐ大きさは AskFormat が断る）
+void AddWatchpointAt(u32 address, u32 size, bool isFloat) {
+    Initialize();
+    if (sWp[0].used && sWp[1].used) { ErrorBox("これ以上追加できません（最大 2）。"); return; }
+    const int id = sWp[0].used ? 1 : 0;
+    if (Duplicate(id, address)) { ErrorBox("同じ 4 バイトの中にもうウォッチポイントがあります。"); return; }
+    Format def = isFloat ? FFloat : size == 1 ? F1Byte : size == 2 ? F2Bytes : F4Bytes;
+    if ((address & 3) + kFormatSize[def] > 4) def = (address & 1) ? F1Byte : F2Bytes;
+    Format f;
+    Kind k;
+    if (!AskFormat(address, def, f) || !AskKind(Read, k)) return;
+    LightLock_Lock(&sLock);
+    sWp[id] = Wp{};
+    sWp[id].used = true; sWp[id].addr = address; sWp[id].format = f; sWp[id].kind = k;
+    LightLock_Unlock(&sLock);
+    Apply(id);
+    MessageBox(Color(120, 177, 89) << Label(id) << Color::White << Utils::Format("\n\n%s / %s を追加しました。", kFormatNames[f], kKindNames[k]))();
+}
+
 } // namespace dbg
