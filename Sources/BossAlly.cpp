@@ -99,6 +99,7 @@ volatile u32 g_dbgParam = 0, g_dbgIdx = 0, g_dbgPhase = 0, g_dbgAi = 0, g_dbgSeq
 extern "C" u32 sw_boss_ally_lookup(u32 paramId, u32 rec) {
     const u32 info = reinterpret_cast<FnBossInfo>(0x004655E4)(paramId);
     if (!g_bossAllyOn || info == 0 || rec == 0 || !IsBossSnackParam(paramId)) return info;
+    if ((R8(rec + 4) & 3) == 0) return info;   // 敵側（本物のボス）は触らない。snack.csv のボスの param は敵のボスと同じ
     if (R32(rec + 0x908) != 0 || R32(info) != 0) return info;   // もうフェーズがある / ボス情報に AI 設定がある
     u32 p = R32(0x00804CA8);
     const u32 battle = p != 0 ? R32(p) : 0;
@@ -117,7 +118,7 @@ extern "C" u32 sw_boss_ally_lookup(u32 paramId, u32 rec) {
 extern "C" u32 sw_boss_all_slots(u32 ctx) {
     if (!g_bossAllyOn || ctx == 0) return 0;
     const u32 rec = R32(ctx + 0xC), chara = R32(ctx + 0x10);
-    if (rec == 0 || chara == 0) return 0;
+    if (rec == 0 || chara == 0 || (R8(rec + 4) & 3) == 0) return 0;   // 味方側だけ
     return IsBossSnackParam(R32(chara + 0x28)) && R32(rec + 0x908) != 0 ? 1 : 0;
 }
 
