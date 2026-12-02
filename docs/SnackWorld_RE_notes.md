@@ -505,3 +505,12 @@ TitleID `0004000000 1C1800` / 更新データ適用ビルド（exheader remaster
 - おともの AI `0x4DE000` は `0x4DE06C` で `0x5A47C0` が真なら何もしない
 - ボスのスナックの param（snack.csv の group ボス、例 メドゥーサ `369B6538`）は敵のボスの param と別で、`+0x34 & 4` が無い → おともの AI で動いていた（回避・蘇生・ワザ。モーションの無いワザでノーモーション攻撃）
 - `Sources/BossAlly.cpp` / `BossAllyStub.s`: `0x496FB8` を `ldr pc,[pc,#-4]` で 3gx の中のスタブへ。元の結果が 0 で param がボスのスナックなら 1 を返す。`[sp+0x134]` は 0 かどうかしか見られない（`0x49744C`、`0x4978C4` → `0x565624` は自分で引き直す）
+
+## ワザの見た目（モーション・エフェクト）
+
+- 技のアクション ID の定義（当たり判定など）は全体共通：`0x4F6220(action)` → `0x6EAC18`（hackslash_cmd）
+- 見た目はキャラごとのアクションファイル：出撃 `0x496A54` の `0x4975D8` → `0x5EC198` が `data/gamedata/battle/act/act_<CHARA_BASE名>.actbin`（`act_%s_%02d` もある。パス表 `0x807DA8`）を読み、`0x5B4600` でアクターに付ける。共通は `act_common`（`0x49805C`）と `act_ext_common`（`0x5CB5C4`、パス `0x807FEC`）。読み込みの管理は 戦闘`+0x3954`（`0x5C60D8`）
+- アクションの中のイベント名：`LOAD_MOTION` / `INIT_MOTION` / `EFF_ATTACH`（`0x7035B0`〜）。エフェクトの本体は `data/eff/<名前>/<名前>.xc`（`0x3E3B14`）、モーションイベント `data/motevent/`（`0x6A8FBC`）
+- エフェクトの表：`effect_config`（`EFFECT_MOTION_CHAIN` = モーションにつながるエフェクト、ハッシュ `9477A01B`）、`effect_define_command`（`HS_COMMAND_EFFECT_CONFIG` = 溜め / 発射 / 飛翔 / 判定 / ヒット、ハッシュ `2F960C48`、`0x4D9FE4` で読み、エフェクト管理 `*0x809528` に `0x44DD10`）
+- ボスのワザをプレイヤーが使うと、技の定義（共通）は見つかるので技は出るが、そのアクションの見た目は `act_<ボス>.actbin` にしかなく、プレイヤーのアクションファイルに無い → モーションもエフェクトも出ない（推定）
+- リソースのハッシュ表：パス表 `0x80B1A4` を `0x71642C` が `0x80B59C`〜 の {ハッシュ, ポインタ} に写す。technic_file_name `835E0076`、hackslash_technic `39BFC42E`、hackslash_cmd `E71F38EA`、cmd_ex `E482FFDD`、chara_motion `B4AA83E3`
