@@ -1,6 +1,6 @@
 {
  "title": "Snack World",
- "version": "v1.0.87",
+ "version": "v1.0.88",
  "items": [
   {
    "kind": "folder",
@@ -540,6 +540,17 @@
        "name": "スナック呼び出しでゲージが減らない",
        "type": "check",
        "note": "OFFで元に戻す",
+       "suffix": "",
+       "hotkeys": [],
+       "status": "done",
+       "memo": ""
+      },
+      {
+       "kind": "entry",
+       "key": "entry:シャッターチャンス確定(テスト)",
+       "name": "シャッターチャンス確定(テスト)",
+       "type": "check",
+       "note": "テスト: シャッターチャンスを出すかどうかの印（[r6+0x20] の bit1）を見ないようにする。\n敵を倒すたびに出るか、ほかの場面でも出てしまうかを確かめる用。OFF で元に戻す",
        "suffix": "",
        "hotkeys": [],
        "status": "done",
@@ -1101,7 +1112,7 @@
      "key": "entry:3gxを更新",
      "name": "3gxを更新",
      "type": "gear",
-     "note": "GitHub Releases から最新版（と変換辞書）を取得して差し替える\n今のバージョン: v1.0.87",
+     "note": "GitHub Releases から最新版（と変換辞書）を取得して差し替える\n今のバージョン: v1.0.88",
      "suffix": "",
      "hotkeys": [],
      "status": "done",
