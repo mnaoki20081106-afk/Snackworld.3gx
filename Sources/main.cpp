@@ -175,8 +175,8 @@ static void InitMenu(PluginMenu &menu) {
     menu += misc;
 
     // ===== 設定（いちばん下） =====
-    // ---- デバッグツール（配布されていた BP/WP ツールの代わり。WP・BP は後で足す） ----
-    MenuFolder *debug = new MenuFolder("デバッグツール");
+    // ---- 解析（アドレス監視・BP・WP・電卓）。設定のすぐ上 ----
+    MenuFolder *debug = new MenuFolder("解析");
     *debug += new MenuEntry("アドレス監視", nullptr, dbg::AddressMonitorMenu,
                             "上画面の左下に、登録したアドレスと値（4 バイト、16 進）を出し続ける。\n登録・変更・削除は歯車から");
     *debug += new MenuEntry("ブレークポイント管理", nullptr, dbg::BreakpointMenu,
