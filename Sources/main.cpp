@@ -179,6 +179,10 @@ static void InitMenu(PluginMenu &menu) {
     MenuFolder *debug = new MenuFolder("デバッグツール");
     *debug += new MenuEntry("アドレス監視", nullptr, dbg::AddressMonitorMenu,
                             "上画面の左下に、登録したアドレスと値（4 バイト、16 進）を出し続ける。\n登録・変更・削除は歯車から");
+    *debug += new MenuEntry("ブレークポイント管理", nullptr, dbg::BreakpointMenu,
+                            "置いた場所を通ったら、ゲームを止めてレジスタとスタックを出す（4 バイト境界の ARM 命令だけ）。\n"
+                            "止まっている間: A レジスタの変更 / Hex Editor、X 有効・無効 / 削除、B 続行。\n"
+                            "止まっている間はメニューを開かないでください");
     *debug += new MenuEntry("電卓", nullptr, dbg::CalculatorMenu,
                             "プログラマー電卓。HEX / DEC / OCT / BIN、QWORD〜BYTE、ビット演算とシフト");
     menu += debug;

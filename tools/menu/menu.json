@@ -1,6 +1,6 @@
 {
  "title": "Snack World",
- "version": "v1.0.78",
+ "version": "v1.0.79",
  "items": [
   {
    "kind": "folder",
@@ -1046,6 +1046,17 @@
     },
     {
      "kind": "entry",
+     "key": "entry:ブレークポイント管理",
+     "name": "ブレークポイント管理",
+     "type": "gear",
+     "note": "置いた場所を通ったら、ゲームを止めてレジスタとスタックを出す（4 バイト境界の ARM 命令だけ）。\n止まっている間: A レジスタの変更 / Hex Editor、X 有効・無効 / 削除、B 続行。\n止まっている間はメニューを開かないでください",
+     "suffix": "",
+     "hotkeys": [],
+     "status": "done",
+     "memo": ""
+    },
+    {
+     "kind": "entry",
      "key": "entry:電卓",
      "name": "電卓",
      "type": "gear",
@@ -1079,7 +1090,7 @@
      "key": "entry:3gxを更新",
      "name": "3gxを更新",
      "type": "gear",
-     "note": "GitHub Releases から最新版（と変換辞書）を取得して差し替える\n今のバージョン: v1.0.78",
+     "note": "GitHub Releases から最新版（と変換辞書）を取得して差し替える\n今のバージョン: v1.0.79",
      "suffix": "",
      "hotkeys": [],
      "status": "done",
