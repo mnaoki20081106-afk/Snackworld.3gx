@@ -1,21 +1,20 @@
 // C++20 / BossAlly.cpp / CTRPF 3gx / Snack World (00040000001C1800) Update v5 — ボススナックをボスのAIで動かす
 //
-// 敵もスナックも出撃生成 0x496A54 で作られ、何者として作るかは生成要求 +8 の CHARA_PARAM id だけで決まる:
-//   - 技の枠（キャラ +0x174 の +0xD48）… param の技の表から
-//   - ボス情報（0x4655E4）… param の +0x34 & 4 / +0x30 >> 20
-//     → 出撃時のフェーズ設定 0x4DAC28（記録 +0x908 = フェーズの AI 設定、+0x90D = フェーズ）
-//     → AI の設定を選ぶ 0x565420（+0x908 → ボス情報 +0 → おとも）
-//     → ボスのスクリプト hs_<CHARAID>.xq（0x496FB8）
-// ボスのスナック（snack.csv の group ボス）は敵のボスとは別の param で、技の枠もフェーズも無く、おともの AI で動いていた
-// （v1.0.100〜103 で AI 設定だけ差し替えたら、技を選べず止まった）。
-// ON の間、0x496AC4 で生成要求 +8 を読むところを差し替え、ボスのスナックなら同じ CHARA_BASE でボスの印がある
-// 敵の param id に置き換える（要求 +8 にも書き戻す）。陣営（要求 +4 / +0x28）はそのままなので味方のまま。
-// 出撃したときに決まるので、ON にしてからスナックを呼び出す。
+// 分かったこと（実機の BP と静的解析）:
+//   - 敵のボスもおとももキャラの AI 更新 0x4A1170 → 技を決める 0x5B6F28 で動く。AI の設定は 0x565420 が選ぶ:
+//     記録 +0x908（ボスのフェーズの AI 設定）→ ボス情報 +0 → 無ければおともの設定（0x5B6CB0）
+//   - ボスのスナックは敵のボスと同じ CHARA_PARAM で作られる（snack.csv の param にボスの技が全部ある / 0x4655E4 がボス情報を返す）
+//   - 敵のボスは出撃（0x496A54）の 0x4978A8 でフェーズ設定 0x4DAC28(戦闘, キャラ番号, 最初のフェーズ) を通る。これが
+//     +0x908（AI 設定）/ +0x90D（フェーズ）/ +0x90E を入れ、0x5656A0 でそのフェーズの技を技の枠に入れる
+//   - スナックは別の生成（0x49805C）で作られ、0x4DAC28 を通らない → +0x908 が 0 でボス情報 +0 も 0 → おともの設定
+//     （v1.0.103 で AI 設定だけ渡したら、技の枠にボスの技が無くて止まった）
+// ON の間、0x565420 の 0x56544C（ボス情報を引くところ。ゲームのスレッド）を差し替え、ボスのスナックで +0x908 が 0 なら
+// 敵の出撃と同じ引数で 0x4DAC28 を 1 回呼ぶ。以降は +0x908 があるので、ゲームの元の流れでボスとして動く。
 #include "Cheats.hpp"
 #include "Game.hpp"
 #include "Patch.hpp"
 
-extern "C" void sw_stub_boss_spawn(void);
+extern "C" void sw_stub_boss_ai(void);
 
 namespace {
 
@@ -63,10 +62,9 @@ constexpr u32 kBossSnackParams[] = {
 
 volatile bool g_bossAllyOn = false;
 
-// CHARA_PARAM の管理 = [[0x804D78]+0x10]。レコードの表 = [mgr+0x1C]、数 = s16 [mgr+0x2A]、1 件 76 バイト
-constexpr u32 kParamRoot = 0x00804D78;
-constexpr u32 kRecSize   = 76;
-using FnParamFind = u32 (*)(u32 mgr, u32 id, u32 zero);  // 0x6E7D18
+using FnBossInfo = u32 (*)(u32 paramId);                    // 0x4655E4
+using FnBossCfg  = u32 (*)(u32 mgr, u32 id, u32 zero);     // 0x6EC7D8
+using FnSetPhase = void (*)(u32 battle, s32 idx, u32 phase); // 0x4DAC28
 
 inline u32 R32(u32 a) { return *reinterpret_cast<volatile u32 *>(a); }
 inline u16 R16(u32 a) { return *reinterpret_cast<volatile u16 *>(a); }
@@ -78,87 +76,71 @@ bool IsBossSnackParam(u32 id) {
     return false;
 }
 
-// 0x6E8144 と同じ判定（ボスの印 +0x34 & 4 と、ボス表の番号 +0x30 >> 20 が表の中）
-bool HasBossInfo(u32 mgr, u32 rec) {
-    if (!(R8(rec + 0x34) & 4)) return false;
-    const u32 idx = R32(rec + 0x30) >> 20;
-    return R32(mgr + 0x34) != 0 && idx < R16(mgr + 0x30) && idx < R16(mgr + 0x32);
+// 出撃の 0x497860〜0x4978A8 と同じ: [[戦闘+0x999FC]+0x10] → 0x6EC7D8(…, ボス ID, 0) → フェーズの表の先頭 +0xA
+bool FirstPhase(u32 battle, u32 info, u32 &phase) {
+    const u32 m = R32(battle + 0x999FC);
+    if (m == 0) return false;
+    const u32 cfgMgr = R32(m + 0x10);
+    if (cfgMgr == 0) return false;
+    const u32 cfg = reinterpret_cast<FnBossCfg>(0x006EC7D8)(cfgMgr, R32(info + 4), 0);
+    if (cfg == 0 || R16(cfg + 8) == 0) return false;
+    const u32 list = R32(cfg + 4);
+    if (list == 0) return false;
+    phase = R8(list + 0xA);
+    return true;
 }
-
-struct Cache { u32 mgr, from, to; };
-Cache g_cache[4];
-u32 g_cacheNext = 0;
 
 } // namespace
 
-volatile u32 g_dbgFrom = 0, g_dbgTo = 0, g_dbgSeq = 0;   // 何に置き換えたか（エントリが OSD に出す）
+volatile u32 g_dbgParam = 0, g_dbgIdx = 0, g_dbgPhase = 0, g_dbgAi = 0, g_dbgSeq = 0;   // エントリが OSD に出す
 
-// 0x496AC4 の代わり。ボスのスナックの param id なら、同じ CHARA_BASE の敵ボスの param id を返す（無ければそのまま）
-extern "C" u32 sw_boss_spawn_param(u32 id) {
-    if (!g_bossAllyOn || !IsBossSnackParam(id)) return id;
-    const u32 root = R32(kParamRoot);
-    if (root == 0) return id;
-    const u32 mgr = R32(root + 0x10);
-    if (mgr == 0) return id;
-    u32 to = 0;
-    bool cached = false;
-    for (const Cache &c : g_cache)
-        if (c.mgr == mgr && c.from == id) { to = c.to; cached = true; break; }
-    if (!cached) {
-        const FnParamFind find = reinterpret_cast<FnParamFind>(0x006E7D18);
-        const u32 rec = find(mgr, id, 0);
-        if (rec != 0) {
-            const u32 base = R32(rec + 4);   // CHARA_BASE id
-            const u32 arr = R32(mgr + 0x1C);
-            const s32 n = static_cast<s16>(R16(mgr + 0x2A));
-            for (s32 i = 0; arr != 0 && i < n && to == 0; ++i) {
-                const u32 r = arr + static_cast<u32>(i) * kRecSize;
-                if (r == rec || R32(r + 4) != base || !HasBossInfo(mgr, r)) continue;
-                const u32 key = R32(r);              // レコードの先頭 = param id（引き直して同じレコードか確かめる）
-                if (key != 0 && find(mgr, key, 0) == r) to = key;
-            }
-        }
-        g_cache[g_cacheNext] = Cache{mgr, id, to};
-        g_cacheNext = (g_cacheNext + 1) % 4;
-    }
-    if (g_dbgFrom != id || g_dbgTo != to) { g_dbgFrom = id; g_dbgTo = to; ++g_dbgSeq; }
-    return to != 0 ? to : id;
+// 0x56544C の代わり。r0 = [キャラ+0x28]（CHARA_PARAM id）、r1 = 記録（スタブが r4 を渡す）
+extern "C" u32 sw_boss_ally_lookup(u32 paramId, u32 rec) {
+    const u32 info = reinterpret_cast<FnBossInfo>(0x004655E4)(paramId);
+    if (!g_bossAllyOn || info == 0 || rec == 0 || !IsBossSnackParam(paramId)) return info;
+    if (R32(rec + 0x908) != 0 || R32(info) != 0) return info;   // もうフェーズがある / ボス情報に AI 設定がある
+    u32 p = R32(0x00804CA8);
+    const u32 battle = p != 0 ? R32(p) : 0;
+    u32 phase = 0;
+    if (battle == 0 || !FirstPhase(battle, info, phase)) return info;
+    const s16 idx = static_cast<s16>(R16(rec));
+    if (idx < 0 || idx >= 0x2A) return info;
+    reinterpret_cast<FnSetPhase>(0x004DAC28)(battle, idx, phase);   // 敵の出撃と同じフェーズ設定
+    g_dbgParam = paramId; g_dbgIdx = static_cast<u32>(idx); g_dbgPhase = phase; g_dbgAi = R32(rec + 0x908); ++g_dbgSeq;
+    return info;   // 今回はボス情報 +0（0）のまま。次から +0x908 で元の流れ
 }
 
 namespace SW {
 using namespace CTRPluginFramework;
 
 namespace {
-constexpr u32 kSite = 0x00496AC4;
-constexpr u32 kOrig0 = 0xE5950008, kOrig1 = 0xEBFD18E7;   // ldr r0,[r5,#8] / bl 0x3DCE6C
+constexpr u32 kSite = 0x0056544C;
+constexpr u32 kOrig0 = 0xEBFC0064, kOrig1 = 0xE3500000;   // bl 0x4655E4 / cmp r0,#0
 CodePatch *sHook = nullptr;
 }
 
 void BossAlly(MenuEntry *entry) {
     if (!IsSupportedBuild()) return;
     if (sHook == nullptr)
-        sHook = new CodePatch(kSite, {0xE51FF004, reinterpret_cast<u32>(&sw_stub_boss_spawn)});   // ldr pc,[pc,#-4]
+        sHook = new CodePatch(kSite, {0xE51FF004, reinterpret_cast<u32>(&sw_stub_boss_ai)});   // ldr pc,[pc,#-4]
     if (entry->IsActivated()) {
         if (!g_bossAllyOn) {
             u32 w0 = 0, w1 = 0;
             Process::Read32(kSite, w0);
             Process::Read32(kSite + 4, w1);
             if (w0 != kOrig0 || w1 != kOrig1) {
-                OSD::Notify("BossAlly: 0x496AC4 is not the expected code");
+                OSD::Notify("BossAlly: 0x56544C is not the expected code");
                 entry->Disable();
                 return;
             }
-            for (auto &c : g_cache) c = Cache{0, 0, 0};
             g_bossAllyOn = true;
             sHook->Apply();
         }
         static u32 shown = 0;
         if (shown != g_dbgSeq) {
             shown = g_dbgSeq;
-            if (g_dbgTo != 0)
-                OSD::Notify(Utils::Format("BossAI: %08lX -> %08lX", (unsigned long)g_dbgFrom, (unsigned long)g_dbgTo));
-            else
-                OSD::Notify(Utils::Format("BossAI: %08lX no enemy boss param", (unsigned long)g_dbgFrom));
+            OSD::Notify(Utils::Format("BossAI: chara %lu phase %lu AI %08lX", (unsigned long)g_dbgIdx,
+                                      (unsigned long)g_dbgPhase, (unsigned long)g_dbgAi));
         }
     } else if (g_bossAllyOn) {
         sHook->Restore();
