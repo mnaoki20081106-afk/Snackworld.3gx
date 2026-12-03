@@ -14,7 +14,7 @@ extern const char *const kDataDir;        // /luma/plugins/00040000001C1800/jara
 
 struct EditorAssets {
     JaraTables t;
-    SpritePack jaraIcons{ 32 };           // jara_icons.bin  44x44 per jara id
+    SpritePack jaraIcons{ 24 };           // jara_icons.bin  44x44 per jara id (one grid page = 6x3 = 18, + the edit screen)
     SpritePack parts{ 48 };               // ui_parts.bin    tags, hearts, orbs, beans, technic icons
     SpritePack faces{ 32 };               // snack_faces.bin 32x32 per param id
     SpritePack cards{ 2 };                // snack_cards.bin 92x64 per param id
@@ -25,8 +25,9 @@ struct EditorAssets {
 };
 EditorAssets &Assets();
 
-// Free bytes left in the plugin heap (top of heap + free chunks). The editor needs about
-// about 0.5 MB of tables, 0.35 MB of screen buffers and up to 0.5 MB of picture cache.
+// Free bytes left in the plugin heap (top of heap + free chunks). The editor needs (jara editor, the larger one):
+// tables read on first use ~0.43 MB (jara / waza / break / omake), one 320x240 screen buffer 0.15 MB (the top screen
+// has none: it is only text), picture cache up to ~0.2 MB (RGB565 + alpha), and working memory.
 size_t FreeHeapBytes();
 // false = not enough memory: shows a message with the numbers instead of letting an allocation abort the plugin
 bool EnsureEditorMemory();

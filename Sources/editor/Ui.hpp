@@ -87,8 +87,10 @@ private:
     void Put(int x, int y, Rgb c);
     void Mix(int x, int y, Rgb c, u8 a);
     struct TextCmd { int x, y; std::string s; Rgb c; };
+    u16 *Px();                       // pixel buffer, taken from the shared pool on the first pixel operation
     int _w, _h;
-    u16 *_px;
+    u16 *_px = nullptr;              // nullptr while only Clear + Text were used (top screen: no 192 KB buffer)
+    Rgb _bg{ 0, 0, 0 };              // Clear colour while there is no buffer
     std::vector<TextCmd> _text;
 };
 

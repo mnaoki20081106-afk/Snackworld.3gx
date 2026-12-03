@@ -66,17 +66,32 @@ void ReleaseCanvasBuffers()
     for (SharedBuf &b : g_bufs) { b.w = b.h = 0; std::vector<u16>().swap(b.px); }
 }
 
-Canvas::Canvas(int w, int h) : _w(w), _h(h), _px(SharedPixels(w, h)) {}
+// The buffer is taken only when something is drawn into it (Fill / Box / Blit / Tiny ...). A canvas that only gets
+// Clear + Text (the top screen: label rows) never takes one; Present fills the screen with the Clear colour instead.
+Canvas::Canvas(int w, int h) : _w(w), _h(h) {}
+u16 *Canvas::Px()
+{
+    if (!_px) {
+        _px = SharedPixels(_w, _h);
+        std::fill(_px, _px + (size_t)_w * _h, Pack(_bg));
+    }
+    return _px;
+}
 Canvas::~Canvas() { ++g_canvasEpoch; }
 
-void Canvas::Clear(Rgb c) { std::fill(_px, _px + (size_t)_w * _h, Pack(c)); _text.clear(); }
+void Canvas::Clear(Rgb c)
+{
+    _bg = c;
+    if (_px) std::fill(_px, _px + (size_t)_w * _h, Pack(c));
+    _text.clear();
+}
 
-void Canvas::Put(int x, int y, Rgb c) { if (x >= 0 && y >= 0 && x < _w && y < _h) _px[(size_t)y * _w + x] = Pack(c); }
+void Canvas::Put(int x, int y, Rgb c) { if (x >= 0 && y >= 0 && x < _w && y < _h) Px()[(size_t)y * _w + x] = Pack(c); }
 
 void Canvas::Mix(int x, int y, Rgb c, u8 a)
 {
     if (x < 0 || y < 0 || x >= _w || y >= _h || !a) return;
-    u16 &d = _px[(size_t)y * _w + x];
+    u16 &d = Px()[(size_t)y * _w + x];
     if (a == 255) { d = Pack(c); return; }
     const Rgb o = Unpack(d);
     d = Pack({ (u8)((c.r * a + o.r * (255 - a)) / 255), (u8)((c.g * a + o.g * (255 - a)) / 255), (u8)((c.b * a + o.b * (255 - a)) / 255) });
@@ -87,7 +102,8 @@ void Canvas::Fill(const Rect &r, Rgb c)
     const int x0 = std::max(0, r.x), y0 = std::max(0, r.y), x1 = std::min(_w, r.R()), y1 = std::min(_h, r.B());
     if (x1 <= x0) return;
     const u16 v = Pack(c);
-    for (int y = y0; y < y1; ++y) std::fill(_px + (size_t)y * _w + x0, _px + (size_t)y * _w + x1, v);
+    u16 *const px = Px();
+    for (int y = y0; y < y1; ++y) std::fill(px + (size_t)y * _w + x0, px + (size_t)y * _w + x1, v);
 }
 
 void Canvas::HLine(int x, int y, int w, Rgb c) { Fill({ x, y, w, 1 }, c); }
@@ -224,7 +240,20 @@ void Canvas::Present(const Screen &) const
     Renderer::SetTarget(top ? TOP : BOTTOM);
     ScreenImpl *scr = top ? ScreenImpl::Top : ScreenImpl::Bottom;
     const int sw = top ? 400 : 320;
-    if (scr && scr->GetFormat() == GSP_RGB565_OES && scr->GetBytesPerPixel() == 2) {
+    if (!_px) {
+        // nothing but Clear + Text: fill with the Clear colour (same pixels as a cleared buffer)
+        const int w = std::min(_w, sw), h = std::min(_h, 240);
+        if (scr && scr->GetFormat() == GSP_RGB565_OES && scr->GetBytesPerPixel() == 2) {
+            const u16 v = Pack(_bg);
+            for (int x = 0; x < w; ++x) {
+                u16 *col = reinterpret_cast<u16 *>(scr->GetLeftFrameBuffer(x, 0));
+                for (int y = 0; y < h; ++y) col[-y] = v;
+            }
+        } else {
+            const Rgb c = Unpack(Pack(_bg));
+            Renderer::DrawRect(0, 0, w, h, Color(c.r, c.g, c.b), true);
+        }
+    } else if (scr && scr->GetFormat() == GSP_RGB565_OES && scr->GetBytesPerPixel() == 2) {
         // paused CTRPF screen: 240-pixel columns, y grows towards lower addresses
         const int w = std::min(_w, sw), h = std::min(_h, 240);
         for (int x = 0; x < w; ++x) {

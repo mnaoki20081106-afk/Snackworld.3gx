@@ -32,8 +32,9 @@ size_t FreeHeapBytes()
 
 bool EnsureEditorMemory()
 {
-    // first open: tables + screen buffers + picture cache; later opens: picture cache + working memory
-    const size_t need = Assets().tried ? 400u * 1024 : 1300u * 1024;
+    // first open: tables (jara editor ~430 KB) + bottom screen buffer (150 KB) + picture cache (~200 KB) + working memory;
+    // later opens (assets still loaded): picture cache + working memory
+    const size_t need = Assets().tried ? 300u * 1024 : 900u * 1024;
     const size_t freeB = FreeHeapBytes();
     if (freeB >= need) return true;
     MessageBox(Utils::Format("メモリが足りないので開けません\n空き %u KB / 必要 約 %u KB\n"
