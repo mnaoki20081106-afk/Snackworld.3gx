@@ -40,7 +40,7 @@ CFLAGS		+=	$(INCLUDE) -D__3DS__
 CXXFLAGS	:= $(CFLAGS) -fno-rtti -fno-exceptions -std=gnu++20 -Wno-psabi
 
 ASFLAGS		:=	$(ARCH)
-LDFLAGS		:= -T $(TOPDIR)/3gx.ld $(ARCH) -Os -Wl,--gc-sections,--strip-discarded,--strip-debug
+LDFLAGS		:= -T $(TOPDIR)/3gx.ld $(ARCH) -Os -Wl,--gc-sections,--strip-discarded,--strip-debug,-Map,$(OUTPUT).map
 
 LIBS		:= -lctrpf -lcurl -lmbedtls -lmbedx509 -lmbedcrypto -lctru -lz -lm
 LIBDIRS		:= 	$(CTRPFLIB) $(CTRULIB) $(TOPDIR) $(PORTLIBS)

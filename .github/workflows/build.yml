@@ -22,4 +22,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: Snackworld
-          path: Snackworld.3gx
+          path: |
+            Snackworld.3gx
+            Snackworld.map
