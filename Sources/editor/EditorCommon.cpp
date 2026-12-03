@@ -1,5 +1,6 @@
 // C++ / EditorCommon.cpp / CTRPF 3gx / Snack World
 #include "EditorCommon.hpp"
+#include "HeapRoom.hpp"
 #include "JaraSearch.hpp"
 #include "SnackEditor.hpp"
 #include <CTRPluginFramework.hpp>
@@ -28,6 +29,15 @@ size_t FreeHeapBytes()
     const char *top = static_cast<const char *>(sbrk(0));
     const size_t tail = (top != (const char *)-1 && fake_heap_end > top) ? (size_t)(fake_heap_end - top) : 0;
     return tail + (size_t)mi.fordblks;
+}
+
+bool HeapRoom(size_t bytes)
+{
+    constexpr size_t kReserve = 64u * 1024;     // left for CTRPF, the keyboard and small allocations afterwards
+    void *p = std::malloc(bytes + kReserve);
+    if (!p) return false;
+    std::free(p);
+    return true;
 }
 
 bool EnsureEditorMemory()

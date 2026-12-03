@@ -1,5 +1,6 @@
 // C++ / Ui.cpp / CTRPF 3gx / Snack World
 #include "Ui.hpp"
+#include "HeapRoom.hpp"
 #include "CTRPluginFrameworkImpl/Graphics/Renderer.hpp"
 #include "CTRPluginFrameworkImpl/System/Screen.hpp"
 #include <CTRPluginFramework.hpp>
@@ -46,10 +47,12 @@ u32 g_canvasEpoch = 0;
 struct SharedBuf { int w = 0, h = 0; std::vector<u16> px; };
 SharedBuf g_bufs[3];
 
+// nullptr when the heap has no room for it (the canvas then shows only its Clear colour and text, no crash)
 u16 *SharedPixels(int w, int h)
 {
     for (SharedBuf &b : g_bufs)
         if (b.w == w && b.h == h) return b.px.data();
+    if (!HeapRoom((size_t)w * h * 2)) return nullptr;
     for (SharedBuf &b : g_bufs)
         if (b.px.empty()) { b.w = w; b.h = h; b.px.assign((size_t)w * h, 0); return b.px.data(); }
     // more than 3 sizes never happens in this editor; reuse the last slot
@@ -73,7 +76,7 @@ u16 *Canvas::Px()
 {
     if (!_px) {
         _px = SharedPixels(_w, _h);
-        std::fill(_px, _px + (size_t)_w * _h, Pack(_bg));
+        if (_px) std::fill(_px, _px + (size_t)_w * _h, Pack(_bg));
     }
     return _px;
 }
@@ -86,12 +89,18 @@ void Canvas::Clear(Rgb c)
     _text.clear();
 }
 
-void Canvas::Put(int x, int y, Rgb c) { if (x >= 0 && y >= 0 && x < _w && y < _h) Px()[(size_t)y * _w + x] = Pack(c); }
+void Canvas::Put(int x, int y, Rgb c)
+{
+    if (x < 0 || y < 0 || x >= _w || y >= _h) return;
+    if (u16 *px = Px()) px[(size_t)y * _w + x] = Pack(c);
+}
 
 void Canvas::Mix(int x, int y, Rgb c, u8 a)
 {
     if (x < 0 || y < 0 || x >= _w || y >= _h || !a) return;
-    u16 &d = Px()[(size_t)y * _w + x];
+    u16 *const px = Px();
+    if (!px) return;
+    u16 &d = px[(size_t)y * _w + x];
     if (a == 255) { d = Pack(c); return; }
     const Rgb o = Unpack(d);
     d = Pack({ (u8)((c.r * a + o.r * (255 - a)) / 255), (u8)((c.g * a + o.g * (255 - a)) / 255), (u8)((c.b * a + o.b * (255 - a)) / 255) });
@@ -103,6 +112,7 @@ void Canvas::Fill(const Rect &r, Rgb c)
     if (x1 <= x0) return;
     const u16 v = Pack(c);
     u16 *const px = Px();
+    if (!px) return;
     for (int y = y0; y < y1; ++y) std::fill(px + (size_t)y * _w + x0, px + (size_t)y * _w + x1, v);
 }
 

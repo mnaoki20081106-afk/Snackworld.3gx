@@ -1,5 +1,6 @@
 // C++ / JaraTables.cpp / CTRPF 3gx / Snack World
 #include "JaraTables.hpp"
+#include "HeapRoom.hpp"
 #include <CTRPluginFramework.hpp>
 #include <algorithm>
 #include <cstdio>
@@ -59,6 +60,8 @@ bool Table::Load(const std::string &path)
     if (File::Open(f, path, File::READ) != 0) return false;
     const u64 size = f.GetSize();
     if (size == 0 || size > 4 * 1024 * 1024) { f.Close(); return false; }
+    // file + rows + cells + id index + sort buffer: under 2x the file for every table here (waza.csv 116 KB -> ~200 KB)
+    if (!HeapRoom((size_t)size * 2 + 16 * 1024)) { f.Close(); return false; }
     _blob.reserve((size_t)size + 1);
     _blob.assign((size_t)size, '\0');
     const int rc = f.Read(&_blob[0], (u32)size);

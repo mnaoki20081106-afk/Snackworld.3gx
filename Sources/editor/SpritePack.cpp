@@ -1,5 +1,6 @@
 // C++ / SpritePack.cpp / CTRPF 3gx / Snack World
 #include "SpritePack.hpp"
+#include "HeapRoom.hpp"
 #include <CTRPluginFramework.hpp>
 #include <algorithm>
 #include <cstring>
@@ -29,6 +30,7 @@ bool SpritePack::ReadIndex()
     bool good = f.Read(&h, sizeof h) == 0 && std::memcmp(h.magic, "SWPK", 4) == 0 && h.version == 1 && h.count < 8192;
     const u64 size = good ? f.GetSize() : 0;
     static_assert(sizeof(Entry) == sizeof(Rec), "Entry is the file record");
+    if (good && !HeapRoom((size_t)h.count * sizeof(Entry) * 2)) good = false;   // index + stable_sort buffer
     if (good) _index.resize(h.count);
     if (good && h.count) good = f.Read(_index.data(), (u32)(_index.size() * sizeof(Entry))) == 0;
     f.Close();
@@ -74,8 +76,12 @@ const Sprite *SpritePack::Get(const std::string &key)
         if (it->first == key) { _lru.splice(_lru.begin(), _lru, it); return &_lru.front().second; }
     const Entry *e = FindKey(key);
     if (!e) return nullptr;
+    const size_t n = (size_t)e->w * e->h;
+    if (!HeapRoom(n * 3 + 256)) {
+        _lru.clear();                                    // give the cached pictures back first
+        if (!HeapRoom(n * 3 + 256)) return nullptr;      // still no room: draw without this picture
+    }
     Sprite s; s.w = e->w; s.h = e->h;
-    const size_t n = (size_t)s.w * s.h;
     s.rgb.resize(n); s.a.resize(n);
     File f;
     if (File::Open(f, _path, File::READ) != 0) return nullptr;
