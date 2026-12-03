@@ -514,14 +514,14 @@ namespace CTRPluginFramework
 
         u8 charging = 0;
         if (ptmOk) PTMU_GetBatteryChargeState(&charging);
-        if (charging)
         {
             u8 pct = 0, lvl = 0;
             if (mcuOk) MCUHWC_GetBatteryLevel(&pct);
             else if (ptmOk && R_SUCCEEDED(PTMU_GetBatteryLevel(&lvl))) pct = lvl * 20;
             if (pct > 100) pct = 100;
             y = 2;
-            Renderer::DrawSysString("充電中", 262, y, 310, cyan);
+            if (charging)
+                Renderer::DrawSysString("充電中", 262, y, 310, cyan);
             Renderer::DrawRect(312, 4, 34, 11, white, false);
             Renderer::DrawRect(346, 7, 2, 5, white);
             Renderer::DrawRect(314, 6, (30 * pct) / 100, 7, cyan);
