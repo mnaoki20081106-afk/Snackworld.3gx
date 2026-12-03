@@ -159,7 +159,12 @@ void CoordinateMove(MenuEntry *entry) {
             if (Controller::IsKeyDown(Key::DPadUp))    { AddFloat(Addr::PosZ, -sMoveStep); moved = true; }
             if (Controller::IsKeyDown(Key::DPadDown))  { AddFloat(Addr::PosZ, sMoveStep);  moved = true; }
         }
-        if (entry->Hotkeys[1].IsDown()) { AddFloat(Addr::PosY, sMoveStep * (11.0f / 12.0f));  moved = true; }
+        if (entry->Hotkeys[1].IsDown()) {
+            // ムーンジャンプ（ZR）中は低速落下と同じ状態にする（SlowFall と同じ書き込み）
+            Process::Write32(Addr::FallState, Addr::FallSlow);
+            AddFloat(Addr::PosY, sMoveStep * (11.0f / 12.0f));
+            moved = true;
+        }
         if (entry->Hotkeys[2].IsDown()) { AddFloat(Addr::PosY, -sMoveStep * (11.0f / 12.0f)); moved = true; }
     }
     bool lock = moved && sMoveLockCamera;
