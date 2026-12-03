@@ -77,27 +77,24 @@ const Sprite *SpritePack::Get(const std::string &key)
     const Entry *e = FindKey(key);
     if (!e) return nullptr;
     const size_t n = (size_t)e->w * e->h;
-    if (!HeapRoom(n * 3 + 256)) {
-        _lru.clear();                                    // give the cached pictures back first
-        if (!HeapRoom(n * 3 + 256)) return nullptr;      // still no room: draw without this picture
-    }
-    Sprite s; s.w = e->w; s.h = e->h;
-    s.rgb.resize(n); s.a.resize(n);
+    // one read of the whole picture (RGBA), then 565 + alpha. Room for both while converting.
+    // no room: draw without this picture (the cache is not cleared here: a picture fetched earlier in this frame
+    // may still be in use)
+    if (!HeapRoom(n * 7 + 256)) return nullptr;
+    std::vector<u32> raw(n);
     File f;
     if (File::Open(f, _path, File::READ) != 0) return nullptr;
-    bool good = f.Seek(e->off, File::SET) == 0;
-    static u8 row[400 * 4];                              // one row of RGBA at a time (w <= 400, checked in Open)
-    for (u32 y = 0; good && y < s.h; ++y) {
-        good = f.Read(row, (u32)s.w * 4) == 0;
-        for (u32 x = 0; good && x < s.w; ++x) {
-            const u8 *p = row + x * 4;
-            const size_t i = (size_t)y * s.w + x;
-            s.rgb[i] = (u16)(((p[0] & 0xF8) << 8) | ((p[1] & 0xFC) << 3) | (p[2] >> 3));
-            s.a[i] = p[3];
-        }
-    }
+    const bool good = f.Seek(e->off, File::SET) == 0 && f.Read(raw.data(), (u32)(n * 4)) == 0;
     f.Close();
     if (!good) return nullptr;
+    Sprite s; s.w = e->w; s.h = e->h;
+    s.rgb.resize(n); s.a.resize(n);
+    for (size_t i = 0; i < n; ++i) {
+        const u8 *p = reinterpret_cast<const u8 *>(&raw[i]);
+        s.rgb[i] = (u16)(((p[0] & 0xF8) << 8) | ((p[1] & 0xFC) << 3) | (p[2] >> 3));
+        s.a[i] = p[3];
+    }
+    std::vector<u32>().swap(raw);
     _lru.emplace_front(key, std::move(s));
     if (_lru.size() > _cap) _lru.pop_back();
     return &_lru.front().second;

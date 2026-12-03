@@ -14,7 +14,7 @@ extern const char *const kDataDir;        // /luma/plugins/00040000001C1800/jara
 
 struct EditorAssets {
     JaraTables t;
-    SpritePack jaraIcons{ 24 };           // jara_icons.bin  44x44 per jara id (one grid page = 6x3 = 18, + the edit screen)
+    SpritePack jaraIcons{ 32 };           // jara_icons.bin  44x44 per jara id
     SpritePack parts{ 48 };               // ui_parts.bin    tags, hearts, orbs, beans, technic icons
     SpritePack faces{ 32 };               // snack_faces.bin 32x32 per param id
     SpritePack cards{ 2 };                // snack_cards.bin 92x64 per param id
