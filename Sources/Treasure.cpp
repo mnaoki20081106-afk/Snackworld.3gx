@@ -67,17 +67,11 @@ void SlotMenu(MenuEntry *e) {
         RestoreEditorMenuScreens();
         if (!ok) return;
     } else {
-        u8 type = 0;
-        if (!CursorJaraId(id, name, &type)) {
+        if (!CursorJaraId(id, name)) {
             MessageBox("持ち物のカーソルが分かりません。\n\n"
                        "この歯車をいったん閉じて、ゲームの持ち物（アイテム一覧）を開き、\n"
-                       "入れたいもの（ジャラ・ドリンク・コロン・防具・頭・アクセ）に\nカーソルを合わせてから、\n"
+                       "入れたいもの（ジャラ・ドリンク・コロン・防具・頭・アクセ・アイテム・素材）に\nカーソルを合わせてから、\n"
                        "もう一度「持ち物から選ぶ」を選んでください。")();
-            return;
-        }
-        if (type == 0x3C || type == 0x46) {   // 0x5E88EC: 報酬の処理が飛ばす種類
-            MessageBox("消費アイテム・素材は、報酬の処理（0x5E88EC）で\n飛ばされるので入れられません。\n\n"
-                       "ジャラ・ドリンク・コロン・防具・頭・アクセを選んでください。")();
             return;
         }
     }
