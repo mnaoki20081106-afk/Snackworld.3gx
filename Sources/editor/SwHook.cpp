@@ -77,52 +77,92 @@ bool CursorHooksInstalled() { return g_installed; }
 
 static bool ReadCursorTargetHook(CursorTarget &out);
 
-// ジャラホルダーのスクリプト変数 { 型, カーソル 0..7 } … +0x28 { 型, ハンドル }。base = カーソルの型の位置
-// （実測 0x0C1C5924。セッションによって場所が変わるので、合わなければ前後を探し直す）
+// ジャラホルダー = メニュースクリプト seq/menu/jyara_holder_menu_0.05.87.xq（C++ の画面クラスは無い）。
+// ROM から:
+//   スクリプト変数セル 8 バイト { u16 型, u16 (配列なら要素数), u32 値/配列ポインタ }（0x10C0F0 型 1, 0x10C278 型 2, 0x1752F8 配列 = 型の下位 4bit 0xA）
+//   グローバル g4000+n = [[ctx+0x18]+0x20] + n*8（解決 0x1456D8）。ホルダーは 80 個
+//   g4053 カーソル 0..7（bag_d00_jyara_MatrixFocus）、g4058 = JyaraHolder_GetItemHandle(行, 列)（UpdateScreenA がフォーカスのたびに入れる）
+//   g4062 配列[8], g4063 配列[14], g4064 配列[14]（JyaraHolderInit）
+// セル配列はヒープに確保されるので起動ごとに場所が変わる（同じ起動中は開き直しても同じ場所）。
+// sHolderBase = g4053 のセルの位置（+4 カーソル、+0x28 g4058 の型、+0x2C ハンドル）
 static u32 sHolderBase = hook::HolderCursorVar - 4;
 static bool sHolderJustFound = false;   // 探し直しで今見つかった（まだ毎フレームの記録が無い）
 
-static bool OwnedJaraHandle(u32 h)
-{
-    if (((h >> 12) & 0xF) != inv::CatJara) return false;
-    u32 id = 0;
-    return ItemIdFromHandle(h, id);   // その枠のジャラのハンドルと一致し、ID が入っている
+namespace holder {
+    constexpr u32 Cursor = 53, Handle = 58, Arr8 = 62, Arr14a = 63, Arr14b = 64;
+    constexpr u32 CellOff(u32 g) { return (g - Cursor) * 8; }   // sHolderBase からの距離
 }
 
-static bool HolderTypeOk(u32 t) { return t == 1 || t == 2; }
+static bool HolderIntCell(u32 a, u32 &v)
+{
+    u32 t = 0;
+    if (!Process::Read32(a, t) || !Process::Read32(a + 4, v)) return false;
+    t &= 0xFFFF;
+    return t == 1 || t == 2;
+}
+
+static bool HolderArrayCell(u32 a, u32 count)
+{
+    u32 w = 0, p = 0;
+    if (!Process::Read32(a, w) || !Process::Read32(a + 4, p)) return false;
+    return (w & 0xF) == 0xA && (w >> 16) == count && IsHeapPtr(p);
+}
+
+// ホルダーのグローバル変数の並びそのものか（ハンドルの中身は問わない）
+static bool HolderBlockAt(u32 base)
+{
+    using namespace holder;
+    u32 cur = 0, page = 0, h = 0;
+    if (!IsHeapPtr(base)) return false;
+    return HolderIntCell(base, cur) && cur <= 7
+        && HolderIntCell(base + CellOff(54), page)
+        && HolderIntCell(base + CellOff(Handle), h)
+        && HolderArrayCell(base + CellOff(Arr8), 8)
+        && HolderArrayCell(base + CellOff(Arr14a), 14)
+        && HolderArrayCell(base + CellOff(Arr14b), 14);
+}
 
 static bool HolderVarsAt(u32 base, u32 &cur, u32 &h)
 {
-    u32 t1 = 0, t2 = 0;
-    if (!IsHeapPtr(base)) return false;
-    if (!Process::Read32(base, t1) || !Process::Read32(base + 4, cur)) return false;
-    if (!Process::Read32(base + 0x28, t2) || !Process::Read32(base + 0x2C, h)) return false;
-    return HolderTypeOk(t1) && HolderTypeOk(t2) && cur <= 7 && OwnedJaraHandle(h);
+    if (!HolderBlockAt(base)) return false;
+    Process::Read32(base + 4, cur);
+    Process::Read32(base + holder::CellOff(holder::Handle) + 4, h);
+    u32 id = 0;
+    return h != 0 && ItemIdFromHandle(h, id);
 }
 
-// ホットキーを押したときだけ。いちばん近い候補を採る
+// g4062 のセル { 0x?A, 8 } を探して、そこから g4053 を逆算する。[lo, hi) の中で center にいちばん近いもの
+static bool ScanHolderBlock(u32 lo, u32 hi, u32 center, u32 &best, u32 &bestDist)
+{
+    const u32 back = holder::CellOff(holder::Arr8);   // g4053 -> g4062
+    bool found = false;
+    for (u32 page = lo & ~0xFFFu; page < hi; page += 0x1000) {
+        if (!Process::CheckAddress(page, MEMPERM_READ)) continue;
+        const volatile u32 *w = reinterpret_cast<const volatile u32 *>(page);
+        for (u32 i = 0; i < 0x400; ++i) {
+            if ((w[i] & 0xFFFF000F) != 0x0008000A) continue;
+            const u32 a = page + i * 4;
+            if (a < back) continue;
+            const u32 base = a - back;
+            if (!HolderBlockAt(base)) continue;
+            const u32 dist = base > center ? base - center : center - base;
+            if (dist < bestDist) { best = base; bestDist = dist; found = true; }
+        }
+    }
+    return found;
+}
+
+// ホットキーを押したときだけ。前回の場所の近く → アプリヒープ全体 → リニアヒープ の順
 static bool FindHolderVars()
 {
     const u32 center = sHolderBase;
-    const u32 lo = center > hook::PartyScanSpan ? center - hook::PartyScanSpan : 0;
-    const u32 hi = center + hook::PartyScanSpan;
     u32 best = 0, bestDist = 0xFFFFFFFF;
-    for (u32 page = lo & ~0xFFFu; page < hi; page += 0x1000) {
-        if (!IsHeapPtr(page) || !Process::CheckAddress(page, MEMPERM_READ)) continue;
-        // the pattern may cross into the next page: read only what is inside this page plus the next one if readable
-        const bool nextOk = IsHeapPtr(page + 0x1000) && Process::CheckAddress(page + 0x1000, MEMPERM_READ);
-        const volatile u32 *w = reinterpret_cast<const volatile u32 *>(page);
-        const u32 n = nextOk ? 0x400 : 0x400 - 11;
-        for (u32 i = 0; i < n; ++i) {
-            if (!HolderTypeOk(w[i]) || w[i + 1] > 7 || !HolderTypeOk(w[i + 10])) continue;
-            const u32 h = w[i + 11];
-            if (((h >> 12) & 0xF) != inv::CatJara || !OwnedJaraHandle(h)) continue;
-            const u32 a = page + i * 4;
-            const u32 dist = a > center ? a - center : center - a;
-            if (dist < bestDist) { best = a; bestDist = dist; }
-        }
-    }
-    if (!best) return false;
+    const u32 lo = center > hook::PartyScanSpan ? center - hook::PartyScanSpan : 0;
+    bool ok = IsHeapPtr(center & ~3u) && ScanHolderBlock(lo, center + hook::PartyScanSpan, center, best, bestDist);
+    if (!ok) ok = ScanHolderBlock(0x08000000, 0x10000000, center, best, bestDist);
+    if (!ok) ok = ScanHolderBlock(0x14000000, 0x1C000000, center, best, bestDist);
+    if (!ok) ok = ScanHolderBlock(0x30000000, 0x38000000, center, best, bestDist);
+    if (!ok) return false;
     sHolderBase = best;
     sHolderJustFound = true;
     return true;
@@ -131,9 +171,10 @@ static bool FindHolderVars()
 static bool ReadHolderTarget(CursorTarget &out, bool allowScan)
 {
     u32 cur = 0, h = 0;
-    if (!HolderVarsAt(sHolderBase, cur, h)) {
-        if (!allowScan || !FindHolderVars() || !HolderVarsAt(sHolderBase, cur, h)) return false;
+    if (!HolderBlockAt(sHolderBase)) {
+        if (!allowScan || !FindHolderVars()) return false;
     }
+    if (!HolderVarsAt(sHolderBase, cur, h)) return false;   // 空き枠など
     out.kind = CursorKind::JaraHolder;
     out.handle = h;
     return true;

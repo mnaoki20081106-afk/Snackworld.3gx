@@ -133,7 +133,8 @@ namespace hook {
     constexpr u32 ItemListVt   = 0x007DF4D0;       // ywCLoopMenuItem (object's vptr; first virtual at +0xC = 0x481E78)
     constexpr u32 HolderVt     = 0x007E1950;       // NOT the jara holder (BP 0x5AEF3C never hit on hardware)
     // Jara holder (ジャラホルダー) is driven by the menu script (seq/menu/jyara_holder_menu.xq); no C++ cursor hook.
-    // 実測 2026-11-30 (RAM search, cursor 6 -> 1): fixed script-variable area, same address after reopening.
+    // 実測 2026-11-30 (RAM search, cursor 6 -> 1): script globals g4053 (cursor) / g4058 (handle) of that boot.
+    // The globals block is heap-allocated (resolver 0x1456D8), so SwHook re-finds it by its ROM layout.
     constexpr u32 HolderCursorVar = 0x0C1C5928;    // u32 0..7 (0 drink, 1-3 / 5-7 jara, 4 colon)
     constexpr u32 HolderHandleVar = 0x0C1C5950;    // u32 handle of the jara under the cursor
     // おともスナック / ポケットスナック (same script variables for both, 実測 2026-11-30):
