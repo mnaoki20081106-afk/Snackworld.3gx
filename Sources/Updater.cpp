@@ -438,7 +438,20 @@ static bool UpdateDict(const LatestInfo &info, bool verify, std::string &error) 
     return true;
 }
 
+static void RunImpl(MenuEntry *entry);
+
+// 「3gxを更新」を押した時だけ通信を準備し、終わったら全部返す（ソケット・通信用メモリ・証明書）。
+// 以前は終了するまで持ちっぱなしだった
 void Run(MenuEntry *entry) {
+    RunImpl(entry);
+    if (sRootsLoaded) {
+        mbedtls_x509_crt_free(&sRoots);
+        sRootsLoaded = false;
+    }
+    Shutdown();
+}
+
+static void RunImpl(MenuEntry *entry) {
     std::string error;
     if (!InitNetwork(error)) {
         MessageBox("アップデート", error)();
