@@ -63,6 +63,7 @@ private:
 struct JaraTables {
     Table jara, waza, jbreak, omake, snack;
     Table charaWaza;                  // chara_waza.csv: param id -> technic ids the character uses (extra columns)
+    Table item;                       // items.csv: 全アイテム（ジャラ・防具・消費・素材…）の ID → 名前（tools/editor/sw_items.py）
     void LoadAll(const std::string &dir);
 };
 

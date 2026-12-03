@@ -19,7 +19,7 @@ void BulkJara(JaraBulk what);
 // お宝ハック用: ジャラ一覧（ジャラ変更と同じ画面）から 1 種類選ぶ / 持ち物一覧でカーソルが合っているジャラ（ドリンク・コロン含む）の ID。
 // name = 表示名（表に無ければ ID）
 bool PickJaraForReward(u32 current, u32 &out, std::string &name);
-// type = マスター +0xC の種類（0x0A ジャラ, 0x32 ドリンク/コロン, 0x14 防具, 0x1E 頭, 0x28 アクセ, 0x3C 消費, 0x46 素材。分からなければ 0）
+// type = マスター +0xC の種類（0x0A ジャラ, 0x32 ドリンク/コロン, 0x14 ヘルメット, 0x1E アーマー, 0x28 アクセ, 0x3C 消費, 0x46 素材。分からなければ 0）
 bool CursorJaraId(u32 &out, std::string &name, u8 *type = nullptr);
 
 } // namespace sw

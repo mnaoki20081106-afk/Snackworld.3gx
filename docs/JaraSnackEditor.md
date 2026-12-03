@@ -15,6 +15,7 @@
 | ファイル | 中身 | 作るツール |
 |---|---|---|
 | jara.csv waza.csv break.csv omake.csv | 名前と ID（waza/break の最後の列 = 技アイコン番号） | `sw_tables.py` |
+| items.csv | 全アイテム（ジャラ・ヘルメット・アーマー・アクセ・ドリンク・消費・素材・だいじなもの…）の ID → 名前（id,category,name,flags,type,yomi） | `sw_items.py` |
 | snack.csv | スナック 242 体（param_id,group,name,flags,base_id,snap,tribe,rare,yomi,kind） | `sw_snack.py` |
 | jara_icons.bin | ジャラ丸アイコン 44×44（レア度の円＋アイコン） | `sw_icons.py` |
 | snack_faces.bin / snack_cards.bin | 顔 32×32 / カード 92×64 | `sw_snack.py` |
@@ -27,6 +28,7 @@
 python3 tools/l5arc.py extract archive_a.fa     rom data/
 python3 tools/l5arc.py extract dlc_archive_a.fa dlc data/
 python3 tools/sw_tables.py dlc sd --base rom
+python3 tools/sw_items.py  sd/items.csv dlc/data/gamedata/item/item_config_3.00.00.cfg.bin dlc/data/txt/ja/gamedata/item/item_text_ja.cfg.bin rom/data/gamedata/item/item_config_0.09.20.cfg.bin rom/data/txt/ja/gamedata/item/item_text_ja.cfg.bin
 python3 tools/sw_icons.py  sd/jara.csv sd/jara_icons.bin dlc rom
 python3 tools/sw_snack.py  dlc rom sd
 python3 tools/sw_parts.py  dlc rom sd/ui_parts.bin
@@ -145,7 +147,7 @@ p8 はアイコンのページ番号（レアリティではない）。
 |---|---|---|---|
 | 0x0A ITEM_WEAPON | db+0x0C | 0x50 | 2（ジャラ） |
 | 0x32 ITEM_USING | db+0x7C | 0x48 | 2（ジャラ）← ロケットランチャー系の候補 |
-| 0x14/0x1E/0x28 防具/頭/アクセ | db+0x28/0x44/0x60 | 0x48/0x48/0x40 | 3/4/5 |
+| 0x14/0x1E/0x28 ヘルメット/アーマー/アクセ（item_config の ITEM_HELMET / ITEM_ARMOR / ITEM_ACCESSORY の values[4]） | db+0x28/0x44/0x60 | 0x48/0x48/0x40 | 3/4/5 |
 | 0x3C 消費 / 0x46 素材 | db+0x98/0xB4 | 0x28 | 0/1 |
 
 1件の中身（実行中のマスタ）: +0x00 ID、+0x0C 種類(u8)、+0x0D ジャラの種類(u8, cfg p5)、+0x12 最大所持数、+0x24 おまけパワーのテーブル(p27)、+0x30 色リスト（u32、4bit×8。i 番目の色は Lv i+1 で解放、0x6ED748）、+0x34 色リストの 9・10 番目（u8）、+0x40 わざのテーブル(p34)、+0x44 ジャラブレイクのテーブル(p35)、WEAPON の +0x4C は変身ジャラへのポインタ。

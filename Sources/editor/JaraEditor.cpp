@@ -616,28 +616,30 @@ static bool PoolItemId(const CursorTarget &ct, u32 &out)
     return true;
 }
 
+// items.csv（全種類）→ jara.csv → 種類 + ID の順で名前を決める
 static std::string ItemDisplayName(u32 id, u8 type)
 {
-    std::string name = Hex8(id);
+    std::string name;
     if (EnsureEditorMemory()) {
         EditorAssets &A = Assets();
         A.Load();
-        if (const TableEntry *e = A.t.jara.Find(id)) name = JaraDisplayName(e);
+        if (const TableEntry *e = A.t.item.Find(id)) name = e->name;
+        else if (const TableEntry *e = A.t.jara.Find(id)) name = JaraDisplayName(e);
         ReleaseEditorMemory();
     }
-    if (name == Hex8(id)) {
-        const char *k = nullptr;
-        switch (type) {
-        case 0x14: k = "防具"; break;
-        case 0x1E: k = "頭"; break;
-        case 0x28: k = "アクセ"; break;
-        case 0x3C: k = "消費"; break;
-        case 0x46: k = "素材"; break;
-        default: break;
-        }
-        if (k) name = std::string(k) + " " + name;
+    if (!name.empty()) return name;
+    const char *k = nullptr;
+    switch (type) {   // マスター +0xC（item_config の values[4]）
+    case 0x0A: k = "ジャラ"; break;
+    case 0x14: k = "ヘルメット"; break;
+    case 0x1E: k = "アーマー"; break;
+    case 0x28: k = "アクセ"; break;
+    case 0x32: k = "ドリンク"; break;
+    case 0x3C: k = "消費"; break;
+    case 0x46: k = "素材"; break;
+    default: break;
     }
-    return name;
+    return k ? std::string(k) + " " + Hex8(id) : Hex8(id);
 }
 
 bool CursorJaraId(u32 &out, std::string &name, u8 *type)

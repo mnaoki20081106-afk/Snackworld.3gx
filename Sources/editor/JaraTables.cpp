@@ -158,6 +158,7 @@ void JaraTables::LoadAll(const std::string &dir)
     omake.Load(dir + "omake.csv");
     snack.Load(dir + "snack.csv");
     charaWaza.Load(dir + "chara_waza.csv");
+    item.Load(dir + "items.csv");
 }
 
 } // namespace sw
