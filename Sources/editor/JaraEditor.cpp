@@ -594,24 +594,58 @@ bool PickJaraForReward(u32 current, u32 &out, std::string &name)
     return ok;
 }
 
+// ジャラ（カテゴリ 2）はジャラの読み方で、それ以外（アイテム一覧のアイテム・素材など、カテゴリ 0 / 1 …）は所持品のプールから。
+// カテゴリ n の記述子 = 入れ物 [[0x804CD0]+0x10] + 4 + n*0x2C（+4 プール、+0x14 枠の数、+0x16 1 件の大きさ）。
+// 1 件の +4 がハンドル、+8 がマスターID（作成 0x7542A0 / 0x75E8F0 / 0x75455C: 記録 = 1 件 +4、[記録] = ハンドル、[記録+4] = ID）
+static bool PoolItemId(const CursorTarget &ct, u32 &out)
+{
+    u32 g = 0, box = 0, pool = 0;
+    u16 cap = 0, stride = 0;
+    const u32 cat = ct.Category();
+    if (cat >= 0x17) return false;
+    if (!Process::Read32(snack::Global, g) || !IsHeapPtr(g) || !Process::Read32(g + 0x10, box) || !IsHeapPtr(box)) return false;
+    const u32 d = box + inv::CatBase + cat * inv::CatStride;
+    if (!Process::Read32(d + inv::PoolPtr, pool) || !IsHeapPtr(pool)) return false;
+    if (!Process::Read16(d + inv::Capacity, cap) || !Process::Read16(d + inv::ElemStride, stride) || stride < 0xC) return false;
+    if (ct.Slot() >= cap) return false;
+    const u32 obj = pool + ct.Slot() * stride;
+    u32 h = 0, id = 0;
+    if (!Process::Read32(obj + 4, h) || (h & 0xFFFF) != (ct.handle & 0xFFFF)) return false;
+    if (!Process::Read32(obj + 8, id) || id == 0) return false;
+    out = id;
+    return true;
+}
+
 bool CursorJaraId(u32 &out, std::string &name)
 {
     if (!CursorHooksInstalled()) InstallCursorHooks();
     const std::vector<CursorTarget> targets = ReadCursorTargets();
     for (const CursorTarget &ct : targets) {
-        if (ct.Category() != inv::CatJara) continue;
         EditorAssets &A = Assets();
-        if (!EnsureEditorMemory()) return false;
-        A.Load();
-        JaraAccess acc;
-        JaraSlot js;
-        bool ok = acc.Refresh() && acc.Read(ct.Slot(), js) && (js.rec.Get32(jara::Handle) & 0xFFFF) == (ct.handle & 0xFFFF);
-        if (ok) {
-            out = js.rec.MasterId();
-            name = A.t.jara.Find(out) ? JaraDisplayName(A.t.jara.Find(out)) : Hex8(out);
+        if (ct.Category() == inv::CatJara) {
+            if (!EnsureEditorMemory()) return false;
+            A.Load();
+            JaraAccess acc;
+            JaraSlot js;
+            bool ok = acc.Refresh() && acc.Read(ct.Slot(), js) && (js.rec.Get32(jara::Handle) & 0xFFFF) == (ct.handle & 0xFFFF);
+            if (ok) {
+                out = js.rec.MasterId();
+                name = A.t.jara.Find(out) ? JaraDisplayName(A.t.jara.Find(out)) : Hex8(out);
+            }
+            ReleaseEditorMemory();
+            if (ok) return true;
+            continue;
         }
-        ReleaseEditorMemory();
-        if (ok) return true;
+        u32 id = 0;
+        if (!PoolItemId(ct, id)) continue;
+        out = id;
+        name = Hex8(id);
+        if (EnsureEditorMemory()) {
+            A.Load();
+            if (const TableEntry *e = A.t.jara.Find(id)) name = JaraDisplayName(e);
+            ReleaseEditorMemory();
+        }
+        return true;
     }
     return false;
 }

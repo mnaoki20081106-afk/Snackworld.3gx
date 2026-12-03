@@ -39,7 +39,9 @@ u32 RewardArray() {
     return obj + kRewardIds;
 }
 
-std::string Unset() { return Color(0x66, 0xD9, 0xFF) << std::string("設定必要"); }
+// 水色で書いて、0x18（CTRPF の色を元に戻す）で閉じる。後ろの ")" は通常の色になる
+std::string Cyan(const std::string &t) { return (Color(0x66, 0xD9, 0xFF) << t) + "\x18"; }
+std::string Unset() { return Cyan("設定必要"); }
 
 void SlotFunc(MenuEntry *e) {
     if (!IsSupportedBuild() || !e->IsActivated()) return;
@@ -67,7 +69,7 @@ void SlotMenu(MenuEntry *e) {
         if (!CursorJaraId(id, name)) {
             MessageBox("持ち物のカーソルが分かりません。\n\n"
                        "この歯車をいったん閉じて、ゲームの持ち物（アイテム一覧）を開き、\n"
-                       "入れたいジャラ・ドリンク・コロンにカーソルを合わせてから、\n"
+                       "入れたいもの（ジャラ・ドリンク・コロン・アイテム・素材）に\nカーソルを合わせてから、\n"
                        "もう一度「持ち物から選ぶ」を選んでください。")();
             return;
         }
@@ -75,7 +77,7 @@ void SlotMenu(MenuEntry *e) {
     a->id = id;
     a->name = name;
     a->set = true;
-    SetEntrySuffix(e, name);
+    SetEntrySuffix(e, Cyan(name));
     SetGearConfigured(e);
 }
 } // namespace

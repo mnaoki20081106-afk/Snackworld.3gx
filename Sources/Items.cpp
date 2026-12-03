@@ -41,11 +41,12 @@ void WriteMoney(u32 v)     { Process::Write32(Addr::Money, v); }
 // 所持品はカテゴリごとのプールに入っている（スナックエディターと同じ入れ物 [[0x804CD0]+0x10]）。
 // カテゴリ n の記述子 = 入れ物 + 4 + n*0x2C（GetByHandle 0x1685FC / 使用 0x515118 と同じ計算、n < 0x17）:
 //   +4 プールの先頭、+0x14 u16 枠の数、+0x16 u16 1 件の大きさ、+0x18 使用中ビット表、+0x1C ビット数
-// アイテム・素材の 1 件は 0x10 バイトで、+8 が u16 の個数（使用 0x5151D4: ldrh r1,[r0,#8]）。
-// 元の AR コード由来の固定ループ（アイテム 0x4D 件 / 素材 0xDF 件、Addr::Items / Materials = プール + 8）では、
+// アイテム・素材の 1 件は 0x10 バイト（作成 0x7542A0）: +0 vtable、+4 ハンドル、+8 マスターID、+0xC u16 の個数
+// （使用 0x5151D4: ldrh r1,[記録+8]、記録 = 1 件 +4）。
+// 元の AR コード由来の固定ループ（アイテム 0x4D 件 / 素材 0xDF 件、Addr::Items / Materials = 1 件目の +0xC）では、
 // 更新データで増えた枠に届かず、変わらないアイテムがあった。
-// → 1 件 0x10 バイトのカテゴリのうち、プールがアイテムの範囲（Items-8 〜 Materials-8）にあるものをアイテム、
-//   Materials-8 以降にあるものを素材として、枠の数ぶん、使用中の枠だけ個数を書く。
+// → 1 件 0x10 バイトのカテゴリのうち、プールがアイテムの範囲（Items-0xC 〜 Materials-0xC）にあるものをアイテム、
+//   Materials-0xC 以降にあるものを素材として、枠の数ぶん、使用中の枠だけ個数を書く。
 //   入れ物が読めないときは元の固定ループ。
 constexpr u32 InvGlobal = 0x00804CD0;
 constexpr u32 InvCats   = 0x17;
@@ -58,7 +59,7 @@ struct InvCat { u32 pool, cap, bits; };
 u32 FindCats(int kind, InvCat *out, u32 maxOut) {
     u32 g = 0, box = 0;
     if (!Process::Read32(InvGlobal, g) || !HeapPtr(g) || !Process::Read32(g + 0x10, box) || !HeapPtr(box)) return 0;
-    const u32 itemLo = Addr::Items - 8, matLo = Addr::Materials - 8;
+    const u32 itemLo = Addr::Items - 0xC, matLo = Addr::Materials - 0xC;
     u32 n = 0;
     for (u32 c = 0; c < InvCats && n < maxOut; ++c) {
         const u32 d = box + 4 + c * 0x2C;
@@ -67,7 +68,7 @@ u32 FindCats(int kind, InvCat *out, u32 maxOut) {
         if (!Process::Read32(d + 4, pool) || !HeapPtr(pool)) continue;
         if (!Process::Read16(d + 0x14, cap) || !Process::Read16(d + 0x16, stride) || stride != 0x10 || cap == 0) continue;
         if (!Process::Read32(d + 0x18, bits) || !HeapPtr(bits) || !Process::Read32(d + 0x1C, nbits) || nbits < cap) continue;
-        // 元の固定アドレス（Items / Materials = 1 件目の +8）と 0x10 単位で揃っているプールだけ（+8 が個数の並びのもの）
+        // 元の固定アドレス（Items / Materials = 1 件目の +0xC）と 0x10 単位で揃っているプールだけ
         const bool isItem = pool >= itemLo && pool < matLo && ((pool - itemLo) & 0xF) == 0;
         const bool isMat  = pool >= matLo && pool < matLo + 0x4000 && ((pool - matLo) & 0xF) == 0;
         if ((kind == 0 && isItem) || (kind == 1 && isMat)) out[n++] = InvCat{pool, cap, bits};
@@ -75,7 +76,7 @@ u32 FindCats(int kind, InvCat *out, u32 maxOut) {
     return n;
 }
 
-// 使用中の枠の個数（+8 の u16）を v にする。見つからなければ false
+// 使用中の枠の個数（+0xC の u16）を v にする。見つからなければ false
 bool WriteCounts(int kind, u32 v) {
     InvCat cats[8];
     const u32 n = FindCats(kind, cats, 8);
@@ -84,7 +85,7 @@ bool WriteCounts(int kind, u32 v) {
         for (u32 i = 0; i < cats[k].cap; ++i) {
             u32 w = 0;
             if (!Process::Read32(cats[k].bits + (i >> 5) * 4, w) || !((w >> (i & 31)) & 1)) continue;
-            Process::Write16(cats[k].pool + i * 0x10 + 8, static_cast<u16>(v));
+            Process::Write16(cats[k].pool + i * 0x10 + 0xC, static_cast<u16>(v));
         }
     }
     return true;
