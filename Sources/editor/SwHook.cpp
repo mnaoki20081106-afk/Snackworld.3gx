@@ -214,24 +214,49 @@ static bool ReadCursorTargetHook(CursorTarget &out)
     return true;
 }
 
+// ハンドル → 所持品のプール（[[0x804CD0]+0x10] + 4 + カテゴリ*0x2C）→ 1 件の +4 がハンドル、+8 が ID。カテゴリを問わない
+bool ItemIdFromHandle(u32 handle, u32 &id)
+{
+    id = 0;
+    const u32 cat = (handle >> 12) & 0xF, slot = handle & 0xFFF;
+    if (cat >= 0x17) return false;
+    u32 g = 0, box = 0, pool = 0, h = 0, v = 0;
+    u16 cap = 0, stride = 0;
+    if (!Process::Read32(snack::Global, g) || !IsHeapPtr(g) || !Process::Read32(g + 0x10, box) || !IsHeapPtr(box)) return false;
+    const u32 d = box + inv::CatBase + cat * inv::CatStride;
+    if (!Process::Read32(d + inv::PoolPtr, pool) || !IsHeapPtr(pool)) return false;
+    if (!Process::Read16(d + inv::Capacity, cap) || !Process::Read16(d + inv::ElemStride, stride) || stride < 0xC) return false;
+    if (slot >= cap) return false;
+    const u32 obj = pool + slot * stride;
+    if (!Process::Read32(obj + 4, h) || (h & 0xFFFF) != (handle & 0xFFFF)) return false;
+    if (!Process::Read32(obj + 8, v) || v == 0) return false;
+    id = v;
+    return true;
+}
+
 bool ReadItemListMaster(u32 &id, u8 &type)
 {
     id = 0; type = 0;
     const u32 screen = g_swCursor.screen, index = g_swCursor.index;
     if ((CursorKind)g_swCursor.kind != CursorKind::ItemList || !screen || !IsHeapPtr(screen)) return false;
-    u32 vt = 0, count = 0, entry = 0, rec = 0, mid = 0;
+    u32 vt = 0, count = 0, entry = 0, rec = 0, mid = 0, handle = 0;
     if (!Process::Read32(screen, vt) || vt != hook::ItemListVt) return false;
     if (!Process::Read32(screen + hook::ScreenCount, count) || count > 4096 || index >= count) return false;
     if (!Process::Read32(screen + hook::ScreenItems + index * 4, entry) || !IsHeapPtr(entry)) return false;
-    if (!Process::Read32(entry + 4, rec) || rec < 0x00100000 || (rec & 3)) return false;
-    if (!Process::Read32(rec, mid) || mid == 0) return false;
-    if (!Process::Read8(rec + 0xC, type)) return false;
-    switch (type) {   // 0x6D96D0 の種類（docs/JaraSnackEditor.md）
-    case 0x0A: case 0x14: case 0x1E: case 0x28: case 0x32: case 0x3C: case 0x46: break;
-    default: return false;
+    // 1) 要素 +4 = マスター（ネイティブ 0x47D594 は 0 の場合を飛ばしている = 無いことがある）
+    if (Process::Read32(entry + 4, rec) && rec >= 0x00100000 && !(rec & 3) && Process::Read32(rec, mid) && mid != 0) {
+        u8 t = 0;
+        if (Process::Read8(rec + 0xC, t)) {
+            switch (t) {   // item_config の values[4]
+            case 0x0A: case 0x14: case 0x1E: case 0x28: case 0x32: case 0x3C: case 0x46: case 0x50: case 0x5A: case 0x64:
+                id = mid; type = t; return true;
+            default: break;
+            }
+        }
     }
-    id = mid;
-    return true;
+    // 2) 要素 +0 = ハンドル → 所持品の 1 件の ID
+    if (Process::Read32(entry, handle) && ItemIdFromHandle(handle, id)) return true;
+    return false;
 }
 
 namespace {
@@ -259,7 +284,7 @@ void PollCursorSources()
 
 bool ItemListIsLatest()
 {
-    return sStamp[0] >= sStamp[1] && sStamp[0] >= sStamp[2];
+    return sStamp[0] >= sStamp[1];   // ジャラホルダーより新しければ（パーティの変数はアイテムリストと関係なく動くので見ない）
 }
 
 std::vector<CursorTarget> ReadCursorTargets()

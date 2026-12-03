@@ -35,6 +35,8 @@ bool ReadCursorTarget(CursorTarget &out);
 // 要素 = [screen+0xCD8+index*4]: +0 ハンドル、+4 マスター（0x679458 / 0x6D96D0 と同じ表の 1 件）。マスター +0 = ID、+0xC = 種類。
 // カテゴリを問わない（ジャラ・ドリンク・コロン・防具・頭・アクセ・消費・素材）。
 bool ReadItemListMaster(u32 &id, u8 &type);
+// ハンドル（bit0-11 枠、12-15 カテゴリ）→ 所持品の 1 件の +8（マスター ID）。カテゴリを問わない
+bool ItemIdFromHandle(u32 handle, u32 &id);
 // アイテムリストのフックが、ホルダー / パーティより後に動いたか（= 今見ているのがアイテムリスト）
 bool ItemListIsLatest();
 

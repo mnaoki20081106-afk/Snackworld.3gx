@@ -616,17 +616,44 @@ static bool PoolItemId(const CursorTarget &ct, u32 &out)
     return true;
 }
 
-// items.csv（全種類）→ jara.csv → 種類 + ID の順で名前を決める
+// items.csv を 1 KB ずつ読んで、行頭が "XXXXXXXX," の行の 3 列目（名前）を返す。エディターの表や画像は読まない（メモリをほとんど使わない）
+static std::string ItemNameFromCsv(u32 id)
+{
+    File f;
+    if (File::Open(f, std::string(kDataDir) + "items.csv", File::READ) != 0) return std::string();
+    const std::string key = Hex8(id) + ",";
+    std::string line, found;
+    char buf[1024];
+    bool done = false;
+    const u64 size = f.GetSize();
+    u64 pos = 0;
+    while (!done && pos < size) {
+        const u64 left = size - pos;
+        const u32 n = (u32)(left < sizeof(buf) ? left : sizeof(buf));
+        pos += n;
+        if (f.Read(buf, n) != 0) break;
+        for (u32 i = 0; i < n && !done; ++i) {
+            if (buf[i] != '\n') { if (line.size() < 512) line += buf[i]; continue; }
+            if (line.compare(0, key.size(), key) == 0) {
+                // id,category,name,... → 3 列目
+                const size_t c1 = line.find(',');
+                const size_t c2 = c1 == std::string::npos ? c1 : line.find(',', c1 + 1);
+                const size_t c3 = c2 == std::string::npos ? c2 : line.find(',', c2 + 1);
+                if (c2 != std::string::npos) found = line.substr(c2 + 1, (c3 == std::string::npos ? line.size() : c3) - c2 - 1);
+                done = true;
+            }
+            line.clear();
+        }
+    }
+    f.Close();
+    while (!found.empty() && (found.back() == '\r' || found.back() == ' ')) found.pop_back();
+    return found;
+}
+
+// items.csv（全種類）→ 種類 + ID の順で名前を決める
 static std::string ItemDisplayName(u32 id, u8 type)
 {
-    std::string name;
-    if (EnsureEditorMemory()) {
-        EditorAssets &A = Assets();
-        A.Load();
-        if (const TableEntry *e = A.t.item.Find(id)) name = e->name;
-        else if (const TableEntry *e = A.t.jara.Find(id)) name = JaraDisplayName(e);
-        ReleaseEditorMemory();
-    }
+    const std::string name = ItemNameFromCsv(id);
     if (!name.empty()) return name;
     const char *k = nullptr;
     switch (type) {   // マスター +0xC（item_config の values[4]）
@@ -659,6 +686,12 @@ bool CursorJaraId(u32 &out, std::string &name, u8 *type)
     }
     const std::vector<CursorTarget> targets = ReadCursorTargets();
     for (const CursorTarget &ct : targets) {
+        u32 hid = 0;
+        if (ItemIdFromHandle(ct.handle, hid)) {   // 所持品の 1 件 +8（ジャラも同じ。エディターのメモリは要らない）
+            out = hid;
+            name = ItemDisplayName(hid, 0);
+            return true;
+        }
         if (ct.Category() == inv::CatJara) {
             if (!EnsureEditorMemory()) return false;
             EditorAssets &A = Assets();
