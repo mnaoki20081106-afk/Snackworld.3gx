@@ -31,6 +31,13 @@ bool CursorHooksInstalled();
 // handle = *(u32 *)items[index]. False when nothing usable is recorded.
 bool ReadCursorTarget(CursorTarget &out);
 
+// アイテムリスト（0x47D4C8 の画面、ネイティブ 0x47D1F4）のカーソルの要素から、マスターを直接読む。
+// 要素 = [screen+0xCD8+index*4]: +0 ハンドル、+4 マスター（0x679458 / 0x6D96D0 と同じ表の 1 件）。マスター +0 = ID、+0xC = 種類。
+// カテゴリを問わない（ジャラ・ドリンク・コロン・防具・頭・アクセ・消費・素材）。
+bool ReadItemListMaster(u32 &id, u8 &type);
+// アイテムリストのフックが、ホルダー / パーティより後に動いたか（= 今見ているのがアイテムリスト）
+bool ItemListIsLatest();
+
 // Call every frame (entry function): notes which source changed most recently
 // (hook stubs fired / holder variables changed / party variables changed).
 void PollCursorSources();

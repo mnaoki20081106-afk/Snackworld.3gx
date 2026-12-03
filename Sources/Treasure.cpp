@@ -5,6 +5,7 @@
 //   for i = 0..3: id = [r5+i*4] → 0x679458(id) の +0xC が 0x3C / 0x46 なら飛ばす → 0x678B24(id, 1) で 1 個渡す
 // ON の間、この 4 個のうち設定したスロットに選んだ ID を書き続ける（ゲームは報酬ごとに 0x5E9C2C〜 で消す / 入れ直す）。
 // 設定（⚙️）: ジャラ一覧から選ぶ（ジャラエディターと同じ画面）/ 持ち物一覧でカーソルが合っているもの。
+// アイテムリストのカーソル: ネイティブ 0x47D1F4 の要素 [screen+0xCD8+i*4]+4 = マスター、マスター+0 = ID（sw::ReadItemListMaster）。
 #include "Cheats.hpp"
 #include "Game.hpp"
 #include "MenuStyle.hpp"
@@ -66,11 +67,17 @@ void SlotMenu(MenuEntry *e) {
         RestoreEditorMenuScreens();
         if (!ok) return;
     } else {
-        if (!CursorJaraId(id, name)) {
+        u8 type = 0;
+        if (!CursorJaraId(id, name, &type)) {
             MessageBox("持ち物のカーソルが分かりません。\n\n"
                        "この歯車をいったん閉じて、ゲームの持ち物（アイテム一覧）を開き、\n"
-                       "入れたいもの（ジャラ・ドリンク・コロン・アイテム・素材）に\nカーソルを合わせてから、\n"
+                       "入れたいもの（ジャラ・ドリンク・コロン・防具・頭・アクセ）に\nカーソルを合わせてから、\n"
                        "もう一度「持ち物から選ぶ」を選んでください。")();
+            return;
+        }
+        if (type == 0x3C || type == 0x46) {   // 0x5E88EC: 報酬の処理が飛ばす種類
+            MessageBox("消費アイテム・素材は、報酬の処理（0x5E88EC）で\n飛ばされるので入れられません。\n\n"
+                       "ジャラ・ドリンク・コロン・防具・頭・アクセを選んでください。")();
             return;
         }
     }

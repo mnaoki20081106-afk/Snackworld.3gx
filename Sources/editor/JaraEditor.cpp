@@ -616,14 +616,50 @@ static bool PoolItemId(const CursorTarget &ct, u32 &out)
     return true;
 }
 
-bool CursorJaraId(u32 &out, std::string &name)
+static std::string ItemDisplayName(u32 id, u8 type)
 {
+    std::string name = Hex8(id);
+    if (EnsureEditorMemory()) {
+        EditorAssets &A = Assets();
+        A.Load();
+        if (const TableEntry *e = A.t.jara.Find(id)) name = JaraDisplayName(e);
+        ReleaseEditorMemory();
+    }
+    if (name == Hex8(id)) {
+        const char *k = nullptr;
+        switch (type) {
+        case 0x14: k = "防具"; break;
+        case 0x1E: k = "頭"; break;
+        case 0x28: k = "アクセ"; break;
+        case 0x3C: k = "消費"; break;
+        case 0x46: k = "素材"; break;
+        default: break;
+        }
+        if (k) name = std::string(k) + " " + name;
+    }
+    return name;
+}
+
+bool CursorJaraId(u32 &out, std::string &name, u8 *type)
+{
+    if (type) *type = 0;
     if (!CursorHooksInstalled()) InstallCursorHooks();
+    // アイテムリスト: カーソルの要素 → マスター → ID（カテゴリを問わない。ネイティブ 0x47D1F4 と同じ読み方）
+    {
+        u32 id = 0;
+        u8 t = 0;
+        if (ItemListIsLatest() && ReadItemListMaster(id, t)) {
+            out = id;
+            if (type) *type = t;
+            name = ItemDisplayName(id, t);
+            return true;
+        }
+    }
     const std::vector<CursorTarget> targets = ReadCursorTargets();
     for (const CursorTarget &ct : targets) {
-        EditorAssets &A = Assets();
         if (ct.Category() == inv::CatJara) {
             if (!EnsureEditorMemory()) return false;
+            EditorAssets &A = Assets();
             A.Load();
             JaraAccess acc;
             JaraSlot js;
@@ -639,12 +675,7 @@ bool CursorJaraId(u32 &out, std::string &name)
         u32 id = 0;
         if (!PoolItemId(ct, id)) continue;
         out = id;
-        name = Hex8(id);
-        if (EnsureEditorMemory()) {
-            A.Load();
-            if (const TableEntry *e = A.t.jara.Find(id)) name = JaraDisplayName(e);
-            ReleaseEditorMemory();
-        }
+        name = ItemDisplayName(id, 0);
         return true;
     }
     return false;
