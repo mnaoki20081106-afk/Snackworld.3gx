@@ -19,6 +19,8 @@ jobs:
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           make VERSION="dev-$(git rev-parse --short HEAD)"
+      - name: Map summary
+        run: python3 tools/ci/mapsize.py Snackworld.map || true
       - uses: actions/upload-artifact@v4
         with:
           name: Snackworld
