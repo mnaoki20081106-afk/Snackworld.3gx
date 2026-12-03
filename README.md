@@ -65,6 +65,7 @@ make VERSION=dev
 ## 資料
 
 - `docs/SnackWorld_RE_notes.md` … 解析メモ
+- `docs/BossSnackAI_status.md` … ボススナックをボスの AI で動かす件の解析状況（中断）
 - `docs/ARcodes_00040000001C1800.txt` … 元の AR コード
 
 ## クレジット

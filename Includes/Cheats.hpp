@@ -55,7 +55,6 @@ void MaterialCountMenu(MenuEntry *entry);
 void NoItemConsume(MenuEntry *entry);
 void SnackStatusMenu(MenuEntry *entry);
 void BossScaleFix(MenuEntry *entry);
-void BossAlly(MenuEntry *entry);
 void AllMissionsClear(MenuEntry *entry);
 void StorySkip(MenuEntry *entry);
 void FairyponJump(MenuEntry *entry);
