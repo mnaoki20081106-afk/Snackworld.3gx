@@ -47,7 +47,7 @@ bool EnsureEditorMemory()
 {
     // first open: tables (jara editor ~430 KB) + bottom screen buffer (150 KB) + picture cache (~200 KB) + working memory;
     // later opens (assets still loaded): picture cache + working memory
-    const size_t need = Assets().tried ? 300u * 1024 : 900u * 1024;
+    const size_t need = Assets().tried ? 400u * 1024 : 1300u * 1024;   // v1.0.100 と同じ（表は開いた時に全部読む）
     const size_t freeB = FreeHeapBytes();
     if (freeB >= need) return true;
     MessageBox(Utils::Format("メモリが足りないので開けません\n空き %u KB / 必要 約 %u KB\n"
@@ -61,9 +61,6 @@ void EditorAssets::Load()
     tried = true;
     const std::string d = kDataDir;
     t.LoadAll(d);
-    // chara_waza.csv（23 KB）はジャラワザの「キャラから選ぶ」とスナックエディターの両方で使うので最初に読む
-    // （v1.0.71 と同じ。後回しにすると、一覧を開く時点で空きが足りず、その項目が出なくなっていた）
-    t.charaWaza.Loaded();
     jaraIcons.Open(d + "jara_icons.bin");
     parts.Open(d + "ui_parts.bin");
     faces.Open(d + "snack_faces.bin");

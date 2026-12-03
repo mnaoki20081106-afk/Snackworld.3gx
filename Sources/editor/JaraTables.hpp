@@ -43,34 +43,26 @@ struct TableEntry {
     bool Unused() const;
 };
 
-// Lazy: SetSource only remembers the file; it is read the first time anything asks the table (Find, All, Loaded ...).
-// The jara editor never touches snack.csv / chara_waza.csv and the snack editor never touches omake.csv / jara.csv,
-// so those stay unread.
 class Table {
 public:
     bool Load(const std::string &path);
-    void SetSource(const std::string &path) { _path = path; _tried = false; }
     const TableEntry *Find(u32 id) const;
     std::vector<std::string> Categories() const;
     std::vector<const TableEntry *> InCategory(const std::string &cat) const;
-    const std::vector<TableEntry> &All() const { Ensure(); return _rows; }
-    bool Loaded() const { Ensure(); return _loaded; }
+    const std::vector<TableEntry> &All() const { return _rows; }
+    bool Loaded() const { return _loaded; }
     std::string Label(u32 id) const;   // "name (ID)" or "ID未登録 (ID)"
 private:
-    void Ensure() const;
-    std::string _path;
-    mutable bool _tried = true;                // nothing to read until SetSource
-    mutable std::string _blob;                 // the file, fields cut in place with '\0'
-    mutable std::vector<Str> _cells;           // all extra columns, rows point into this
-    mutable std::vector<TableEntry> _rows;
-    mutable std::vector<std::pair<u32, u32>> _byId;   // (id, row) sorted by id; first row wins
-    mutable bool _loaded = false;
+    std::string _blob;                         // the file, fields cut in place with '\0'
+    std::vector<Str> _cells;                   // all extra columns, rows point into this
+    std::vector<TableEntry> _rows;
+    std::vector<std::pair<u32, u32>> _byId;    // (id, row) sorted by id; first row wins
+    bool _loaded = false;
 };
 
 struct JaraTables {
     Table jara, waza, jbreak, omake, snack;
     Table charaWaza;                  // chara_waza.csv: param id -> technic ids the character uses (extra columns)
-    // items.csv（全アイテムの ID → 名前）は表として持たない。JaraEditor.cpp の ItemNameFromCsv が 1 行ずつ読む
     void LoadAll(const std::string &dir);
 };
 

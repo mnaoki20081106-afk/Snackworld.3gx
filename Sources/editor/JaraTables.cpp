@@ -1,6 +1,5 @@
 // C++ / JaraTables.cpp / CTRPF 3gx / Snack World
 #include "JaraTables.hpp"
-#include "HeapRoom.hpp"
 #include <CTRPluginFramework.hpp>
 #include <algorithm>
 #include <cstdio>
@@ -44,25 +43,14 @@ static void CutFields(char *beg, char *end, std::vector<Str> &out)
     out.emplace_back(fieldStart, (size_t)(w - fieldStart));
 }
 
-void Table::Ensure() const
-{
-    if (_tried) return;
-    _tried = true;
-    const_cast<Table *>(this)->Load(_path);
-}
-
 bool Table::Load(const std::string &path)
 {
-    _tried = true;
     _rows.clear(); _cells.clear(); _byId.clear(); _blob.clear();
     _loaded = false;
     File f;
     if (File::Open(f, path, File::READ) != 0) return false;
     const u64 size = f.GetSize();
     if (size == 0 || size > 4 * 1024 * 1024) { f.Close(); return false; }
-    // file + rows + cells + id index + sort buffer: under 2x the file for every table here (waza.csv 116 KB -> ~200 KB)
-    // 空きが足りないときは読まない。次に使うときにもう一度試す（一度失敗したまま表が無いことにしない）
-    if (!HeapRoom((size_t)size * 2 + 16 * 1024)) { f.Close(); _tried = false; return false; }
     _blob.reserve((size_t)size + 1);
     _blob.assign((size_t)size, '\0');
     const int rc = f.Read(&_blob[0], (u32)size);
@@ -71,15 +59,10 @@ bool Table::Load(const std::string &path)
     if (_blob.back() != '\n') _blob.push_back('\n');   // every line ends in '\n' (room reserved: no reallocation)
 
     // exact sizes first, so nothing is reallocated (the heap is small)
-    // cells = columns after the 4th (id,category,name,flags), counted per line (an upper bound: quoted commas count too)
-    size_t lines = 1, cells = 0, lineCommas = 0;
-    for (char c : _blob) {
-        if (c == ',') ++lineCommas;
-        else if (c == '\n') { ++lines; cells += lineCommas > 3 ? lineCommas - 3 : 0; lineCommas = 0; }
-    }
-    cells += lineCommas > 3 ? lineCommas - 3 : 0;
+    size_t lines = 1, commas = 0;
+    for (char c : _blob) { lines += c == '\n'; commas += c == ','; }
     _rows.reserve(lines);
-    _cells.reserve(cells);
+    _cells.reserve(commas);
 
     char *p = &_blob[0], *const stop = p + _blob.size();
     if (_blob.size() >= 3 && (u8)p[0] == 0xEF && (u8)p[1] == 0xBB && (u8)p[2] == 0xBF) p += 3;
@@ -116,14 +99,12 @@ bool Table::Load(const std::string &path)
 
 const TableEntry *Table::Find(u32 id) const
 {
-    Ensure();
     auto it = std::lower_bound(_byId.begin(), _byId.end(), id, [](const std::pair<u32, u32> &x, u32 v) { return x.first < v; });
     return (it == _byId.end() || it->first != id) ? nullptr : &_rows[it->second];
 }
 
 std::vector<std::string> Table::Categories() const
 {
-    Ensure();
     std::vector<std::string> cats;
     for (const TableEntry &e : _rows)
         if (std::find(cats.begin(), cats.end(), e.category) == cats.end()) cats.push_back(e.category);
@@ -132,7 +113,6 @@ std::vector<std::string> Table::Categories() const
 
 std::vector<const TableEntry *> Table::InCategory(const std::string &cat) const
 {
-    Ensure();
     std::vector<const TableEntry *> v;
     for (const TableEntry &e : _rows) if (e.category == cat) v.push_back(&e);
     return v;
@@ -172,13 +152,12 @@ std::string JaraDisplayName(const TableEntry *e)
 
 void JaraTables::LoadAll(const std::string &dir)
 {
-    // read on first use (Table::Ensure)
-    jara.SetSource(dir + "jara.csv");
-    waza.SetSource(dir + "waza.csv");
-    jbreak.SetSource(dir + "break.csv");
-    omake.SetSource(dir + "omake.csv");
-    snack.SetSource(dir + "snack.csv");
-    charaWaza.SetSource(dir + "chara_waza.csv");
+    jara.Load(dir + "jara.csv");
+    waza.Load(dir + "waza.csv");
+    jbreak.Load(dir + "break.csv");
+    omake.Load(dir + "omake.csv");
+    snack.Load(dir + "snack.csv");
+    charaWaza.Load(dir + "chara_waza.csv");
 }
 
 } // namespace sw
