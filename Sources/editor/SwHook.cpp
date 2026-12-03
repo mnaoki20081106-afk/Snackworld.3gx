@@ -77,16 +77,68 @@ bool CursorHooksInstalled() { return g_installed; }
 
 static bool ReadCursorTargetHook(CursorTarget &out);
 
-static bool ReadHolderTarget(CursorTarget &out)
+// ジャラホルダーのスクリプト変数 { 型, カーソル 0..7 } … +0x28 { 型, ハンドル }。base = カーソルの型の位置
+// （実測 0x0C1C5924。セッションによって場所が変わるので、合わなければ前後を探し直す）
+static u32 sHolderBase = hook::HolderCursorVar - 4;
+static bool sHolderJustFound = false;   // 探し直しで今見つかった（まだ毎フレームの記録が無い）
+
+static bool OwnedJaraHandle(u32 h)
 {
-    u32 cur = 0, h = 0, copy = 0;
-    if (!Process::Read32(hook::HolderCursorVar, cur) || cur > 7) return false;
-    if (!Process::Read32(hook::HolderHandleVar, h) || !Process::Read32(hook::HolderHandleCopy, copy)) return false;
-    if (h != copy || ((h >> 12) & 0xF) != inv::CatJara) return false;      // copy mismatch = holder not open
+    if (((h >> 12) & 0xF) != inv::CatJara) return false;
+    u32 id = 0;
+    return ItemIdFromHandle(h, id);   // その枠のジャラのハンドルと一致し、ID が入っている
+}
+
+static bool HolderTypeOk(u32 t) { return t == 1 || t == 2; }
+
+static bool HolderVarsAt(u32 base, u32 &cur, u32 &h)
+{
+    u32 t1 = 0, t2 = 0;
+    if (!IsHeapPtr(base)) return false;
+    if (!Process::Read32(base, t1) || !Process::Read32(base + 4, cur)) return false;
+    if (!Process::Read32(base + 0x28, t2) || !Process::Read32(base + 0x2C, h)) return false;
+    return HolderTypeOk(t1) && HolderTypeOk(t2) && cur <= 7 && OwnedJaraHandle(h);
+}
+
+// ホットキーを押したときだけ。いちばん近い候補を採る
+static bool FindHolderVars()
+{
+    const u32 center = sHolderBase;
+    const u32 lo = center > hook::PartyScanSpan ? center - hook::PartyScanSpan : 0;
+    const u32 hi = center + hook::PartyScanSpan;
+    u32 best = 0, bestDist = 0xFFFFFFFF;
+    for (u32 page = lo & ~0xFFFu; page < hi; page += 0x1000) {
+        if (!IsHeapPtr(page) || !Process::CheckAddress(page, MEMPERM_READ)) continue;
+        // the pattern may cross into the next page: read only what is inside this page plus the next one if readable
+        const bool nextOk = IsHeapPtr(page + 0x1000) && Process::CheckAddress(page + 0x1000, MEMPERM_READ);
+        const volatile u32 *w = reinterpret_cast<const volatile u32 *>(page);
+        const u32 n = nextOk ? 0x400 : 0x400 - 11;
+        for (u32 i = 0; i < n; ++i) {
+            if (!HolderTypeOk(w[i]) || w[i + 1] > 7 || !HolderTypeOk(w[i + 10])) continue;
+            const u32 h = w[i + 11];
+            if (((h >> 12) & 0xF) != inv::CatJara || !OwnedJaraHandle(h)) continue;
+            const u32 a = page + i * 4;
+            const u32 dist = a > center ? a - center : center - a;
+            if (dist < bestDist) { best = a; bestDist = dist; }
+        }
+    }
+    if (!best) return false;
+    sHolderBase = best;
+    sHolderJustFound = true;
+    return true;
+}
+
+static bool ReadHolderTarget(CursorTarget &out, bool allowScan)
+{
+    u32 cur = 0, h = 0;
+    if (!HolderVarsAt(sHolderBase, cur, h)) {
+        if (!allowScan || !FindHolderVars() || !HolderVarsAt(sHolderBase, cur, h)) return false;
+    }
     out.kind = CursorKind::JaraHolder;
     out.handle = h;
     return true;
 }
+static bool ReadHolderTarget(CursorTarget &out) { return ReadHolderTarget(out, true); }
 
 // 編成（おとも / ポケット）に今入っているハンドルか。編成が読めないときは判定しない（true）
 static bool InFormation(u32 h)
@@ -271,8 +323,8 @@ void PollCursorSources()
     const u32 hits = g_swCursor.hitsItem + g_swCursor.hitsMember + g_swCursor.hitsParty;
     if (hits != sLastHits) { if (sLastHits != 0xFFFFFFFF) sStamp[0] = sFrame; sLastHits = hits; }
     u32 h = 0, c = 0;
-    Process::Read32(hook::HolderHandleVar, h);
-    Process::Read32(hook::HolderCursorVar, c);
+    Process::Read32(sHolderBase + 0x2C, h);
+    Process::Read32(sHolderBase + 4, c);
     if (h != sLastHolder || c != sLastHolderCur) {
         if (sLastHolder != 0xFFFFFFFF) sStamp[1] = sFrame;
         sLastHolder = h; sLastHolderCur = c;
@@ -293,7 +345,9 @@ std::vector<CursorTarget> ReadCursorTargets()
     std::vector<Cand> c;
     CursorTarget t;
     if (ReadCursorTargetHook(t)) c.push_back({ sStamp[0], t });
-    if (ReadHolderTarget(t)) c.push_back({ sStamp[1], t });
+    // ホルダーの変数は閉じた後も残るので、アイテムリストのカーソルより後に動いた時（または今見つけた時）だけ使う
+    sHolderJustFound = false;
+    if (ReadHolderTarget(t) && (sStamp[1] >= sStamp[0] || sHolderJustFound)) c.push_back({ sStamp[1], t });
     if (ReadPartyTarget(t)) c.push_back({ sStamp[2], t });
     std::stable_sort(c.begin(), c.end(), [](const Cand &a, const Cand &b) { return a.stamp > b.stamp; });
     std::vector<CursorTarget> out;
@@ -310,8 +364,8 @@ std::string g_openWhy;
 std::string CursorDebugLine()
 {
     u32 hc = 0, hh = 0, hcopy = 0;
-    Process::Read32(hook::HolderCursorVar, hc); Process::Read32(hook::HolderHandleVar, hh); Process::Read32(hook::HolderHandleCopy, hcopy);
-    const std::string holder = CTRPluginFramework::Utils::Format(" | hold c%lu h%08lX cp%08lX st%lu/%lu/%lu", (unsigned long)hc,
+    Process::Read32(sHolderBase + 4, hc); Process::Read32(sHolderBase + 0x2C, hh); hcopy = sHolderBase;
+    const std::string holder = CTRPluginFramework::Utils::Format(" | hold c%lu h%08lX at%08lX st%lu/%lu/%lu", (unsigned long)hc,
         (unsigned long)hh, (unsigned long)hcopy, (unsigned long)sStamp[0], (unsigned long)sStamp[1], (unsigned long)sStamp[2]);
     const u32 screen = g_swCursor.screen, index = g_swCursor.index, kind = g_swCursor.kind;
     u32 vt = 0, count = 0, item = 0, w0 = 0;
