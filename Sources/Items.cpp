@@ -67,8 +67,9 @@ u32 FindCats(int kind, InvCat *out, u32 maxOut) {
         if (!Process::Read32(d + 4, pool) || !HeapPtr(pool)) continue;
         if (!Process::Read16(d + 0x14, cap) || !Process::Read16(d + 0x16, stride) || stride != 0x10 || cap == 0) continue;
         if (!Process::Read32(d + 0x18, bits) || !HeapPtr(bits) || !Process::Read32(d + 0x1C, nbits) || nbits < cap) continue;
-        const bool isItem = pool >= itemLo && pool < matLo;
-        const bool isMat  = pool >= matLo && pool < matLo + 0x4000;
+        // 元の固定アドレス（Items / Materials = 1 件目の +8）と 0x10 単位で揃っているプールだけ（+8 が個数の並びのもの）
+        const bool isItem = pool >= itemLo && pool < matLo && ((pool - itemLo) & 0xF) == 0;
+        const bool isMat  = pool >= matLo && pool < matLo + 0x4000 && ((pool - matLo) & 0xF) == 0;
         if ((kind == 0 && isItem) || (kind == 1 && isMat)) out[n++] = InvCat{pool, cap, bits};
     }
     return n;
