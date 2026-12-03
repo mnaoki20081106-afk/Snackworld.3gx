@@ -127,8 +127,11 @@ static bool HolderVarsAt(u32 base, u32 &cur, u32 &h)
     if (!HolderBlockAt(base)) return false;
     Process::Read32(base + 4, cur);
     Process::Read32(base + holder::CellOff(holder::Handle) + 4, h);
+    if (h == 0) return false;
+    // ジャラ（とドリンク・コロン）はカテゴリ 2。所持品の汎用プール（+8 = ID）ではジャラの ID が取れないので、
+    // カテゴリだけ見て、中身の照合は開く側（OpenJaraEditorAt: ジャラ枠のハンドルと一致するか）に任せる
     u32 id = 0;
-    return h != 0 && ItemIdFromHandle(h, id);
+    return ((h >> 12) & 0xF) == inv::CatJara || ItemIdFromHandle(h, id);
 }
 
 // g4062 のセル { 0x?A, 8 } を探して、そこから g4053 を逆算する。[lo, hi) の中で center にいちばん近いもの
@@ -152,16 +155,20 @@ static bool ScanHolderBlock(u32 lo, u32 hi, u32 center, u32 &best, u32 &bestDist
     return found;
 }
 
-// ホットキーを押したときだけ。前回の場所の近く → アプリヒープ全体 → リニアヒープ の順
+// ホットキーを押したときだけ。実測の場所（0x0C1C5924 / 0x0C1C267C、差 0x3300）の前後と、前回見つけた場所の前後だけ探す。
+// ヒープ全体は探さない（ホルダーを開いていないときに毎回時間がかかるため）
 static bool FindHolderVars()
 {
-    const u32 center = sHolderBase;
+    const u32 centers[2] = { sHolderBase, hook::HolderCursorVar - 4 };
     u32 best = 0, bestDist = 0xFFFFFFFF;
-    const u32 lo = center > hook::PartyScanSpan ? center - hook::PartyScanSpan : 0;
-    bool ok = IsHeapPtr(center & ~3u) && ScanHolderBlock(lo, center + hook::PartyScanSpan, center, best, bestDist);
-    if (!ok) ok = ScanHolderBlock(0x08000000, 0x10000000, center, best, bestDist);
-    if (!ok) ok = ScanHolderBlock(0x14000000, 0x1C000000, center, best, bestDist);
-    if (!ok) ok = ScanHolderBlock(0x30000000, 0x38000000, center, best, bestDist);
+    bool ok = false;
+    for (int k = 0; k < 2 && !ok; ++k) {
+        const u32 c = centers[k];
+        if (k == 1 && c == centers[0]) break;
+        if (!IsHeapPtr(c & ~3u)) continue;
+        const u32 lo = c > hook::PartyScanSpan ? c - hook::PartyScanSpan : 0;
+        ok = ScanHolderBlock(lo, c + hook::PartyScanSpan, c, best, bestDist);
+    }
     if (!ok) return false;
     sHolderBase = best;
     sHolderJustFound = true;
