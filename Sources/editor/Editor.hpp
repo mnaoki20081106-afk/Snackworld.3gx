@@ -18,6 +18,8 @@ void SyncEditorHotkeys();
 
 // 一括変更（⚙️ = メニュー関数。A でその場で実行）
 // field: 0 ジャラ 1 レベル 2 ワザ 3 ブレイク 4 おまけ1 5 おまけ2
+// エディターの全面画面を閉じた後、CTRPF のメニューの画面を取り直す
+void RestoreEditorMenuScreens();
 CTRPluginFramework::MenuEntry *CreateBulkJaraEntry(const std::string &name, int field);
 // field: 0 スナック 1 きずな
 CTRPluginFramework::MenuEntry *CreateBulkSnackEntry(const std::string &name, int field);

@@ -154,6 +154,8 @@ void BulkSnackMenu(MenuEntry *e)
 }
 } // namespace
 
+void RestoreEditorMenuScreens() { RestoreMenuScreens(); }
+
 MenuEntry *CreateBulkJaraEntry(const std::string &name, int field)
 {
     MenuEntry *e = new MenuEntry(name, nullptr, BulkJaraMenu,

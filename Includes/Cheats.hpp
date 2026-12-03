@@ -114,4 +114,5 @@ void RegisterItemEntries(MenuEntry *noConsume, MenuEntry *use999);
 
 // 共通: エントリ名の末尾に今の設定を表示する
 void SetEntrySuffix(MenuEntry *entry, const std::string &suffix);
+void AddTreasureSlotEntries(MenuFolder *folder);   // Treasure.cpp: お宝ハックの報酬スロット 1〜4
 } // namespace SW

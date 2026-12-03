@@ -133,6 +133,7 @@ static void InitMenu(PluginMenu &menu) {
 
     MenuFolder *treasure = new MenuFolder("お宝ハック");
     *treasure += MakePatchEntry("お宝チラ見せ", 0x005EAB80, {0xE25A0001});
+    AddTreasureSlotEntries(treasure);
     *battle += treasure;
 
     MenuFolder *other = new MenuFolder("その他のバトルコード");

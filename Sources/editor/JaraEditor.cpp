@@ -578,4 +578,42 @@ void BulkJara(JaraBulk what)
         MessageBox(item + " 一括変更: " + std::to_string(done) + " 本" + (failed ? "（失敗 " + std::to_string(failed) + " 本）" : std::string()))();
 }
 
+// ---- お宝ハック（Treasure.cpp）用 ----
+bool PickJaraForReward(u32 current, u32 &out, std::string &name)
+{
+    EditorAssets &A = Assets();
+    if (!EnsureEditorMemory()) return false;
+    A.Load();
+    JaraAccess acc;
+    acc.Refresh();                                   // マスタDB（ListMaster）用。読めなくても表からは選べる
+    Process::Pause();
+    const bool ok = PickJaraKind(acc, current, out);
+    Process::Play();
+    if (ok) name = A.t.jara.Find(out) ? JaraDisplayName(A.t.jara.Find(out)) : Hex8(out);
+    ReleaseEditorMemory();
+    return ok;
+}
+
+bool CursorJaraId(u32 &out, std::string &name)
+{
+    if (!CursorHooksInstalled()) InstallCursorHooks();
+    const std::vector<CursorTarget> targets = ReadCursorTargets();
+    for (const CursorTarget &ct : targets) {
+        if (ct.Category() != inv::CatJara) continue;
+        EditorAssets &A = Assets();
+        if (!EnsureEditorMemory()) return false;
+        A.Load();
+        JaraAccess acc;
+        JaraSlot js;
+        bool ok = acc.Refresh() && acc.Read(ct.Slot(), js) && (js.rec.Get32(jara::Handle) & 0xFFFF) == (ct.handle & 0xFFFF);
+        if (ok) {
+            out = js.rec.MasterId();
+            name = A.t.jara.Find(out) ? JaraDisplayName(A.t.jara.Find(out)) : Hex8(out);
+        }
+        ReleaseEditorMemory();
+        if (ok) return true;
+    }
+    return false;
+}
+
 } // namespace sw
