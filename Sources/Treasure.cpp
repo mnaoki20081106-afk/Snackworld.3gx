@@ -80,7 +80,7 @@ void SlotMenu(MenuEntry *e) {
 }
 } // namespace
 
-void AddTreasureSlotEntries(MenuFolder *folder) {
+void AddTreasureSlotEntries(CTRPluginFramework::MenuFolder *folder) {
     for (int i = 0; i < 4; ++i) {
         auto *a = new SlotArg{i};
         MenuEntry *e = AsGearCheck(new MenuEntry(Utils::Format("スロット%d", i + 1), SlotFunc, SlotMenu,
