@@ -61,7 +61,8 @@ bool Table::Load(const std::string &path)
     const u64 size = f.GetSize();
     if (size == 0 || size > 4 * 1024 * 1024) { f.Close(); return false; }
     // file + rows + cells + id index + sort buffer: under 2x the file for every table here (waza.csv 116 KB -> ~200 KB)
-    if (!HeapRoom((size_t)size * 2 + 16 * 1024)) { f.Close(); return false; }
+    // 空きが足りないときは読まない。次に使うときにもう一度試す（一度失敗したまま表が無いことにしない）
+    if (!HeapRoom((size_t)size * 2 + 16 * 1024)) { f.Close(); _tried = false; return false; }
     _blob.reserve((size_t)size + 1);
     _blob.assign((size_t)size, '\0');
     const int rc = f.Read(&_blob[0], (u32)size);
