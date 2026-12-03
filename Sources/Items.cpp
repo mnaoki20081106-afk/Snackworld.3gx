@@ -37,8 +37,66 @@ u32 ReadCpObj() {
 }
 
 void WriteMoney(u32 v)     { Process::Write32(Addr::Money, v); }
-void WriteItems(u32 v)     { for (u32 i = 0; i < 0x4D; i++) Process::Write32(Addr::Items + i * 0x10, v); }
-void WriteMaterials(u32 v) { for (u32 i = 0; i < 0xDF; i++) Process::Write16(Addr::Materials + i * 0x10, static_cast<u16>(v)); }
+// ---- アイテム / 素材の個数 ----
+// 所持品はカテゴリごとのプールに入っている（スナックエディターと同じ入れ物 [[0x804CD0]+0x10]）。
+// カテゴリ n の記述子 = 入れ物 + 4 + n*0x2C（GetByHandle 0x1685FC / 使用 0x515118 と同じ計算、n < 0x17）:
+//   +4 プールの先頭、+0x14 u16 枠の数、+0x16 u16 1 件の大きさ、+0x18 使用中ビット表、+0x1C ビット数
+// アイテム・素材の 1 件は 0x10 バイトで、+8 が u16 の個数（使用 0x5151D4: ldrh r1,[r0,#8]）。
+// 元の AR コード由来の固定ループ（アイテム 0x4D 件 / 素材 0xDF 件、Addr::Items / Materials = プール + 8）では、
+// 更新データで増えた枠に届かず、変わらないアイテムがあった。
+// → 1 件 0x10 バイトのカテゴリのうち、プールがアイテムの範囲（Items-8 〜 Materials-8）にあるものをアイテム、
+//   Materials-8 以降にあるものを素材として、枠の数ぶん、使用中の枠だけ個数を書く。
+//   入れ物が読めないときは元の固定ループ。
+constexpr u32 InvGlobal = 0x00804CD0;
+constexpr u32 InvCats   = 0x17;
+
+bool HeapPtr(u32 p) { return p >= 0x08000000 && p < 0x40000000; }
+
+struct InvCat { u32 pool, cap, bits; };
+
+// kind 0 = アイテム、1 = 素材。見つかったカテゴリを out に入れる
+u32 FindCats(int kind, InvCat *out, u32 maxOut) {
+    u32 g = 0, box = 0;
+    if (!Process::Read32(InvGlobal, g) || !HeapPtr(g) || !Process::Read32(g + 0x10, box) || !HeapPtr(box)) return 0;
+    const u32 itemLo = Addr::Items - 8, matLo = Addr::Materials - 8;
+    u32 n = 0;
+    for (u32 c = 0; c < InvCats && n < maxOut; ++c) {
+        const u32 d = box + 4 + c * 0x2C;
+        u32 pool = 0, bits = 0, nbits = 0;
+        u16 cap = 0, stride = 0;
+        if (!Process::Read32(d + 4, pool) || !HeapPtr(pool)) continue;
+        if (!Process::Read16(d + 0x14, cap) || !Process::Read16(d + 0x16, stride) || stride != 0x10 || cap == 0) continue;
+        if (!Process::Read32(d + 0x18, bits) || !HeapPtr(bits) || !Process::Read32(d + 0x1C, nbits) || nbits < cap) continue;
+        const bool isItem = pool >= itemLo && pool < matLo;
+        const bool isMat  = pool >= matLo && pool < matLo + 0x4000;
+        if ((kind == 0 && isItem) || (kind == 1 && isMat)) out[n++] = InvCat{pool, cap, bits};
+    }
+    return n;
+}
+
+// 使用中の枠の個数（+8 の u16）を v にする。見つからなければ false
+bool WriteCounts(int kind, u32 v) {
+    InvCat cats[8];
+    const u32 n = FindCats(kind, cats, 8);
+    if (n == 0) return false;
+    for (u32 k = 0; k < n; ++k) {
+        for (u32 i = 0; i < cats[k].cap; ++i) {
+            u32 w = 0;
+            if (!Process::Read32(cats[k].bits + (i >> 5) * 4, w) || !((w >> (i & 31)) & 1)) continue;
+            Process::Write16(cats[k].pool + i * 0x10 + 8, static_cast<u16>(v));
+        }
+    }
+    return true;
+}
+
+void WriteItems(u32 v) {
+    if (WriteCounts(0, v)) return;
+    for (u32 i = 0; i < 0x4D; i++) Process::Write32(Addr::Items + i * 0x10, v);
+}
+void WriteMaterials(u32 v) {
+    if (WriteCounts(1, v)) return;
+    for (u32 i = 0; i < 0xDF; i++) Process::Write16(Addr::Materials + i * 0x10, static_cast<u16>(v));
+}
 void WriteCp(u32 v)        { if (u32 o = ReadCpObj()) Process::Write32(o + item::CpOffset, v); }
 
 bool AskNumber(const std::string &title, u32 maxV, u32 &v) {
