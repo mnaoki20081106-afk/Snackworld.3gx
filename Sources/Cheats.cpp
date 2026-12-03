@@ -142,27 +142,55 @@ static PatchSet  sSkipSet{&sSkipCave, &sKeepCave, &sAtkCave, &sExitCave, &sCharg
 // ---------------------------------------------------------------------------
 static float sMoveStep = 12.0f;
 
-void CoordinateMove(MenuEntry *entry) {
-    if (!IsSupportedBuild() || !entry->IsActivated())
-        return;
+// 座標移動中だけカメラを止める: カメラ更新 0x64F4A0 の 0x650314（vstr s17,[r6,#0x31C]）がカメラに書く（実機 WP）。
+// 座標を足し引きしたフレームだけ nop にして、動かしていない時とOFFの時は元に戻す
+static CodePatch sMoveCamera(0x00650314, {0xE1A00000});
+static bool sMoveLockCamera = true;  // 既定は固定あり（歯車から切り替え）
 
-    // Hotkeys[0] = 水平移動の修飾キー、[1] = 上昇、[2] = 下降
-    if (entry->Hotkeys[0].IsDown()) {
-        if (Controller::IsKeyDown(Key::DPadRight)) AddFloat(Addr::PosX, sMoveStep);
-        if (Controller::IsKeyDown(Key::DPadLeft))  AddFloat(Addr::PosX, -sMoveStep);
-        if (Controller::IsKeyDown(Key::DPadUp))    AddFloat(Addr::PosZ, -sMoveStep);
-        if (Controller::IsKeyDown(Key::DPadDown))  AddFloat(Addr::PosZ, sMoveStep);
+void CoordinateMove(MenuEntry *entry) {
+    if (!IsSupportedBuild())
+        return;
+    bool moved = false;
+    if (entry->IsActivated()) {
+        // Hotkeys[0] = 水平移動の修飾キー、[1] = 上昇、[2] = 下降
+        if (entry->Hotkeys[0].IsDown()) {
+            if (Controller::IsKeyDown(Key::DPadRight)) { AddFloat(Addr::PosX, sMoveStep);  moved = true; }
+            if (Controller::IsKeyDown(Key::DPadLeft))  { AddFloat(Addr::PosX, -sMoveStep); moved = true; }
+            if (Controller::IsKeyDown(Key::DPadUp))    { AddFloat(Addr::PosZ, -sMoveStep); moved = true; }
+            if (Controller::IsKeyDown(Key::DPadDown))  { AddFloat(Addr::PosZ, sMoveStep);  moved = true; }
+        }
+        if (entry->Hotkeys[1].IsDown()) {
+            // ムーンジャンプ（ZR）中は低速落下と同じ状態にする（SlowFall と同じ書き込み）
+            Process::Write32(Addr::FallState, Addr::FallSlow);
+            AddFloat(Addr::PosY, sMoveStep * (11.0f / 12.0f));
+            moved = true;
+        }
+        if (entry->Hotkeys[2].IsDown()) { AddFloat(Addr::PosY, -sMoveStep * (11.0f / 12.0f)); moved = true; }
     }
-    if (entry->Hotkeys[1].IsDown()) AddFloat(Addr::PosY, sMoveStep * (11.0f / 12.0f));
-    if (entry->Hotkeys[2].IsDown()) AddFloat(Addr::PosY, -sMoveStep * (11.0f / 12.0f));
+    bool lock = moved && sMoveLockCamera;
+    if (lock && !sMoveCamera.IsApplied())
+        sMoveCamera.Apply();
+    else if (!lock && sMoveCamera.IsApplied())
+        sMoveCamera.Restore();
+}
+
+static void UpdateMoveSuffix(MenuEntry *entry) {
+    SetEntrySuffix(entry, Utils::Format("%.1f・カメラ%s", sMoveStep, sMoveLockCamera ? "固定" : "自由"));
 }
 
 void CoordinateMoveMenu(MenuEntry *entry) {
-    float v = sMoveStep;
-    if (Keyboard("1フレームに動く距離（通常 12.0）").Open(v, sMoveStep) >= 0 && v > 0.0f) {
-        sMoveStep = v;
-        SetEntrySuffix(entry, Utils::Format("%.1f", sMoveStep));
+    int c = Keyboard("座標移動の設定",
+                     {Utils::Format("移動量（今 %.1f）", sMoveStep),
+                      sMoveLockCamera ? "カメラ固定: あり（今）→ なしにする" : "カメラ固定: なし（今）→ ありにする"})
+                .Open();
+    if (c == 0) {
+        float v = sMoveStep;
+        if (Keyboard("1フレームに動く距離（通常 12.0）").Open(v, sMoveStep) >= 0 && v > 0.0f)
+            sMoveStep = v;
+    } else if (c == 1) {
+        sMoveLockCamera = !sMoveLockCamera;
     }
+    UpdateMoveSuffix(entry);
 }
 
 void MoonJump(MenuEntry *entry) {

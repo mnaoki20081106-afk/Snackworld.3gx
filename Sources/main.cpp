@@ -42,8 +42,9 @@ static void InitMenu(PluginMenu &menu) {
     MenuFolder *move = new MenuFolder("移動・映像");
     *move += WithHotkeys(WithOption(new MenuEntry("座標移動＆ムーンジャンプ", CoordinateMove, CoordinateMoveMenu,
                                                   "B+十字キーで水平移動、ZRで上昇、ZLで下降。移動量12.0\n"
-                                                  "キーはHotkeysから、移動量は歯車から変更"),
-                                    "12.0"),
+                                                  "動かしている間はカメラを固定（歯車で切り替え、既定は固定あり）\n"
+                                                  "キーはHotkeysから、移動量・カメラ固定は歯車から変更"),
+                                    "12.0・カメラ固定"),
                          {Hotkey(Key::B, "水平移動の修飾キー（＋十字キー）"), Hotkey(Key::ZR, "上昇"),
                           Hotkey(Key::ZL, "下降")});
     *move += new MenuEntry("低速落下", SlowFall);

@@ -1,9 +1,14 @@
+#include <ctime>
+#include <3ds.h>
 #include "CTRPluginFrameworkImpl/Menu/PluginMenuHome.hpp"
 #include "CTRPluginFrameworkImpl/Graphics/Icon.hpp"
 #include "CTRPluginFrameworkImpl/Preferences.hpp"
 #include "CTRPluginFrameworkImpl/Menu/PluginMenuExecuteLoop.hpp"
 #include "CTRPluginFramework/Menu/MenuFolder.hpp"
 #include "CTRPluginFramework/Sound.hpp"
+#include "CTRPluginFramework/Utils/Utils.hpp"
+#include "CTRPluginFramework/System/System.hpp"
+#include "CTRPluginFramework/System/Process.hpp"
 
 #include <cstring>
 
@@ -484,6 +489,59 @@ namespace CTRPluginFramework
     // Render Menu
     //###########################################
 
+    // 上画面の上下に出す情報バー（日時・充電・本体・タイトル ID・Wi-Fi）
+    static void DrawStatusBars(void)
+    {
+        static bool inited = false, mcuOk = false, ptmOk = false;
+        if (!inited)
+        {
+            inited = true;
+            mcuOk = R_SUCCEEDED(mcuHwcInit());
+            ptmOk = R_SUCCEEDED(ptmuInit());
+        }
+        const Color white(255, 255, 255), cyan(80, 220, 255), black(0, 0, 0);
+
+        // 上のバー
+        Renderer::DrawRect(0, 0, 400, 19, black);
+        Renderer::DrawRect(0, 0, 400, 19, white, false);
+        time_t t = time(nullptr);
+        struct tm *tm = gmtime(&t);
+        static const char *wd[] = {"日", "月", "火", "水", "木", "金", "土"};
+        std::string date = Utils::Format("%d年%d月%d日(%s) %02d:%02d:%02d", tm->tm_year + 1900, tm->tm_mon + 1,
+                                         tm->tm_mday, wd[tm->tm_wday], tm->tm_hour, tm->tm_min, tm->tm_sec);
+        int y = 2;
+        Renderer::DrawSysString(date.c_str(), 5, y, 260, white);
+
+        u8 charging = 0;
+        if (ptmOk) PTMU_GetBatteryChargeState(&charging);
+        {
+            u8 pct = 0, lvl = 0;
+            if (mcuOk) MCUHWC_GetBatteryLevel(&pct);
+            else if (ptmOk && R_SUCCEEDED(PTMU_GetBatteryLevel(&lvl))) pct = lvl * 20;
+            if (pct > 100) pct = 100;
+            y = 2;
+            if (charging)
+                Renderer::DrawSysString("充電中", 262, y, 310, cyan);
+            Renderer::DrawRect(312, 4, 34, 11, white, false);
+            Renderer::DrawRect(346, 7, 2, 5, white);
+            Renderer::DrawRect(314, 6, (30 * pct) / 100, 7, cyan);
+            y = 2;
+            Renderer::DrawSysString(Utils::Format("%d%%", pct).c_str(), 352, y, 398, white);
+        }
+
+        // 下のバー
+        Renderer::DrawRect(0, 221, 400, 19, black);
+        Renderer::DrawRect(0, 221, 400, 19, white, false);
+        y = 223;
+        Renderer::DrawSysString(System::IsNew3DS() ? "本体: New 3DS" : "本体: 3DS", 5, y, 120, white);
+        y = 223;
+        Renderer::DrawSysString(Utils::Format("ID: %016llX", Process::GetTitleID()).c_str(), 125, y, 320, white);
+        static const char *ws[] = {"無", "弱", "中", "強"};
+        u8 w = osGetWifiStrength();
+        y = 223;
+        Renderer::DrawSysString(Utils::Format("Wi-Fi: %s", ws[w > 3 ? 3 : w]).c_str(), 330, y, 398, white);
+    }
+
     void PluginMenuHome::_RenderTop(void)
     {
         const Color &selected = Preferences::Settings.MenuSelectedItemColor;
@@ -496,6 +554,7 @@ namespace CTRPluginFramework
 
         // Draw background
         Window::TopWindow.Draw();
+        DrawStatusBars();
 
         MenuFolderImpl* folder = _starMode ? _starred : _folder;
 
