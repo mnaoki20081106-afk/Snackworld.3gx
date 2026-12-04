@@ -4,6 +4,7 @@
 #include "ExtTest.hpp"
 #include <3ds.h>
 #include <cstring>
+#include "csvc.h"
 #include <CTRPluginFramework.hpp>
 
 namespace SW {
