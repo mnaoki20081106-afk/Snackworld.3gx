@@ -35,6 +35,12 @@ jobs:
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           make VERSION="${{ steps.ver.outputs.version }}"
+      - name: Build external module test
+        run: |
+          mkdir -p ext
+          $DEVKITARM/bin/arm-none-eabi-gcc -march=armv6k -mtune=mpcore -mfloat-abi=hard -mfpu=vfp -marm -Os -ffreestanding -nostdlib -fno-pic -T tools/ext/test.ld -o ext/updater_test.elf tools/ext/test_main.c
+          $DEVKITARM/bin/arm-none-eabi-objcopy -O binary ext/updater_test.elf ext/updater_test.bin
+          ls -l ext/updater_test.bin
       - name: Make latest.txt
         run: |
           # 1行目=バージョン、2行目=SHA-256、3行目=サイズ（プラグインの更新機能が読む）
@@ -49,6 +55,7 @@ jobs:
           for f in data/jara/*; do
             printf 'jara/%s\t%s\t%s\n' "$(basename "$f")" "$(sha256sum "$f" | cut -d' ' -f1)" "$(stat -c%s "$f")" >> data-manifest.txt
           done
+          printf 'ext/%s\t%s\t%s\n' updater_test.bin "$(sha256sum ext/updater_test.bin | cut -d' ' -f1)" "$(stat -c%s ext/updater_test.bin)" >> data-manifest.txt
           cat data-manifest.txt
           cat latest.txt
       - uses: softprops/action-gh-release@v2
@@ -63,4 +70,5 @@ jobs:
             dict/kanji-list.txt
             data-manifest.txt
             data/jara/*
+            ext/updater_test.bin
           generate_release_notes: true
