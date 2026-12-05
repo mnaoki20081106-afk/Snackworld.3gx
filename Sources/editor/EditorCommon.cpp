@@ -293,7 +293,7 @@ bool PickWaza(const std::string &title, const Table &waza, const Table &brk, u32
     };
     if (waza.Loaded()) for (const TableEntry &e : waza.All()) add(e, kNormal);
     if (brk.Loaded()) for (const TableEntry &e : brk.All()) add(e, kBreak);
-    const u16 byCharaIdx = cw.Loaded() ? catIndex(kByChara) : 0xFFFF;
+    const u16 byCharaIdx = catIndex(kByChara);   // 表が読めていなくても必ず出す（選んだ時に読み直す）
     if (!other.empty()) {
         // chara_waza.csv があれば、キャラが使うものは「キャラから選ぶ」へ（ここには並べない。すべて・検索には出る）
         const u16 oi = catIndex(cw.Loaded() ? kNoChara : kOther);
@@ -328,6 +328,16 @@ bool PickWaza(const std::string &title, const Table &waza, const Table &brk, u32
         if (ci - 1 == (int)byCharaIdx) {
             // キャラを顔の一覧から選ぶ → そのキャラが使うワザ。B でキャラ選びに戻る
             static u32 lastChara = 0;
+            // 表が無ければここで読み直す。それでも無ければ理由を出す（区分の一覧に黙って戻らない）
+            JaraTables &tt = Assets().t;
+            if (!tt.charaWaza.Loaded()) tt.charaWaza.Load(std::string(kDataDir) + "chara_waza.csv");
+            if (!tt.snack.Loaded()) tt.snack.Load(std::string(kDataDir) + "snack.csv");
+            if (!tt.charaWaza.Loaded() || !tt.snack.Loaded()) {
+                MessageBox(Utils::Format("キャラの表が読めません:%s%s\n%s に置いてください（3gxを更新で入ります）\n空き %u KB",
+                                         tt.charaWaza.Loaded() ? "" : " chara_waza.csv", tt.snack.Loaded() ? "" : " snack.csv",
+                                         kDataDir, (unsigned)(FreeHeapBytes() / 1024)))();
+                continue;
+            }
             for (;;) {
                 u32 who = lastChara;
                 if (!PickCharaGrid(title + "：ワザを使うキャラを選ぶ", who)) break;
