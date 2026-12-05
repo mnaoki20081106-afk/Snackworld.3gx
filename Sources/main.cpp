@@ -6,7 +6,6 @@
 #include "CtrpfData.hpp"
 #include "Game.hpp"
 #include "Updater.hpp"
-#include "ExtTest.hpp"
 #include "Editor.hpp"
 #include "FolderIcon.hpp"
 #include "MenuStyle.hpp"
@@ -203,8 +202,6 @@ static void InitMenu(PluginMenu &menu) {
     *settings += bossKeep;
     *settings += new MenuEntry("3gxを更新", nullptr, Updater::Run,
                                std::string("GitHub Releases から最新版（と変換辞書）を取得して差し替える\n今のバージョン: ") + PLUGIN_VERSION);
-    *settings += new MenuEntry("外付けテスト", nullptr, ExtTest,
-                               "アップデーターを 3gx から切り離せるかの確認。\n借りられるメモリの量と、ext/updater_test.bin を実行できるかを表示する");
     menu += settings;
     BossKeepInit(bossKeep);   // エントリの Enable は使わない（CTRPFData.bin の ON 保存に載せない）
 }

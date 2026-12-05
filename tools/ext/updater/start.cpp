@@ -1,0 +1,37 @@
+// 外付けアップデーターの入口。本体から ext_entry(api) で呼ばれる。
+// この中の C ライブラリ・libctru は本体とは別物なので、ここで自分用に準備して、帰る前に本体の状態を元に戻す
+#include <3ds.h>
+#include <cstring>
+#include "ExtApi.h"
+
+extern "C" {
+extern char *fake_heap_start;
+extern char *fake_heap_end;
+extern char __end__[];
+void __system_initSyscalls(void);
+void __libc_init_array(void);
+u32 UpdaterMain(const ExtHostApi *api);
+
+__attribute__((section(".text.entry"), used)) u32 ext_entry(const ExtHostApi *api)
+{
+    if (!api || api->version != EXT_API_VERSION) return 0xBAD00001;
+    // スレッドの TLS 先頭（libctru の ThreadVars: reent / TLS ポインタ）を本体のものから一時的に入れ替える
+    u8 *tls = static_cast<u8 *>(getThreadLocalStorage());
+    u8 saved[0x40];
+    std::memcpy(saved, tls, sizeof saved);
+
+    fake_heap_start = __end__;                                         // ヒープ = 借りた領域の残り
+    fake_heap_end = reinterpret_cast<char *>(api->regionBase + api->regionSize);
+    __system_initSyscalls();
+    __libc_init_array();
+    srvInit();
+    psInit();
+
+    const u32 r = UpdaterMain(api);
+
+    psExit();
+    srvExit();
+    std::memcpy(tls, saved, sizeof saved);
+    return r;
+}
+}

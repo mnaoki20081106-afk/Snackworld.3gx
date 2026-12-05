@@ -19,12 +19,8 @@ jobs:
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           make VERSION="dev-$(git rev-parse --short HEAD)"
-      - name: Build external module test
-        run: |
-          mkdir -p ext
-          $DEVKITARM/bin/arm-none-eabi-gcc -march=armv6k -mtune=mpcore -mfloat-abi=hard -mfpu=vfp -marm -Os -ffreestanding -nostdlib -fno-pic -T tools/ext/test.ld -o ext/updater_test.elf tools/ext/test_main.c
-          $DEVKITARM/bin/arm-none-eabi-objcopy -O binary ext/updater_test.elf ext/updater_test.bin
-          ls -l ext/updater_test.bin
+      - name: Build external updater
+        run: sh tools/ext/updater/build.sh
       - name: Map summary
         run: python3 tools/ci/mapsize.py Snackworld.map || true
       - uses: actions/upload-artifact@v4
