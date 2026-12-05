@@ -198,15 +198,13 @@ bool PickSkill(const std::string &title, std::vector<std::pair<std::string, cons
         }
     }
     const std::string head = title + "\n現在: " + Hex8(current);
-    bool charaFirst = true;   // 開いたらまずキャラ選択画面。B でカテゴリの一覧（すべて・ID入力など）へ
     for (;;) {
         std::vector<PickItem> cItems;
         cItems.push_back({ "すべて (" + std::to_string(all.size()) + "件)", "" });
         for (const std::string &c : cats) cItems.push_back({ c, "" });
         cItems.push_back({ "ID入力 (16進)", "" });
         cItems.push_back({ "(なし) = 00000000", "" });
-        const int ci = charaFirst ? (int)byCharaIdx + 1 : PickWithSearch(head + "\nカテゴリ", cItems);
-        charaFirst = false;
+        const int ci = PickWithSearch(head + "\nカテゴリ", cItems);
         if (ci < 0) return false;
         if (ci == (int)cItems.size() - 2) {
             Keyboard kh(title + "\nIDを16進で入力 (一覧に無いIDはゲームが落ちることがある)");
