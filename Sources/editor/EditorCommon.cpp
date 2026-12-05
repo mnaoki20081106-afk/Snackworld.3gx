@@ -253,6 +253,11 @@ bool PickWaza(const std::string &title, const Table &waza, const Table &brk, u32
     const std::string kOther = "その他(敵・ボス・没)";
     const std::string kByChara = "キャラから選ぶ (人物・モンスター・ボス)";
     const std::string kNoChara = "キャラが使わないワザ (没など)";
+    {   // 「キャラから選ぶ」を必ず出す: 表がまだ無ければここで読む
+        JaraTables &tt = Assets().t;
+        if (!tt.charaWaza.Loaded()) tt.charaWaza.Load(std::string(kDataDir) + "chara_waza.csv");
+        if (!tt.snack.Loaded()) tt.snack.Load(std::string(kDataDir) + "snack.csv");
+    }
     const Table &cw = Assets().t.charaWaza;
     std::vector<u32> usedByChara;                            // 何かのキャラが使うワザ
     if (cw.Loaded()) {
