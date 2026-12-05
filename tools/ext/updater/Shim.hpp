@@ -34,7 +34,8 @@ namespace OSD { inline void Notify(const std::string &s) { HOST(notify, s.c_str(
 namespace Utils {
 inline std::string Format(const char *fmt, ...) {
     char buf[512];
-    va_list ap; va_start(ap, fmt); vsnprintf(buf, sizeof buf, fmt, ap); va_end(ap);
+    va_list ap; va_start(ap, fmt); const int n = vsnprintf(buf, sizeof buf, fmt, ap); va_end(ap);
+    if (n < 0) return fmt;   // 書式に失敗したら、そのまま（空にしない）
     return buf;
 }
 }

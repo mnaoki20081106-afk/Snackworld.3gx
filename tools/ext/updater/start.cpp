@@ -1,6 +1,7 @@
 // 外付けアップデーターの入口。本体から ext_entry(api) で呼ばれる。
 // この中の C ライブラリ・libctru は本体とは別物なので、ここで自分用に準備して、帰る前に本体の状態を元に戻す
 #include <3ds.h>
+#include <clocale>
 #include <cstring>
 #include "ExtApi.h"
 
@@ -37,6 +38,8 @@ __attribute__((section(".text.entry"), used)) u32 ext_entry(const ExtHostApi *ap
     fake_heap_end = reinterpret_cast<char *>(api->regionBase + api->regionSize);
     __system_initSyscalls();
     __libc_init_array();
+    // 日本語（UTF-8）の書式を通す。C ロケールのままだと vsnprintf が日本語で失敗して文字が空になる
+    setlocale(LC_ALL, "C.UTF-8");
     srvInit();
     psInit();
     Shim::Log("1b init done");
