@@ -13,7 +13,7 @@ SECTIONS
     .data : ALIGN(8) { *(.data .data.* .gnu.linkonce.d.*) }
     .tdata : ALIGN(8) { __tdata_lma = .; *(.tdata .tdata.*) }
     .tbss : ALIGN(8) { *(.tbss .tbss.*) }
-    __tls_start = ADDR(.tdata); __tls_end = .;
+    __tls_start = ADDR(.tdata); __tls_end = .; __tdata_align = 8;
     __tdata_lma_end = __tdata_lma + SIZEOF(.tdata);
     .bss (NOLOAD) : ALIGN(8) { __bss_start__ = .; *(.bss .bss.* .gnu.linkonce.b.*) *(COMMON) . = ALIGN(8); __bss_end__ = .; }
     __end__ = ALIGN(0x1000); end = __end__;

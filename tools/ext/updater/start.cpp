@@ -12,6 +12,13 @@ void __system_initSyscalls(void);
 void __libc_init_array(void);
 u32 UpdaterMain(const ExtHostApi *api);
 
+// 普通は crt0 が持つもの（このモジュールには crt0 が無い）
+u32 *__service_ptr = nullptr;     // サービスのハンドルは srv から取る
+u32 __system_runflags = 0;
+u32 __apt_appid = 0x300;
+void _init(void) {}
+void _fini(void) {}
+
 __attribute__((section(".text.entry"), used)) u32 ext_entry(const ExtHostApi *api)
 {
     if (!api || api->version != EXT_API_VERSION) return 0xBAD00001;
