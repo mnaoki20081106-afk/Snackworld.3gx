@@ -23,6 +23,9 @@ namespace item {
     constexpr u32 MoneyOrig    = 0xE0911002;
     constexpr u32 ItemSite     = 0x005151E4;      // sub r1,r1,r7    (r1 = 今の個数, r7 = 使う数)  関数は pop {..,pc} なので BL 可
     constexpr u32 ItemOrig     = 0xE0411007;
+    // 0x5151D8: cmp r1,r7 / strhls r8,[r0,#8] / bls 0x515204 … 個数 <= 使う数 のときは 0 にして枠ごと消す（0x51DFDC）。
+    // ここを通ると site まで来ないので、最後の 1 個などは減る。2 命令を nop にして必ず site を通す
+    constexpr u32 ItemPre      = 0x005151DC;
     constexpr u32 CpSite       = 0x003F5944;      // adds r2,r2,r1   (r2 = 今の CP, r1 = 増減)    葉関数（bx lr）なので B で行って B で戻る
     constexpr u32 CpOrig       = 0xE0922001;
     constexpr u32 CpResume     = 0x003F5948;
@@ -161,9 +164,12 @@ struct UseKeep {
     bool keep = true;           // 起動時は「減らない」
     bool applied = false;
     bool appliedKeep = false;
+    u32 preAddr = 0;            // site の前で nop にする命令（0 なら無し）
+    std::vector<u32> preOrig;
 };
 
 void ApplyUseKeep(UseKeep *u) {
+    for (size_t i = 0; i < u->preOrig.size(); ++i) Process::Patch(u->preAddr + i * 4, 0xE1A00000);
     if (u->keep && u->keepBody.empty()) {
         Process::Patch(u->site, u->keepDirect);
     } else {
@@ -183,6 +189,7 @@ void UseKeepFunc(MenuEntry *e) {
         if (!u->applied || u->appliedKeep != u->keep) ApplyUseKeep(u);
     } else if (u->applied) {
         Process::Patch(u->site, u->orig);
+        for (size_t i = 0; i < u->preOrig.size(); ++i) Process::Patch(u->preAddr + i * 4, u->preOrig[i]);
         u->applied = false;
     }
 }
@@ -250,7 +257,7 @@ void AddItemEntries(CTRPluginFramework::MenuFolder *f) {
     // ---- アイテム / 素材 ----
     *f += MakeValueEntry("全アイテム数変更", WriteItems, 99, item::CountMax, "個", "ON の間この値にする。値は歯車から");
     *f += MakeValueEntry("全素材数変更", WriteMaterials, 99, item::CountMax, "個", "ON の間この値にする。値は歯車から");
-    *f += MakeUseKeep("アイテム使用後○○個", item::ItemSite, item::ItemOrig, false,
+    MenuEntry *itemUse = MakeUseKeep("アイテム使用後○○個", item::ItemSite, item::ItemOrig, false,
                       {0xE59F1000,            // ldr r1,[pc,#0]    使った後の個数 = 設定値
                        0xE12FFF1E,            // bx  lr
                        item::CountMax},
@@ -258,6 +265,12 @@ void AddItemEntries(CTRPluginFramework::MenuFolder *f) {
                       {}, 0xE1A01001,         // 減らない: site を mov r1,r1 に
                       item::CountMax, "個",
                       "歯車で選ぶ:\n・減らない: 使っても減らない\n・使用後: 使ったあとこの値になる");
+    {
+        auto *u = reinterpret_cast<UseKeep *>(itemUse->GetArg());
+        u->preAddr = item::ItemPre;
+        u->preOrig = {0x91C080B8, 0x9A000007};   // strhls r8,[r0,#8] / bls 0x515204
+    }
+    *f += itemUse;
 
     // ---- カルボナーラポイント ----
     *f += MakeValueEntry("カルボナーラポイント(CP)変更", WriteCp, item::CpMax, item::CpMax, "", "ON の間この CP にする。値は歯車から");
