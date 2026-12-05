@@ -6,6 +6,17 @@
 #include "CtrpfData.hpp"
 #include "Game.hpp"
 #include "Updater.hpp"
+
+// PLUGIN_VERSION ("v1.0.129") の数字を最初の画面のバージョン表示に使う
+static constexpr int VerPart(const char *v, int idx)
+{
+    int part = 0, n = 0; bool in = false;
+    for (; *v; ++v) {
+        if (*v >= '0' && *v <= '9') { n = n * 10 + (*v - '0'); in = true; }
+        else if (in) { if (part == idx) return n; ++part; n = 0; in = false; }
+    }
+    return (in && part == idx) ? n : 0;
+}
 #include "Editor.hpp"
 #include "FolderIcon.hpp"
 #include "MenuStyle.hpp"
@@ -209,7 +220,7 @@ static void InitMenu(PluginMenu &menu) {
 int main(void) {
     CtrpfData::InstallAbortGuard();   // abort したら CTRPFData.bin の「前回 ON」を消して abort_log.txt を書く
     ApplyFolderIcon();                // フォルダアイコンを assets/folder_icon.png に
-    PluginMenu *menu = new PluginMenu("Snack World", 1, 0, 0,
+    PluginMenu *menu = new PluginMenu("Snack World", VerPart(PLUGIN_VERSION, 0), VerPart(PLUGIN_VERSION, 1), VerPart(PLUGIN_VERSION, 2),
                                       std::string("スナックワールド (JP) 更新データ v5 用\nバージョン: ") + PLUGIN_VERSION +
                                           "\nhttps://github.com/mnaoki20081106-afk/Snackworld.3gx");
     menu->SynchronizeWithFrame(true);
