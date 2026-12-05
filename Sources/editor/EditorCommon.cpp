@@ -293,7 +293,7 @@ bool PickWaza(const std::string &title, const Table &waza, const Table &brk, u32
     };
     if (waza.Loaded()) for (const TableEntry &e : waza.All()) add(e, kNormal);
     if (brk.Loaded()) for (const TableEntry &e : brk.All()) add(e, kBreak);
-    const u16 byCharaIdx = catIndex(kByChara);   // 表が読めていなくても必ず出す（選んだ時に読み直す）
+    const u16 byCharaIdx = cw.Loaded() ? catIndex(kByChara) : 0xFFFF;
     if (!other.empty()) {
         // chara_waza.csv があれば、キャラが使うものは「キャラから選ぶ」へ（ここには並べない。すべて・検索には出る）
         const u16 oi = catIndex(cw.Loaded() ? kNoChara : kOther);
@@ -308,15 +308,13 @@ bool PickWaza(const std::string &title, const Table &waza, const Table &brk, u32
     const std::string yellow = Color(255, 215, 0), purple = Color(200, 120, 255);
     const std::string white = Color(255, 255, 255);
     const std::string head = title + "\n現在: " + Hex8(current) + "\n" + yellow + "黄=ジャラブレイク " + purple + "紫=魔王ワザ" + white;
-    bool charaFirst = true;   // 開いたらまずキャラ選択画面。B でカテゴリの一覧（すべて・ID入力など）へ
     for (;;) {
         std::vector<PickItem> cItems;
         cItems.push_back({ "すべて (" + std::to_string(all.size()) + "件)", "" });
         for (const std::string &c : cats) cItems.push_back({ c, "" });
         cItems.push_back({ "ID入力 (16進)", "" });
         cItems.push_back({ "(なし) = 00000000", "" });
-        const int ci = charaFirst ? (int)byCharaIdx + 1 : PickWithSearch(head + "\nカテゴリ", cItems);
-        charaFirst = false;
+        const int ci = PickWithSearch(head + "\nカテゴリ", cItems);
         if (ci < 0) return false;
         if (ci == (int)cItems.size() - 2) {
             Keyboard kh(title + "\nIDを16進で入力 (一覧に無いIDはゲームが落ちることがある)");
@@ -330,16 +328,6 @@ bool PickWaza(const std::string &title, const Table &waza, const Table &brk, u32
         if (ci - 1 == (int)byCharaIdx) {
             // キャラを顔の一覧から選ぶ → そのキャラが使うワザ。B でキャラ選びに戻る
             static u32 lastChara = 0;
-            // 表が無ければここで読み直す。それでも無ければ理由を出す（区分の一覧に黙って戻らない）
-            JaraTables &tt = Assets().t;
-            if (!tt.charaWaza.Loaded()) tt.charaWaza.Load(std::string(kDataDir) + "chara_waza.csv");
-            if (!tt.snack.Loaded()) tt.snack.Load(std::string(kDataDir) + "snack.csv");
-            if (!tt.charaWaza.Loaded() || !tt.snack.Loaded()) {
-                MessageBox(Utils::Format("キャラの表が読めません:%s%s\n%s に置いてください（3gxを更新で入ります）\n空き %u KB",
-                                         tt.charaWaza.Loaded() ? "" : " chara_waza.csv", tt.snack.Loaded() ? "" : " snack.csv",
-                                         kDataDir, (unsigned)(FreeHeapBytes() / 1024)))();
-                continue;
-            }
             for (;;) {
                 u32 who = lastChara;
                 if (!PickCharaGrid(title + "：ワザを使うキャラを選ぶ", who)) break;

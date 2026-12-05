@@ -367,7 +367,7 @@ void EditJara(JaraAccess &acc, JaraSlot s)
             if (PickWaza("ジャラワザ", A.t.waza, A.t.jbreak, s.rec.Get32(map::Waza), v)) s.rec.Set32(map::Waza, v);
             break;
         case FBreak:
-            if (PickWaza("ジャラブレイク", A.t.waza, A.t.jbreak, s.rec.Get32(map::JaraBreak), v)) s.rec.Set32(map::JaraBreak, v);
+            if (PickSkill("ジャラブレイク", { { "ブレイク", &A.t.jbreak }, { "わざ", &A.t.waza } }, s.rec.Get32(map::JaraBreak), v)) s.rec.Set32(map::JaraBreak, v);
             break;
         case FOm1:
             if (PickSkill("おまけパワー1", { { "おまけ", &A.t.omake } }, s.rec.Get32(map::Omake1), v)) s.rec.Set32(map::Omake1, v);
@@ -535,7 +535,7 @@ void BulkJara(JaraBulk what)
         label = SkillName(v, A.t.waza, A.t.jbreak);
         break;
     case JaraBulk::Break:
-        ok = PickWaza("全ジャラのジャラブレイク", A.t.waza, A.t.jbreak, 0, v);
+        ok = PickSkill("全ジャラのジャラブレイク", { { "ブレイク", &A.t.jbreak }, { "わざ", &A.t.waza } }, 0, v);
         label = SkillName(v, A.t.jbreak, A.t.waza);
         break;
     case JaraBulk::Omake1:
