@@ -198,13 +198,15 @@ bool PickSkill(const std::string &title, std::vector<std::pair<std::string, cons
         }
     }
     const std::string head = title + "\n現在: " + Hex8(current);
+    bool charaFirst = true;   // 開いたらまずキャラ選択画面。B でカテゴリの一覧（すべて・ID入力など）へ
     for (;;) {
         std::vector<PickItem> cItems;
         cItems.push_back({ "すべて (" + std::to_string(all.size()) + "件)", "" });
         for (const std::string &c : cats) cItems.push_back({ c, "" });
         cItems.push_back({ "ID入力 (16進)", "" });
         cItems.push_back({ "(なし) = 00000000", "" });
-        const int ci = PickWithSearch(head + "\nカテゴリ", cItems);
+        const int ci = charaFirst ? (int)byCharaIdx + 1 : PickWithSearch(head + "\nカテゴリ", cItems);
+        charaFirst = false;
         if (ci < 0) return false;
         if (ci == (int)cItems.size() - 2) {
             Keyboard kh(title + "\nIDを16進で入力 (一覧に無いIDはゲームが落ちることがある)");
@@ -308,13 +310,15 @@ bool PickWaza(const std::string &title, const Table &waza, const Table &brk, u32
     const std::string yellow = Color(255, 215, 0), purple = Color(200, 120, 255);
     const std::string white = Color(255, 255, 255);
     const std::string head = title + "\n現在: " + Hex8(current) + "\n" + yellow + "黄=ジャラブレイク " + purple + "紫=魔王ワザ" + white;
+    bool charaFirst = true;   // 開いたらまずキャラ選択画面。B でカテゴリの一覧（すべて・ID入力など）へ
     for (;;) {
         std::vector<PickItem> cItems;
         cItems.push_back({ "すべて (" + std::to_string(all.size()) + "件)", "" });
         for (const std::string &c : cats) cItems.push_back({ c, "" });
         cItems.push_back({ "ID入力 (16進)", "" });
         cItems.push_back({ "(なし) = 00000000", "" });
-        const int ci = PickWithSearch(head + "\nカテゴリ", cItems);
+        const int ci = charaFirst ? (int)byCharaIdx + 1 : PickWithSearch(head + "\nカテゴリ", cItems);
+        charaFirst = false;
         if (ci < 0) return false;
         if (ci == (int)cItems.size() - 2) {
             Keyboard kh(title + "\nIDを16進で入力 (一覧に無いIDはゲームが落ちることがある)");
