@@ -101,6 +101,9 @@ static void InitMenu(PluginMenu &menu) {
                          "×15");
     *skill += new MenuEntry("AXYボタン長押しで自動連打", AutoRapid, "ボタンを押しっぱなしで技を連打する");
     *skill += new MenuEntry("技クールタイム無し（技連射）", NoCooldown, "技ゲージも減らない");
+    *skill += MakePatchEntry("JP無限", 0x00490658, {0xE1A00000},
+                             "技を使っても当たってもジャラパワーが減らない（0x490658 の引き算を消す）。\n"
+                             "すでに0になったジャラは戻らない");
     *skill += new MenuEntry("無反動", NoRecoil,
                             "自分の攻撃時のモーション（反動）を消す。\n"
                             "注意: 攻撃のエフェクトはモーションから出ているので、エフェクトも出なくなる");
