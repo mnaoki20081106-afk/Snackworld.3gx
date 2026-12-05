@@ -14,7 +14,25 @@
 #include "RootCAs.hpp"
 #include "Shim.hpp"
 
-namespace Shim { const ExtHostApi *gApi = nullptr; }
+namespace Shim {
+const ExtHostApi *gApiRaw = nullptr;
+unsigned char gHostTls[0x40], gModTls[0x40];
+void EnterHost() {
+    unsigned char *t = static_cast<unsigned char *>(getThreadLocalStorage());
+    std::memcpy(gModTls, t, sizeof gModTls);
+    std::memcpy(t, gHostTls, sizeof gHostTls);
+}
+void LeaveHost() {
+    unsigned char *t = static_cast<unsigned char *>(getThreadLocalStorage());
+    std::memcpy(t, gModTls, sizeof gModTls);
+}
+void Log(const char *step) {
+    HostGuard g;
+    // 最後に通った段階だけを書く（固まったらこのファイルの中身がその場所）
+    void *o = gApiRaw->fileOpen("ext/updater_log.txt", 1);
+    if (o) { gApiRaw->fileWrite(o, step, (uint32_t)std::strlen(step)); gApiRaw->fileClose(o); }
+}
+}
 using namespace Shim;
 using SW::kRootCAs;
 
@@ -399,7 +417,9 @@ static u32 RunImpl() {
     long        status = 0;
     Sink        sink;
     sink.text = &text;
+    Log("4 latest.txt");
     CURLcode res = HttpGet(std::string(kReleaseBase) + "latest.txt", sink, verify, status);
+    Log(Utils::Format("5 latest.txt curl %d http %ld", (int)res, status).c_str());
     for (int retry = 0; retry < 2 && IsRetryable(res); retry++) {
         svcSleepThread(1000000000LL);
         text.clear();
@@ -504,14 +524,17 @@ static u32 RunImpl() {
 }
 
 extern "C" u32 UpdaterMain(const ExtHostApi *api) {
-    gApi = api;
+    gApiRaw = api;
     gPluginVersion = api->pluginVersion;
+    Log("2 socInit");
     Result rc = socInit(reinterpret_cast<u32 *>(api->socBase), api->socSize);
     if (R_FAILED(rc)) {
         MessageBox("アップデート", Utils::Format("socInit に失敗 (0x%08lX)", rc))();
         return EXT_RESULT_DONE;
     }
+    Log("3 run");
     const u32 r = RunImpl();
+    Log("9 done");
     if (sRootsLoaded) { mbedtls_x509_crt_free(&sRoots); sRootsLoaded = false; }
     curl_global_cleanup();
     socExit();

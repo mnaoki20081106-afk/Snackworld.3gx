@@ -11,6 +11,9 @@ extern char __end__[];
 void __system_initSyscalls(void);
 void __libc_init_array(void);
 u32 UpdaterMain(const ExtHostApi *api);
+}
+namespace Shim { extern unsigned char gHostTls[0x40]; void Log(const char *); extern const ExtHostApi *gApiRaw; }
+extern "C" {
 
 // 普通は crt0 が持つもの（このモジュールには crt0 が無い）
 void *__service_ptr = nullptr;    // サービスのハンドルは srv から取る（宣言は 3ds/env.h）
@@ -26,6 +29,9 @@ __attribute__((section(".text.entry"), used)) u32 ext_entry(const ExtHostApi *ap
     u8 *tls = static_cast<u8 *>(getThreadLocalStorage());
     u8 saved[0x40];
     std::memcpy(saved, tls, sizeof saved);
+    std::memcpy(Shim::gHostTls, tls, sizeof saved);
+    Shim::gApiRaw = api;
+    Shim::Log("1 start");
 
     fake_heap_start = __end__;                                         // ヒープ = 借りた領域の残り
     fake_heap_end = reinterpret_cast<char *>(api->regionBase + api->regionSize);
@@ -33,6 +39,7 @@ __attribute__((section(".text.entry"), used)) u32 ext_entry(const ExtHostApi *ap
     __libc_init_array();
     srvInit();
     psInit();
+    Shim::Log("1b init done");
 
     const u32 r = UpdaterMain(api);
 
