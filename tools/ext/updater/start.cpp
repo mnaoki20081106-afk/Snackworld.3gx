@@ -13,7 +13,7 @@ void __libc_init_array(void);
 u32 UpdaterMain(const ExtHostApi *api);
 
 // 普通は crt0 が持つもの（このモジュールには crt0 が無い）
-u32 *__service_ptr = nullptr;     // サービスのハンドルは srv から取る
+void *__service_ptr = nullptr;    // サービスのハンドルは srv から取る（宣言は 3ds/env.h）
 u32 __system_runflags = 0;
 u32 __apt_appid = 0x300;
 void _init(void) {}
