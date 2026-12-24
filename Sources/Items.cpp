@@ -47,7 +47,7 @@ void WriteMoney(u32 v)     { Process::Write32(Addr::Money, v); }
 // 枠はアイテム 128 / 素材 256。入れ物が読めないときは、元の AR コード由来の固定ループ（アイテム 0x4D 件 / 素材 0xDF 件）。
 constexpr u32 InvGlobal = 0x00804CE0;
 constexpr u32 DbGlobal  = 0x00804D98;   // [[G]+0x10] = マスター
-constexpr u32 FlagGlobal = 0x00804CF0;  // [[G]+0x10] = 記録（無いときに 0x3F13B8 を呼ぶとゲームが止まる）
+constexpr u32 FlagGlobal = 0x00804CF0;  // [[G]+0x10] = 記録（無いときに 0x3F15D8 を呼ぶとゲームが止まる）
 
 bool HeapPtr(u32 p) { return p >= 0x08000000 && p < 0x40000000; }
 
@@ -137,12 +137,10 @@ MenuEntry *MakeValueEntry(const std::string &name, void (*write)(u32), u32 def, 
 using FindFn = u32 (*)(u32 cat, u32 id);                                  // → ハンドル。無ければ 0
 using AddFn  = u32 (*)(u32 cat, u32 id, u32 count);                       // アイテム・素材
 using AddCatFn = u32 (*)(u32 cat, u32 n, u32 id, u32 count, u32 arg);     // 分類ごとの入手
-using HasFn  = u32 (*)(u32 index);                                         // 記録を見る
 using FlagFn = void (*)(u32 index, u32 arg, u32 on);                      // 入手済みの記録
 const FindFn   GameFind   = reinterpret_cast<FindFn>(0x0058767C);
 const AddFn    GameAdd    = reinterpret_cast<AddFn>(0x007542A0);
 const AddCatFn GameAddCat = reinterpret_cast<AddCatFn>(0x0058774C);
-const HasFn    GameHas    = reinterpret_cast<HasFn>(0x003F13B8);
 const FlagFn   GameFlag   = reinterpret_cast<FlagFn>(0x003F15D8);
 
 // 説明文が無い没のだいじなもの（実機で確認した 14 件）
@@ -183,8 +181,7 @@ void MarkObtained(u32 rec) {
     if (Process::Read16(rec + 0xE, flag) && flag != 0) GameFlag(flag, 3, 1);
 }
 
-// key = false: アイテム・素材。記録（マスター +0xE）が立っている物だけを作る。実機で素材まで動いた AR コードと同じ形
-// key = true : だいじなもの。記録は見ずに作り、作ったら記録を付ける
+// 条件は付けない（除くのは add の中のブラックリストだけ）。key = true（だいじなもの）は、作ったら記録を付ける
 // マスターの表（table: +0 先頭、+0xE s16 件数）を回して、持っていない物を add で作る。作った件数を返す
 template <class Add>
 u32 AddMissing(u32 cat, u32 table, u32 stride, bool key, Add add) {
@@ -194,8 +191,6 @@ u32 AddMissing(u32 cat, u32 table, u32 stride, bool key, Add add) {
     for (u32 i = 0; i < n && i < 0x400; ++i, rec += stride) {
         u32 id = 0;
         if (!Process::Read32(rec, id) || id == 0) continue;
-        u16 flag = 0;
-        if (!key && (!Process::Read16(rec + 0xE, flag) || GameHas(flag) == 0)) continue;
         if (GameFind(cat, id) == 0) {
             if (!add(id)) continue;
             ++made;
