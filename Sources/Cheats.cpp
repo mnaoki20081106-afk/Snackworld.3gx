@@ -693,6 +693,35 @@ static PatchSet  sRapidSet{&sRapid1, &sRapid2, &sRapid3};
 static bool      sRapidOn = false;
 void AutoRapid(MenuEntry *entry) { PatchToggle(entry, sRapidSet, sRapidOn); }
 
+// 通常攻撃斬撃になる: 特別版ムラマサカリバーの飛ぶ斬撃（描画も込み。tools/slash.s）
+//   0x4E72B0: 剣の3段 → 斬撃付きの行動への差し替え。条件を「特性10がある」から「味方」（記録+4 の bit0-1）に替える
+//   0x4E1C24: 戦闘の毎フレーム。60フレーム待って、まだの味方の斬撃のエフェクトを読み込む
+//   0x49F0D4 / 0x4CC908: キャラの読み込みで「まだ」に戻し、キャラの解放で一緒に解放する
+static CodePatch sSlashCave1(kSlashScanAddr, kSlashScan, COUNT_OF(kSlashScan));
+static CodePatch sSlashCave2(kSlashLoadCaveAddr, kSlashLoadCave, COUNT_OF(kSlashLoadCave));
+static CodePatch sSlashFree(kSlashFreeAddr, kSlashFree, COUNT_OF(kSlashFree));
+static CodePatch sSlashLoad(kSlashLoadAddr, kSlashLoad, COUNT_OF(kSlashLoad));
+static CodePatch sSlashTick(0x004E1C24, {MakeBL(0x004E1C24, kSlashScanAddr)});
+static CodePatch sSlashAction(0x004E72B0, {
+    0xE5D40004, // ldrb r0,[r4,#4]
+    0xE2000003, // and  r0,r0,#3
+    0xE320F000, 0xE320F000,
+});
+static PatchSet  sSlashSet{&sSlashFree, &sSlashLoad, &sSlashTick, &sSlashAction};
+static bool      sSlashOn = false;
+void FlyingSlash(MenuEntry *entry) {
+    if (!IsSupportedBuild())
+        return;
+    if (entry->IsActivated() && !sSlashOn) {
+        // ケーブは OFF でも残す（座標移動と同じ）。外すのは元の処理への書き換えだけ
+        if (!sSlashCave1.Apply() || !sSlashCave2.Apply())
+            return;
+        Process::Write32(Addr::SlashLoaded, 0);
+        Process::Write32(Addr::SlashWait, 0);
+    }
+    PatchToggle(entry, sSlashSet, sSlashOn);
+}
+
 // ---------------------------------------------------------------------------
 // ステータス強化（自分のキャラ +オフセット に毎フレーム書く。元はキャラ更新 0x4CDE54 フックのコード）
 // ---------------------------------------------------------------------------

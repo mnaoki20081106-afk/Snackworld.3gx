@@ -112,6 +112,9 @@ static void InitMenu(PluginMenu &menu) {
                             "注意: 攻撃のエフェクトはモーションから出ているので、エフェクトも出なくなる");
     *skill += MakeHookEntry("三段攻撃ループ可能", 0x004E6874,
                             {0xE1A0000A, 0xE92D4002, 0xE5501180, 0xE2511003, 0x05401180, 0xE8BD8002});
+    *skill += new MenuEntry("通常攻撃斬撃になる", FlyingSlash,
+                            "全ての剣の3段攻撃で、特別版ムラマサカリバーの飛ぶ斬撃を出す（エフェクトの描画も込み）。\n"
+                            "ダンジョンに入った直後と持ち替えた直後は、斬撃が見えるまで約2秒かかる");
     *skill += new MenuEntry("必ずクリティカル", AlwaysCritical, "自分の攻撃だけ");
     *skill += new MenuEntry("チャージ不要（溜め技が即最大）", NoCharge);
     *skill += new MenuEntry("ジャラブレイクゲージMAX", MaxJaraBreak);

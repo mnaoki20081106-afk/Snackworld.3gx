@@ -39,6 +39,8 @@ namespace Addr {
     constexpr u32 MoveRise = 0x008B8D14; // float: 上下の移動量
     constexpr u32 MoveLock = 0x008B8D18; // u32: 2 = カメラ固定、0 = 自由
     constexpr u32 MoveMask = 0x008B8D1C; // u32: 修飾キー（ゲームのパッドのビット）
+    constexpr u32 SlashLoaded = 0x008B8D40; // u32: 斬撃のエフェクトを読み込んだキャラ（ビット。slash.s）
+    constexpr u32 SlashWait   = 0x008B8D44; // u32: 読み込みを待っているフレーム
 
     // プレイヤー（固定ヒープ）
     constexpr u32 PosX      = 0x0BF8D644;

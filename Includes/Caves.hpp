@@ -159,4 +159,37 @@ constexpr u32 kMoveCaveCam    = 0x792960; // 0x650314 用
 constexpr u32 kMoveCaveInput1 = 0x792978; // 0x6536D0 用
 constexpr u32 kMoveCaveInput2 = 0x792988; // 0x656EF0 用
 static_assert(kMoveCaveAddr + sizeof(kMoveCave) <= kCritCaveAddr);
+
+// 通常攻撃斬撃になる（tools/slash.s）
+constexpr u32 kSlashScanAddr = 0x792380; // 〜0x7923E7（exit 0x79237F の後、keep 0x792400 の手前）
+constexpr u32 kSlashScan[] = {
+    0xE92D41F0, 0xE1A04000, 0xEBF43B78, 0xE59F5050, 0xE5956000, 0xE3A07000,
+    0xE2840906, 0xE2800E16, 0xE3A01001, 0xE1D020F0, 0xE3720001, 0x15D02004,
+    0x13120003, 0x11877001, 0xE2800EA7, 0xE1B01081, 0x1AFFFFF7, 0xE1D77006,
+    0xE5950004, 0x12800001, 0x03A00000, 0xE5850004, 0xE350003C, 0x2AFFFF71,
+    0xE8BD81F0, 0x008B8D40,
+};
+constexpr u32 kSlashLoadCaveAddr = 0x7921A8; // 〜0x7921FB（コードの終わりから exit 0x792200 の手前まで）
+constexpr u32 kSlashLoadCave[] = {
+    0xE1866007, 0xE5856000, 0xE3A00000, 0xE5850004, 0xE59F6038, 0xE3A05000,
+    0xE3170001, 0x0A000007, 0xE3A08000, 0xE7961008, 0xE1A02005, 0xE1A00004,
+    0xEBF433E0, 0xE2888004, 0xE358000C, 0x3AFFFFF8, 0xE2855001, 0xE1B070A7,
+    0x1AFFFFF2, 0xE8BD81F0, 0x00808084,
+};
+constexpr u32 kSlashLoadAddr = 0x49F0D4; // 元の処理をその場で書き換える
+constexpr u32 kSlashLoad[] = {
+    0xE59F4018, 0xE5940000, 0xE3A01001, 0xE1C00811, 0xE5840000, 0xE3A00000,
+    0xE5840004, 0xE8BD87F0, 0x008B8D40,
+};
+constexpr u32 kSlashFreeAddr = 0x4CC908; // 〜0x4CC96F。元の処理をその場で書き換える
+constexpr u32 kSlashFree[] = {
+    0xE59F4058, 0xE5940000, 0xE3A01001, 0xE1100711, 0x0A000011, 0xE1C00711,
+    0xE5840000, 0xE59F8040, 0xE5988000, 0xE5988000, 0xE59F5044, 0xE3A04000,
+    0xE7951104, 0xE1A02007, 0xE1A00008, 0xEB00000D, 0xE7951104, 0xE3E02000,
+    0xE1A00008, 0xEB00011A, 0xE2844001, 0xE3540003, 0x3AFFFFF4, 0xE8BD81F0,
+    0x008B8D40, 0x00804CA8,
+};
+static_assert(kSlashScanAddr + sizeof(kSlashScan) <= kKeepCaveAddr);
+static_assert(kSlashLoadCaveAddr + sizeof(kSlashLoadCave) <= kExitCaveAddr);
+static_assert(kSlashFreeAddr + sizeof(kSlashFree) == 0x4CC970);
 } // namespace SW
