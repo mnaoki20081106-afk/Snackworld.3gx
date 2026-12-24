@@ -174,6 +174,12 @@ bool ReadBag(u32 &inv, u32 &db) {
     return owned != 0;
 }
 
+// 入手済みの記録を付ける。無い物は、セーブを読み込むたびに持ち物から消される（0x51A3F4）
+void MarkObtained(u32 rec) {
+    u16 flag = 0;
+    if (Process::Read16(rec + 0xE, flag) && flag != 0) GameFlag(flag, 3, 1);
+}
+
 // マスターの表（table: +0 先頭、+0xE s16 件数）を回して、持っていない物を add で作る。作った件数を返す
 template <class Add>
 u32 AddMissing(u32 cat, u32 table, u32 stride, Add add) {
@@ -182,8 +188,12 @@ u32 AddMissing(u32 cat, u32 table, u32 stride, Add add) {
     if (!Process::Read32(table, rec) || !HeapPtr(rec) || !Process::Read16(table + 0xE, n)) return 0;
     for (u32 i = 0; i < n && i < 0x400; ++i, rec += stride) {
         u32 id = 0;
-        if (!Process::Read32(rec, id) || id == 0 || GameFind(cat, id) != 0) continue;
-        if (add(rec, id)) ++made;
+        if (!Process::Read32(rec, id) || id == 0) continue;
+        if (GameFind(cat, id) == 0) {
+            if (!add(id)) continue;
+            ++made;
+        }
+        MarkObtained(rec);
     }
     return made;
 }
@@ -198,7 +208,7 @@ void GetAllItems(MenuEntry *e) {
     u32 made[2];
     for (u32 k = 0; k < 2; ++k) {   // 0 = 消費（db+0x98）、1 = 素材（db+0xB4）
         const u32 cat = inv + 4 + k * 0x2C;
-        made[k] = AddMissing(cat, db + 0x98 + k * 0x1C, 0x28, [&](u32, u32 id) { return GameAdd(cat, id, 1) != 0; });
+        made[k] = AddMissing(cat, db + 0x98 + k * 0x1C, 0x28, [&](u32 id) { return GameAdd(cat, id, 1) != 0; });
         WriteCounts(k, sCount);
     }
     SetEntrySuffix(e, std::to_string(sCount) + "個");
@@ -211,13 +221,10 @@ void GetAllKeyItems(MenuEntry *) {
     u32 inv = 0, db = 0;
     if (!ReadBag(inv, db)) { MessageBox("セーブを読み込んでから使ってください")(); return; }
     const u32 cat = inv + 4 + 6 * 0x2C;
-    const u32 made = AddMissing(cat, db + 0xD0, 0x24, [&](u32 rec, u32 id) {
+    const u32 made = AddMissing(cat, db + 0xD0, 0x24, [&](u32 id) {
         for (u32 b : kUnusedKeyItems)
             if (b == id) return false;
-        if (GameAddCat(cat, 6, id, 1, 0) == 0) return false;
-        u16 flag = 0;   // 入手済みの記録が無い物は、次のロードで消される（0x51A3F4）
-        if (Process::Read16(rec + 0xE, flag) && flag != 0) GameFlag(flag, 3, 1);
-        return true;
+        return GameAddCat(cat, 6, id, 1, 0) != 0;
     });
     MessageBox(Utils::Format("新しく入手: だいじなもの %u 種類", (unsigned)made))();
 }
