@@ -52,7 +52,8 @@ static void InitMenu(PluginMenu &menu) {
     // ===== 移動・映像 =====
     MenuFolder *move = new MenuFolder("移動・映像");
     *move += WithHotkeys(WithOption(new MenuEntry("座標移動＆ムーンジャンプ", CoordinateMove, CoordinateMoveMenu,
-                                                  "B+十字キーで水平移動、ZRで上昇、ZLで下降。移動量12.0\n"
+                                                  "B+十字キーでカメラの向きに合わせて移動、ZRで上昇、ZLで下降。移動量12.0\n"
+                                                  "上昇・下降中はスライドパッドでも動ける。B を押している間、十字キーでカメラは動かない\n"
                                                   "動かしている間はカメラを固定（歯車で切り替え、既定は固定あり）\n"
                                                   "キーはHotkeysから、移動量・カメラ固定は歯車から変更"),
                                     "12.0・カメラ固定"),
@@ -70,6 +71,8 @@ static void InitMenu(PluginMenu &menu) {
     *move += new MenuEntry("下画面真っ黒", BlackBottomScreen);
     *move += MakePatchEntry("モーション変更", 0x004390D4, {0x50000000}, "OFFで元に戻す");
     *move += new MenuEntry("世界がバグる", WorldGlitch, "OFFで元に戻す");
+    // 0x635938 で次の回避を出せるか調べ、出せなければ 0x635944 の bne で抜ける。その bne を消す
+    *move += MakePatchEntry("回避連打可能", 0x00635944, {0xE320F000}, "回避のモーションの途中でも、次の回避を出せる。OFFで元に戻す");
     menu += move;
 
     // ===== バトル・ミッション =====

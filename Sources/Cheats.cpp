@@ -142,36 +142,71 @@ static PatchSet  sSkipSet{&sSkipCave, &sKeepCave, &sAtkCave, &sExitCave, &sCharg
 // ---------------------------------------------------------------------------
 static float sMoveStep = 12.0f;
 
-// 座標移動中だけカメラを止める: カメラ更新 0x64F4A0 の 0x650314（vstr s17,[r6,#0x31C]）がカメラに書く（実機 WP）。
-// 座標を足し引きしたフレームだけ nop にして、動かしていない時とOFFの時は元に戻す
-static CodePatch sMoveCamera(0x00650314, {0xE1A00000});
-static bool sMoveLockCamera = true;  // 既定は固定あり（歯車から切り替え）
+static bool  sMoveLockCamera = true;  // 既定は固定あり（歯車から切り替え）
+
+// カメラの向きに合わせた座標移動とムーンジャンプ（tools/move.s）。ゲームの処理の中で動かす
+//   0x6380F4: プレイヤーの入力。十字キーを移動に使い、上昇・下降中は地面への吸着（+0x13C bit3）を切る
+//   0x650314: カメラの向きの書き込み。動かしている間は止める
+//   0x6536D0 / 0x656EF0: カメラの入力（下 = リセット、上 = ズーム、左右 = 回転）。修飾キーを押している間は十字キーを渡さない
+static CodePatch sMoveCave(kMoveCaveAddr, kMoveCave, COUNT_OF(kMoveCave));
+static CodePatch sMoveHook1(0x006380F4, {MakeBL(0x006380F4, kMoveCaveAddr)});
+static CodePatch sMoveHook2(0x00650314, {MakeB(0x00650314, kMoveCaveCam)});
+static CodePatch sMoveHook3(0x006536D0, {MakeB(0x006536D0, kMoveCaveInput1)});
+static CodePatch sMoveHook4(0x00656EF0, {MakeB(0x00656EF0, kMoveCaveInput2)});
+static PatchSet  sMoveSet{&sMoveHook1, &sMoveHook2, &sMoveHook3, &sMoveHook4};
+static bool      sMoveOn = false;
+
+// 修飾キーをゲームのパッドのビットにする。ゲームに見えないかもしれないキー（ZL / ZR など）を含むときは、
+// プラグインで見て「押している = 0（常に一致）/ いない = ~0（一致しない）」にする
+static u32 MoveModifierMask(Hotkey &hk) {
+    static const struct { u32 key, bit; } kMap[] = {
+        {Key::A, 1 << 6}, {Key::B, 1 << 7}, {Key::X, 1 << 8}, {Key::Y, 1 << 9}, {Key::L, 1 << 10}, {Key::R, 1 << 11},
+        {Key::Start, 1 << 4}};
+    u32 rest = hk.GetKeys(), mask = 0;
+    for (const auto &m : kMap) {
+        if (rest & m.key) {
+            mask |= m.bit;
+            rest &= ~m.key;
+        }
+    }
+    if (rest == 0 && mask != 0)
+        return mask;
+    return hk.IsDown() ? 0 : 0xFFFFFFFF;
+}
 
 void CoordinateMove(MenuEntry *entry) {
     if (!IsSupportedBuild())
         return;
-    bool moved = false;
     if (entry->IsActivated()) {
         // Hotkeys[0] = 水平移動の修飾キー、[1] = 上昇、[2] = 下降
-        if (entry->Hotkeys[0].IsDown()) {
-            if (Controller::IsKeyDown(Key::DPadRight)) { AddFloat(Addr::PosX, sMoveStep);  moved = true; }
-            if (Controller::IsKeyDown(Key::DPadLeft))  { AddFloat(Addr::PosX, -sMoveStep); moved = true; }
-            if (Controller::IsKeyDown(Key::DPadUp))    { AddFloat(Addr::PosZ, -sMoveStep); moved = true; }
-            if (Controller::IsKeyDown(Key::DPadDown))  { AddFloat(Addr::PosZ, sMoveStep);  moved = true; }
+        Process::WriteFloat(Addr::MoveStep, sMoveStep);
+        Process::WriteFloat(Addr::MoveRise, sMoveStep * (11.0f / 12.0f));
+        Process::Write32(Addr::MoveLock, sMoveLockCamera ? 2 : 0);
+        Process::Write32(Addr::MoveMask, MoveModifierMask(entry->Hotkeys[0]));
+        if (!sMoveOn) {
+            Process::Write32(Addr::MoveHold, 0);
+            Process::Write32(Addr::MoveSnap, 0);
+            Process::Write32(Addr::MoveUp, 0);
+            Process::Write32(Addr::MoveDown, 0);
+            // ケーブは OFF でも残す（ゲームがケーブの中を実行している最中に消さないため）。外すのはフックだけ
+            if (!sMoveCave.Apply())
+                return;
         }
-        if (entry->Hotkeys[1].IsDown()) {
-            // ムーンジャンプ（ZR）中は低速落下と同じ状態にする（SlowFall と同じ書き込み）
-            Process::Write32(Addr::FallState, Addr::FallSlow);
-            AddFloat(Addr::PosY, sMoveStep * (11.0f / 12.0f));
-            moved = true;
-        }
-        if (entry->Hotkeys[2].IsDown()) { AddFloat(Addr::PosY, -sMoveStep * (11.0f / 12.0f)); moved = true; }
+        if (entry->Hotkeys[1].IsDown())
+            Process::Write32(Addr::MoveUp, 2);
+        if (entry->Hotkeys[2].IsDown())
+            Process::Write32(Addr::MoveDown, 2);
     }
-    bool lock = moved && sMoveLockCamera;
-    if (lock && !sMoveCamera.IsApplied())
-        sMoveCamera.Apply();
-    else if (!lock && sMoveCamera.IsApplied())
-        sMoveCamera.Restore();
+    const bool wasOn = sMoveOn;
+    PatchToggle(entry, sMoveSet, sMoveOn);
+    if (wasOn && !sMoveOn) {
+        // 上昇・下降の途中で OFF にしたときは、切っていた地面への吸着を戻す
+        u32 obj = 0;
+        u8  flags = 0;
+        if (Process::Read32(Addr::MoveSnap, obj) && obj != 0 && Process::Read8(obj + 0x13C, flags))
+            Process::Write8(obj + 0x13C, flags | 8);
+        Process::Write32(Addr::MoveSnap, 0);
+    }
 }
 
 static void UpdateMoveSuffix(MenuEntry *entry) {
@@ -610,7 +645,8 @@ MenuEntry *MakePatchEntry(const std::string &name, u32 address, std::initializer
 static MenuEntry *sItem999Entry = nullptr;
 
 // FD 型のコード（D3 アドレス + FD サイズ）: 中身をケーブに置き、そのアドレスの命令を BL でケーブへ飛ばす。
-// ケーブは 0x792600〜0x7929FF に順番に割り当てる
+// ケーブは 0x792600〜0x79276F に順番に割り当てる（0x792770 からは tools/move.s。
+// 今の割り当てでちょうど使い切っているので、フックを足すときは別の空きを使う）
 static u32 sNextHookCave = 0x00792600;
 
 struct HookEntryData {

@@ -30,6 +30,16 @@ namespace Addr {
     constexpr u32 InstantCleanupDelay = 0x008B8F34; // u32: 技の終了から片付けまでのフレーム数（表は 0x8B8F38〜0x8B8F7B）
     constexpr u32 InstantKeptLog     = 0x008B8FDC; // u32: exit.s が片付けを後回しにした回数
 
+    // 座標移動＆ムーンジャンプ（tools/move.s と受け渡し）
+    constexpr u32 MoveHold = 0x008B8D00; // u32: カメラを止める残りフレーム
+    constexpr u32 MoveSnap = 0x008B8D04; // u32: 地面への吸着を切っているキャラ
+    constexpr u32 MoveUp   = 0x008B8D08; // u32: 上昇（押している間 2 を書く。move.s が減らす）
+    constexpr u32 MoveDown = 0x008B8D0C; // u32: 下降（同上）
+    constexpr u32 MoveStep = 0x008B8D10; // float: 水平の移動量
+    constexpr u32 MoveRise = 0x008B8D14; // float: 上下の移動量
+    constexpr u32 MoveLock = 0x008B8D18; // u32: 2 = カメラ固定、0 = 自由
+    constexpr u32 MoveMask = 0x008B8D1C; // u32: 修飾キー（ゲームのパッドのビット）
+
     // プレイヤー（固定ヒープ）
     constexpr u32 PosX      = 0x0BF8D644;
     constexpr u32 PosY      = 0x0BF8D648;
