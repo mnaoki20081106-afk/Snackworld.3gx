@@ -160,6 +160,16 @@ static void InitMenu(PluginMenu &menu) {
     AddTreasureSlotEntries(treasure);
     *battle += treasure;
 
+    MenuFolder *map = new MenuFolder("地図関連コード");
+    *map += new MenuEntry("地図全部表示", RevealMap,
+                          "ダンジョンの地図を最初から全部開く。宝箱や敵の印も一緒に見える。\n"
+                          "OFFにしても、開いた地図はその階の間は残る");
+    *map += new MenuEntry("宝箱全部表示", RevealChests,
+                          "まだ開けていない宝箱を全部地図に出す。\n"
+                          "OFFにしても、その階の間は残る");
+    *map += new MenuEntry("罠全部表示", RevealTraps, "隠れている罠を全部見えるようにする。OFFで元に戻る");
+    *battle += map;
+
     MenuFolder *other = new MenuFolder("その他のバトルコード");
     *other += new MenuEntry("グレイトポイントMAX", MaxGreatPoint, "深淵ダンジョンのみ有効");
     *battle += other;

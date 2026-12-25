@@ -773,6 +773,29 @@ void MalevolentShrine(MenuEntry *entry) {
         Process::Write32(Addr::ShrineState + 8, 30);
 }
 
+// 地図関連コード
+//   地図: 0x3E5FBC → 中継 0x7924D0〜0x7924D7（ゲージ 0x7924CF の後、aggro 0x792500 の手前）→ Sources/Map.s。中継は OFF でも残す
+//   宝箱・罠: 毎フレームの 0x4AFC20 の能力判定（5 番 = 宝箱、6 番 = 罠）を、いつも「ある」側に通す
+extern "C" void sw_map_reveal();
+static constexpr u32 kMapRelayAddr = 0x007924D0;
+static CodePatch sMapRelay(kMapRelayAddr, {0xE51FF004, reinterpret_cast<u32>(&sw_map_reveal)});
+static CodePatch sMapHook(0x003E5FBC, {MakeBL(0x003E5FBC, kMapRelayAddr)});
+static CodePatch sChestHook(0x004AFFBC, {0xE320F000});
+static CodePatch sTrapHook(0x004AFD90, {MakeB(0x004AFD90, 0x004AFDCC)});
+static PatchSet  sMapSet{&sMapHook};
+static PatchSet  sChestSet{&sChestHook};
+static PatchSet  sTrapSet{&sTrapHook};
+static bool      sMapOn = false, sChestOn = false, sTrapOn = false;
+void RevealMap(MenuEntry *entry) {
+    if (!IsSupportedBuild())
+        return;
+    if (entry->IsActivated() && !sMapOn && !sMapRelay.Apply())
+        return;
+    PatchToggle(entry, sMapSet, sMapOn);
+}
+void RevealChests(MenuEntry *entry) { PatchToggle(entry, sChestSet, sChestOn); }
+void RevealTraps(MenuEntry *entry)  { PatchToggle(entry, sTrapSet, sTrapOn); }
+
 // ---------------------------------------------------------------------------
 // ステータス強化（自分のキャラ +オフセット に毎フレーム書く。元はキャラ更新 0x4CDE54 フックのコード）
 // ---------------------------------------------------------------------------
