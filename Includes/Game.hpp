@@ -41,6 +41,8 @@ namespace Addr {
     constexpr u32 MoveMask = 0x008B8D1C; // u32: 修飾キー（ゲームのパッドのビット）
     constexpr u32 SlashLoaded = 0x008B8D40; // u32: 斬撃のエフェクトを読み込んだキャラ（ビット。slash.s）
     constexpr u32 SlashWait   = 0x008B8D44; // u32: 読み込みを待っているフレーム
+    constexpr u32 ShrineState    = 0x008B8400; // 伏魔御廚子（Shrine.s の ST）
+    constexpr u32 ShrineStateEnd = 0x008B85AC;
 
     // プレイヤー（固定ヒープ）
     constexpr u32 PosX      = 0x0BF8D644;

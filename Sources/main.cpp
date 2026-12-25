@@ -115,6 +115,9 @@ static void InitMenu(PluginMenu &menu) {
     *skill += new MenuEntry("通常攻撃斬撃になる", FlyingSlash,
                             "全ての剣の3段攻撃で、特別版ムラマサカリバーの飛ぶ斬撃を出す（エフェクトの描画も込み）。\n"
                             "ダンジョンに入った直後と持ち替えた直後は、斬撃が見えるまで約2秒かかる");
+    *skill += new MenuEntry("伏魔御廚子", MalevolentShrine,
+                            "剣の3段攻撃を振ると、見えている敵全部の場所に斬撃を出し、倒れるまで切り刻む（ボスも）。\n"
+                            "「通常攻撃斬撃になる」も一緒にONにする");
     *skill += new MenuEntry("必ずクリティカル", AlwaysCritical, "自分の攻撃だけ");
     *skill += new MenuEntry("チャージ不要（溜め技が即最大）", NoCharge);
     *skill += new MenuEntry("ジャラブレイクゲージMAX", MaxJaraBreak);

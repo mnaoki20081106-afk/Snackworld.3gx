@@ -35,6 +35,7 @@ void NoCooldown(MenuEntry *entry);
 void MaxJp(MenuEntry *entry);
 void NoCharge(MenuEntry *entry);
 void FlyingSlash(MenuEntry *entry);
+void MalevolentShrine(MenuEntry *entry);
 void MaxJaraBreak(MenuEntry *entry);
 void NoSnackGaugeCost(MenuEntry *entry);
 void ShutterChanceSure(MenuEntry *entry);

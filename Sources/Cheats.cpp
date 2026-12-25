@@ -722,6 +722,57 @@ void FlyingSlash(MenuEntry *entry) {
     PatchToggle(entry, sSlashSet, sSlashOn);
 }
 
+// 伏魔御廚子（Sources/Shrine.s）。本体はプラグインの中。ゲーム側は、書き換えた 1 命令 → 2 語の中継（ldr pc,[pc,#-4]; 行き先）→ 本体
+//   0x4E7318: 剣の3段を振った     0x5C7BF8: 斬撃の生成（見た目を控える）  0x4E1C88: 戦闘の毎フレーム
+//   0x4B64DC: ダメージを捨てる判定の手前（自分のダメージだけ飛び越える）  0x48FD94: 自分が当てた技を控える
+// 一度入れたら外さない。OFF にすると印（+8）が切れて、出ている斬撃を片付けてから休む
+extern "C" {
+    void sw_shrine_swing();
+    void sw_shrine_cap();
+    void sw_shrine_tick();
+    void sw_shrine_hit();
+    void sw_shrine_dmg();
+}
+struct ShrineHook {
+    u32 site, orig, relay;
+    void (*stub)();
+    bool call; // true = BL
+};
+static const ShrineHook kShrineHooks[] = { // 中継: 0x79251C〜0x79253B（aggro の後、reuse の手前）、0x792EE4〜0x792EEB（atk の後）
+    {0x005C7BF8, 0xE92D4FF0, 0x0079251C, sw_shrine_cap,   false},
+    {0x0048FD94, 0xEDC4DA0A, 0x00792524, sw_shrine_dmg,   true},
+    {0x004B64DC, 0x0A00012A, 0x0079252C, sw_shrine_hit,   false},
+    {0x004E1C88, MakeBL(0x004E1C88, 0x004DCEB0), 0x00792534, sw_shrine_tick,  true},
+    {0x004E7318, MakeBL(0x004E7318, 0x00494754), 0x00792EE4, sw_shrine_swing, true},
+};
+static bool InstallShrine(void) {
+    static bool done = false;
+    if (done)
+        return true;
+    for (const ShrineHook &h : kShrineHooks) {
+        u32 v = 0;
+        if (!Process::Read32(h.site, v) || v != h.orig)
+            return false;
+    }
+    for (u32 a = Addr::ShrineState; a < Addr::ShrineStateEnd; a += 4)
+        Process::Write32(a, 0);
+    for (const ShrineHook &h : kShrineHooks) {
+        u32 relay[2] = {0xE51FF004, reinterpret_cast<u32>(h.stub)};
+        if (!Process::Patch(h.relay, relay, sizeof(relay)))
+            return false;
+    }
+    for (const ShrineHook &h : kShrineHooks) {
+        if (!Process::Patch(h.site, h.call ? MakeBL(h.site, h.relay) : MakeB(h.site, h.relay)))
+            return false;
+    }
+    done = true;
+    return true;
+}
+void MalevolentShrine(MenuEntry *entry) {
+    if (IsSupportedBuild() && entry->IsActivated() && InstallShrine())
+        Process::Write32(Addr::ShrineState + 8, 30);
+}
+
 // ---------------------------------------------------------------------------
 // ステータス強化（自分のキャラ +オフセット に毎フレーム書く。元はキャラ更新 0x4CDE54 フックのコード）
 // ---------------------------------------------------------------------------
