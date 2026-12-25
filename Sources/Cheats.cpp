@@ -693,6 +693,140 @@ static PatchSet  sRapidSet{&sRapid1, &sRapid2, &sRapid3};
 static bool      sRapidOn = false;
 void AutoRapid(MenuEntry *entry) { PatchToggle(entry, sRapidSet, sRapidOn); }
 
+// 通常攻撃斬撃になる: 特別版ムラマサカリバーの飛ぶ斬撃（描画も込み。tools/slash.s）
+//   0x4E72B0: 剣の3段 → 斬撃付きの行動への差し替え。条件を「特性10がある」から「味方」（記録+4 の bit0-1）に替える
+//   0x4E1C24: 戦闘の毎フレーム。60フレーム待って、まだの味方の斬撃のエフェクトを読み込む
+//   0x49F0D4 / 0x4CC908: キャラの読み込みで「まだ」に戻し、キャラの解放で一緒に解放する
+static CodePatch sSlashCave1(kSlashScanAddr, kSlashScan, COUNT_OF(kSlashScan));
+static CodePatch sSlashCave2(kSlashLoadCaveAddr, kSlashLoadCave, COUNT_OF(kSlashLoadCave));
+static CodePatch sSlashFree(kSlashFreeAddr, kSlashFree, COUNT_OF(kSlashFree));
+static CodePatch sSlashLoad(kSlashLoadAddr, kSlashLoad, COUNT_OF(kSlashLoad));
+static CodePatch sSlashTick(0x004E1C24, {MakeBL(0x004E1C24, kSlashScanAddr)});
+static CodePatch sSlashAction(0x004E72B0, {
+    0xE5D40004, // ldrb r0,[r4,#4]
+    0xE2000003, // and  r0,r0,#3
+    0xE320F000, 0xE320F000,
+});
+static PatchSet  sSlashSet{&sSlashFree, &sSlashLoad, &sSlashTick, &sSlashAction};
+static bool      sSlashOn = false;
+void FlyingSlash(MenuEntry *entry) {
+    if (!IsSupportedBuild())
+        return;
+    if (entry->IsActivated() && !sSlashOn) {
+        // ケーブは OFF でも残す（座標移動と同じ）。外すのは元の処理への書き換えだけ
+        if (!sSlashCave1.Apply() || !sSlashCave2.Apply())
+            return;
+        Process::Write32(Addr::SlashLoaded, 0);
+        Process::Write32(Addr::SlashWait, 0);
+    }
+    PatchToggle(entry, sSlashSet, sSlashOn);
+}
+
+// 伏魔御廚子（Sources/Shrine.s）。本体はプラグインの中。ゲーム側は、書き換えた 1 命令 → 2 語の中継（ldr pc,[pc,#-4]; 行き先）→ 本体
+//   0x4E7318: 剣の3段を振った     0x5C7BF8: 斬撃の生成（見た目を控える）  0x4E1C88: 戦闘の毎フレーム
+//   0x4B64DC: ダメージを捨てる判定の手前（自分のダメージだけ飛び越える）  0x48FD94: 自分が当てた技を控える
+// 一度入れたら外さない。OFF にすると印（+8）が切れて、出ている斬撃を片付けてから休む
+extern "C" {
+    void sw_shrine_swing();
+    void sw_shrine_cap();
+    void sw_shrine_tick();
+    void sw_shrine_hit();
+    void sw_shrine_dmg();
+}
+struct ShrineHook {
+    u32 site, orig, relay;
+    void (*stub)();
+    bool call; // true = BL
+};
+static const ShrineHook kShrineHooks[] = { // 中継: 0x79251C〜0x79253B（aggro の後、reuse の手前）、0x792EE4〜0x792EEB（atk の後）
+    {0x005C7BF8, 0xE92D4FF0, 0x0079251C, sw_shrine_cap,   false},
+    {0x0048FD94, 0xEDC4DA0A, 0x00792524, sw_shrine_dmg,   true},
+    {0x004B64DC, 0x0A00012A, 0x0079252C, sw_shrine_hit,   false},
+    {0x004E1C88, MakeBL(0x004E1C88, 0x004DCEB0), 0x00792534, sw_shrine_tick,  true},
+    {0x004E7318, MakeBL(0x004E7318, 0x00494754), 0x00792EE4, sw_shrine_swing, true},
+};
+static bool InstallShrine(void) {
+    static bool done = false;
+    if (done)
+        return true;
+    for (const ShrineHook &h : kShrineHooks) {
+        u32 v = 0;
+        if (!Process::Read32(h.site, v) || v != h.orig)
+            return false;
+    }
+    for (u32 a = Addr::ShrineState; a < Addr::ShrineStateEnd; a += 4)
+        Process::Write32(a, 0);
+    for (const ShrineHook &h : kShrineHooks) {
+        u32 relay[2] = {0xE51FF004, reinterpret_cast<u32>(h.stub)};
+        if (!Process::Patch(h.relay, relay, sizeof(relay)))
+            return false;
+    }
+    for (const ShrineHook &h : kShrineHooks) {
+        if (!Process::Patch(h.site, h.call ? MakeBL(h.site, h.relay) : MakeB(h.site, h.relay)))
+            return false;
+    }
+    done = true;
+    return true;
+}
+void MalevolentShrine(MenuEntry *entry) {
+    if (IsSupportedBuild() && entry->IsActivated() && InstallShrine())
+        Process::Write32(Addr::ShrineState + 8, 30);
+}
+
+// 地図関連コード
+//   地図: 0x3E5FBC → 中継 0x7924D0〜0x7924D7（ゲージ 0x7924CF の後、aggro 0x792500 の手前）→ Sources/Map.s。中継は OFF でも残す
+//   宝箱・罠: 毎フレームの 0x4AFC20 の能力判定（5 番 = 宝箱、6 番 = 罠）を、いつも「ある」側に通す
+extern "C" void sw_map_reveal();
+static constexpr u32 kMapRelayAddr = 0x007924D0;
+static CodePatch sMapRelay(kMapRelayAddr, {0xE51FF004, reinterpret_cast<u32>(&sw_map_reveal)});
+static CodePatch sMapHook(0x003E5FBC, {MakeBL(0x003E5FBC, kMapRelayAddr)});
+static CodePatch sChestHook(0x004AFFBC, {0xE320F000});
+static CodePatch sTrapHook(0x004AFD90, {MakeB(0x004AFD90, 0x004AFDCC)});
+static PatchSet  sMapSet{&sMapHook};
+static PatchSet  sChestSet{&sChestHook};
+static PatchSet  sTrapSet{&sTrapHook};
+static bool      sMapOn = false, sChestOn = false, sTrapOn = false;
+void RevealMap(MenuEntry *entry) {
+    if (!IsSupportedBuild())
+        return;
+    if (entry->IsActivated() && !sMapOn && !sMapRelay.Apply())
+        return;
+    PatchToggle(entry, sMapSet, sMapOn);
+}
+void RevealChests(MenuEntry *entry) { PatchToggle(entry, sChestSet, sChestOn); }
+void RevealTraps(MenuEntry *entry)  { PatchToggle(entry, sTrapSet, sTrapOn); }
+
+// タッチワープ → 中継 0x7924D8〜0x7924F7 → Sources/Warp.s。中継は OFF でも残す
+//   0x4E1D14（bl 0x4AFC20）戦闘の毎フレーム。残り3つは、ゲームのボタン・メニューの処理が動いた印を付けて、そのタッチではワープしない
+//   0x6A61E8（bl 0x1364C0）画面の部品の処理、0x664AA4（bl 0x6A62BC）メニューの項目の決定、0x4FEB08（mov r0, r8）戦闘の下画面のボタン
+extern "C" void sw_touch_warp();
+extern "C" void sw_warp_part();
+extern "C" void sw_warp_item();
+extern "C" void sw_warp_button();
+extern "C" u32  sw_warp_state[5];
+static constexpr u32 kWarpRelayAddr = 0x007924D8;
+static CodePatch sWarpRelay(kWarpRelayAddr, {0xE51FF004, reinterpret_cast<u32>(&sw_touch_warp),
+                                             0xE51FF004, reinterpret_cast<u32>(&sw_warp_part),
+                                             0xE51FF004, reinterpret_cast<u32>(&sw_warp_item),
+                                             0xE51FF004, reinterpret_cast<u32>(&sw_warp_button)});
+static CodePatch sWarpHook(0x004E1D14, {MakeBL(0x004E1D14, kWarpRelayAddr)});
+static CodePatch sWarpPart(0x006A61E8, {MakeBL(0x006A61E8, kWarpRelayAddr + 8)});
+static CodePatch sWarpItem(0x00664AA4, {MakeBL(0x00664AA4, kWarpRelayAddr + 16)});
+static CodePatch sWarpButton(0x004FEB08, {MakeB(0x004FEB08, kWarpRelayAddr + 24)});
+static PatchSet  sWarpSet{&sWarpPart, &sWarpItem, &sWarpButton, &sWarpHook};
+static bool      sWarpOn = false;
+void TouchWarp(MenuEntry *entry) {
+    if (!IsSupportedBuild())
+        return;
+    if (entry->IsActivated() && !sWarpOn) {
+        if (!sWarpRelay.Apply())
+            return;
+        for (u32 &v : sw_warp_state)
+            v = 0;
+    }
+    PatchToggle(entry, sWarpSet, sWarpOn);
+}
+
 // ---------------------------------------------------------------------------
 // ステータス強化（自分のキャラ +オフセット に毎フレーム書く。元はキャラ更新 0x4CDE54 フックのコード）
 // ---------------------------------------------------------------------------
@@ -964,6 +1098,7 @@ static CodePatch sBossSnackKeep1(0x00449D58, {0xE3A00001});
 static CodePatch sBossSnackKeep2(0x00449D7C, {0xE3A00000});
 static PatchSet  sBossKeepSet{&sBossWazaKeep, &sBossSnackKeep1, &sBossSnackKeep2};
 static bool      sBossKeepOn = false;
+static MenuEntry *sBossKeepEntry = nullptr;
 // ⚙️ だけのエントリ（実行ループに入らない）。CTRPF の「前回 ON のエントリ」保存（CTRPFData.bin）にも載らない。
 // 起動時に 1 回だけ BossKeepInit で当てる（既定 ON）。A で ON / OFF を切り替え、その場で当てる / 戻す。
 static void BossKeepApply(bool on) {
@@ -972,8 +1107,17 @@ static void BossKeepApply(bool on) {
     else if (!on && sBossKeepOn) { sBossKeepSet.Release(); sBossKeepOn = false; }
 }
 void BossKeepInit(MenuEntry *entry) {
+    sBossKeepEntry = entry;
     BossKeepApply(true);
     SetEntrySuffix(entry, sBossKeepOn ? "ON" : "OFF");
+}
+// スナック入手でボスを渡す時に ON にする
+bool EnsureBossKeep() {
+    if (!sBossKeepOn) {
+        BossKeepApply(true);
+        if (sBossKeepEntry != nullptr) SetEntrySuffix(sBossKeepEntry, sBossKeepOn ? "ON" : "OFF");
+    }
+    return sBossKeepOn;
 }
 void BossKeep(MenuEntry *entry) {
     BossKeepApply(!sBossKeepOn);

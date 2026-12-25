@@ -59,6 +59,10 @@ static void InitMenu(PluginMenu &menu) {
                                     "12.0・カメラ固定"),
                          {Hotkey(Key::B, "水平移動の修飾キー（＋十字キー）"), Hotkey(Key::ZR, "上昇"),
                           Hotkey(Key::ZL, "下降")});
+    *move += new MenuEntry("タッチワープ", TouchWarp,
+                           "ダンジョンで、下画面の地図をタッチした場所の床に、指を離すとワープする。\n"
+                           "ボタンやメニューの操作ではワープしない。\n"
+                           "床がない場所は、今と同じ高さ");
     *move += new MenuEntry("低速落下", SlowFall);
     *move += new MenuEntry("壁貫通", WallThrough, "OFFで元に戻す");
     *move += WithOption(new MenuEntry("移動速度変更", MoveSpeed, MoveSpeedMenu, "移動速度の定数(0x636354)を変更。OFFで元に戻す。倍率は歯車から"), "×2.0");
@@ -112,6 +116,12 @@ static void InitMenu(PluginMenu &menu) {
                             "注意: 攻撃のエフェクトはモーションから出ているので、エフェクトも出なくなる");
     *skill += MakeHookEntry("三段攻撃ループ可能", 0x004E6874,
                             {0xE1A0000A, 0xE92D4002, 0xE5501180, 0xE2511003, 0x05401180, 0xE8BD8002});
+    *skill += new MenuEntry("通常攻撃斬撃になる", FlyingSlash,
+                            "全ての剣の3段攻撃で、特別版ムラマサカリバーの飛ぶ斬撃を出す（エフェクトの描画も込み）。\n"
+                            "ダンジョンに入った直後と持ち替えた直後は、斬撃が見えるまで約2秒かかる");
+    *skill += new MenuEntry("伏魔御廚子", MalevolentShrine,
+                            "剣の3段攻撃を振ると、見えている敵全部の場所に斬撃を出し、倒れるまで切り刻む（ボスも）。\n"
+                            "「通常攻撃斬撃になる」も一緒にONにする");
     *skill += new MenuEntry("必ずクリティカル", AlwaysCritical, "自分の攻撃だけ");
     *skill += new MenuEntry("チャージ不要（溜め技が即最大）", NoCharge);
     *skill += new MenuEntry("ジャラブレイクゲージMAX", MaxJaraBreak);
@@ -154,6 +164,16 @@ static void InitMenu(PluginMenu &menu) {
     AddTreasureSlotEntries(treasure);
     *battle += treasure;
 
+    MenuFolder *map = new MenuFolder("地図関連コード");
+    *map += new MenuEntry("地図全部表示", RevealMap,
+                          "ダンジョンの地図を最初から全部開く。宝箱や敵の印も一緒に見える。\n"
+                          "OFFにしても、開いた地図はその階の間は残る");
+    *map += new MenuEntry("宝箱全部表示", RevealChests,
+                          "まだ開けていない宝箱を全部地図に出す。\n"
+                          "OFFにしても、その階の間は残る");
+    *map += new MenuEntry("罠全部表示", RevealTraps, "隠れている罠を全部見えるようにする。OFFで元に戻る");
+    *battle += map;
+
     MenuFolder *other = new MenuFolder("その他のバトルコード");
     *other += new MenuEntry("グレイトポイントMAX", MaxGreatPoint, "深淵ダンジョンのみ有効");
     *battle += other;
@@ -162,6 +182,7 @@ static void InitMenu(PluginMenu &menu) {
     // ===== ジャラ =====
     MenuFolder *jara = new MenuFolder("ジャラ");
     *jara += sw::CreateJaraEditorEntry();
+    *jara += CreateGetJaraEntry();
     *jara += sw::CreateBulkJaraEntry("全ジャラ変更", 0);
     *jara += sw::CreateBulkJaraEntry("全ジャラレベル変更", 1);
     *jara += sw::CreateBulkJaraEntry("全ジャラ技変更", 2);
@@ -173,6 +194,7 @@ static void InitMenu(PluginMenu &menu) {
     // ===== スナック =====
     MenuFolder *snack = new MenuFolder("スナック");
     *snack += sw::CreateSnackEditorEntry();
+    *snack += CreateGetSnackEntry();
     *snack += new MenuEntry("全スナックステータス9999", nullptr, SnackStatusMenu, "0ー9999で入力");
     *snack += sw::CreateBulkSnackEntry("全スナック変更", 0);
     *snack += sw::CreateBulkSnackEntry("全スナックキズナ変更", 1);

@@ -95,7 +95,8 @@ GridSpec SnackGridSpec()
     return sp;
 }
 
-bool PickSnackKind(u32 current, u32 &out)
+// get = true: 「スナック入手」用（題名と、表に無い ID の扱いだけ違う）
+bool PickSnackKind(u32 current, u32 &out, bool get = false)
 {
     std::vector<GridCell> cells;
     for (const TableEntry &e : Assets().t.snack.All()) {
@@ -107,10 +108,10 @@ bool PickSnackKind(u32 current, u32 &out)
         cells.push_back(g);
     }
     GridSpec sp = SnackGridSpec();
-    sp.title = "スナック変更：変更先のキャラを選ぶ";
+    sp.title = get ? "スナック入手：入手するキャラを選ぶ" : "スナック変更：変更先のキャラを選ぶ";
     sp.unit = "体";
     sp.subBar = true;
-    sp.fromName = SnackName(current);
+    sp.fromName = get ? std::string("入手") : SnackName(current);
     sp.tabs = { "人物", "モンスター", "ボス" };
     if (SE(current)) g_changeState.tab = IsBoss(SE(current)) ? 2 : Kind(SE(current)) == 1 ? 0 : 1;
     GridHooks hk;
@@ -125,7 +126,7 @@ bool PickSnackKind(u32 current, u32 &out)
     hk.drawTop = [](Canvas &top, const GridCell *g, int) { if (g) DrawTopRows(top, SnackKindRows(g->id)); };
     const GridResult r = RunGrid(sp, hk, cells, g_changeState, current);
     if (r.kind == GridResult::Cancel) return false;
-    if (r.kind == GridResult::IdInput && !SE(r.id)
+    if (!get && r.kind == GridResult::IdInput && !SE(r.id)
         && !UiMessage("snack.csv に無いIDです。\n存在しないIDはゲームが落ちることがあります。\n書きますか？", true))
         return false;
     out = r.id;
@@ -449,6 +450,18 @@ void BulkSnack(SnackBulk what)
     ReleaseEditorMemory();
     if (ok)
         MessageBox(item + " 一括変更: " + std::to_string(done) + " 体" + (failed ? "（失敗 " + std::to_string(failed) + " 体）" : std::string()))();
+}
+
+bool PickSnackForGet(u32 current, u32 &out, std::string &name)
+{
+    if (!EnsureEditorMemory()) return false;
+    Assets().Load();
+    Process::Pause();
+    const bool ok = PickSnackKind(current, out, true);
+    Process::Play();
+    if (ok) name = SnackName(out);
+    ReleaseEditorMemory();
+    return ok;
 }
 
 } // namespace sw

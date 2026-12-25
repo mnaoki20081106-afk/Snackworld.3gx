@@ -9,6 +9,7 @@ using CTRPluginFramework::MenuEntry;
 
 // 移動・映像
 void CoordinateMove(MenuEntry *entry);
+void TouchWarp(MenuEntry *entry);
 void CoordinateMoveMenu(MenuEntry *entry);
 void MoonJump(MenuEntry *entry);
 void SlowFall(MenuEntry *entry);
@@ -34,6 +35,11 @@ void InstantSkillMenu(MenuEntry *entry);
 void NoCooldown(MenuEntry *entry);
 void MaxJp(MenuEntry *entry);
 void NoCharge(MenuEntry *entry);
+void FlyingSlash(MenuEntry *entry);
+void MalevolentShrine(MenuEntry *entry);
+void RevealMap(MenuEntry *entry);
+void RevealChests(MenuEntry *entry);
+void RevealTraps(MenuEntry *entry);
 void MaxJaraBreak(MenuEntry *entry);
 void NoSnackGaugeCost(MenuEntry *entry);
 void ShutterChanceSure(MenuEntry *entry);
@@ -89,10 +95,13 @@ void BossKill(MenuEntry *entry);
 // ROM パッチのエントリを作る（ON で当てて OFF で戻す）
 void BossKeep(MenuEntry *entry);
 void BossKeepInit(MenuEntry *entry);
+bool EnsureBossKeep(); // ボス技・ボススナック保存を ON にする。ON なら true
 // フック用ケーブ（0x792600〜）を順に割り当てる
 u32 AllocHookCave(u32 bytes);
 // アイテムフォルダ（全部MAX / ギラン / アイテム / 素材 / CP）
 void AddItemEntries(CTRPluginFramework::MenuFolder *folder);
+MenuEntry *CreateGetJaraEntry();   // ジャラ入手（⚙️）
+MenuEntry *CreateGetSnackEntry();  // スナック入手（⚙️）
 MenuEntry *MakePatchEntry(const std::string &name, u32 address, std::initializer_list<u32> words,
                           const std::string &note = "");
 
