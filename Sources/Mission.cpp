@@ -1,4 +1,4 @@
-// ミッションの強制終了・全ミッションクリア・ストーリースキップ（詳しくは docs の「ミッションの終了」「クリアの記録」「日記」）
+// ミッションの強制終了・全ミッションクリア・ストーリースキップ（詳しくは docs の「ミッションの終了」「クリアの記録」「ストーリーの段階」）
 #include "Cheats.hpp"
 #include "Game.hpp"
 #include "Patch.hpp"
@@ -15,7 +15,7 @@ u32 Object(u32 slot) {
         return 0;
     return p;
 }
-constexpr u32 kFlagSlot = 0x00804CF0, kQuestSlot = 0x00804FD8, kSaveSlot = 0x00804D00, kScreenSlot = 0x00804CB0;
+constexpr u32 kFlagSlot = 0x00804CF0, kQuestSlot = 0x00804FD8;
 
 bool SetBits8(u32 addr, u8 bits) {
     u8 v = 0;
@@ -32,60 +32,65 @@ u32 RunningMission(void) {
     return 0;
 }
 
-// ストーリースキップ。頼む → フィールドの毎フレームで日記を開く → 日記の書き込みの直前にフラグを立てる
+// ストーリースキップ。頼む → 次にフィールドを操作できるフレームで、フラグと「次の段階」を書く → ゲームが自分で章を切り替える
 //   0x63FBBC（bl 0x3F8EAC、フィールドのボタンの処理）→ 中継 0x792E5C → FieldButton
-//   0x4269A4（bl 0x69192C、書き込みの開始）          → 中継 0x792E64 → DiaryWrite
+//   段階 = 章 * 10000 + 番号。今 = +4 / +6、次 = +8 / +0xA（u16 が 2 つ）。違うと 0x63EF7C が切り替えを始める
 constexpr u32 kFieldSite = 0x0063FBBC, kFieldOrig = MakeBL(0x0063FBBC, 0x003F8EAC), kFieldRelay = 0x00792E5C;
-constexpr u32 kWriteSite = 0x004269A4, kWriteOrig = MakeBL(0x004269A4, 0x0069192C), kWriteRelay = 0x00792E64;
-constexpr u32 kDiaryScreen = 0x83E;     // SaveLoadMenu（0x83E〜0x841）の最初
+constexpr u32 kPhaseSlot = 0x00804CE8;
 constexpr u32 kGameClear = 0x176F56BB;  // フラグ「ストーリーをクリア済み」
+constexpr u32 kAfterStory = 11;         // 第10章がビネガー・カーン、第11章はその後の話
 
-volatile bool sOpenDiary = false, sStoryClear = false;
-volatile int  sStoryDone = 0;
+volatile bool sStorySkip = false;
+volatile int  sStoryDone = 0;           // 1 = 切り替えを頼んだ
 
-// 0 = 画面を開いた。メインメニューの開き方（0x63FC80〜）と同じ
+// 第1章〜第10章の話のクエスト（quCCNN00）を、クリア済み・開放済み・発生済みにする
+void ClearStoryQuests(u32 flags, u32 quests) {
+    char name[] = "qu000000";
+    for (u32 chapter = 1; chapter < kAfterStory; chapter++)
+        for (u32 n = 1; n <= 30; n++) {
+            name[2] = '0' + chapter / 10;
+            name[3] = '0' + chapter % 10;
+            name[4] = '0' + n / 10;
+            name[5] = '0' + n % 10;
+            const u32 crc = reinterpret_cast<u32 (*)(const char *)>(0x0013574C)(name);
+            const u32 quest = reinterpret_cast<u32 (*)(u32, u32)>(0x006DCDEC)(quests, crc);
+            const u32 index = quest ? (At<u32>(quest + 0xC) & 0x0FFFFFFF) >> 20 : 0;
+            if (index == 0)
+                continue;
+            for (const u32 kind : {0x1290u, 0x12D0u, 0x12F0u})
+                At<u8>(flags + kind + index / 8) |= 1 << (index % 8);
+        }
+}
+
+// ゲームのスレッド。フィールドを操作できる間、毎フレーム呼ばれる
 u32 FieldButton(u32 ctx) {
-    const u32 screen = At<u32>(kScreenSlot);
-    if (sOpenDiary && screen != 0) {
-        u32 params[12] = {kDiaryScreen};
-        if (reinterpret_cast<u32 (*)(u32, u32 *)>(0x00474850)(screen, params) != 0) {
-            sOpenDiary = false;
-            const u32 flags = At<u32>(At<u32>(ctx + 0xC));
-            if (flags != 0)
-                At<u32>(flags) |= 0x40;
-            return 0;
+    if (sStorySkip) {
+        sStorySkip = false;
+        const u32 flags = Object(kFlagSlot), quests = Object(kQuestSlot), phase = Object(kPhaseSlot);
+        if (flags != 0 && quests != 0 && phase != 0 && At<u16>(phase + 4) < kAfterStory) {
+            ClearStoryQuests(flags, quests);
+            for (u32 i = 0; i < 3; i++)
+                At<u32>(flags + 0xF8 + i * 4) = 0xFFFFFFFF;
+            reinterpret_cast<void (*)(u32, u32, u32)>(0x003F0804)(kGameClear, 3, 1);
+            At<u16>(phase + 8) = kAfterStory;
+            At<u16>(phase + 0xA) = 0;
+            sStoryDone = 1;
         }
     }
     return reinterpret_cast<u32 (*)(u32)>(0x003F8EAC)(ctx);
 }
 
-u32 DiaryWrite(u32 system, u32 arg) {
-    if (sStoryClear) {
-        const u32 save = At<u32>(At<u32>(kSaveSlot) + 0x10);
-        const u32 flags = At<u32>(kFlagSlot) ? At<u32>(At<u32>(kFlagSlot) + 0x10) : 0;
-        if (flags != 0 && At<u8>(save + 0x162) == 0) {      // 0 = 日記の書き込み（1〜3 はその他の記録）
-            for (u32 i = 0; i < 3; i++)
-                At<u32>(flags + 0xF8 + i * 4) = 0xFFFFFFFF;
-            reinterpret_cast<void (*)(u32, u32, u32)>(0x003F0804)(kGameClear, 3, 1);
-            sStoryClear = false;
-            sStoryDone = 1;
-        }
-    }
-    return reinterpret_cast<u32 (*)(u32, u32)>(0x0069192C)(system, arg);
-}
-
-bool InstallDiary(void) {
+bool InstallStory(void) {
     static bool done = false;
     if (done)
         return true;
-    u32 a = 0, b = 0;
-    if (!Process::Read32(kFieldSite, a) || a != kFieldOrig || !Process::Read32(kWriteSite, b) || b != kWriteOrig)
+    u32 a = 0;
+    if (!Process::Read32(kFieldSite, a) || a != kFieldOrig)
         return false;
-    u32 relay[4] = {0xE51FF004, reinterpret_cast<u32>(&FieldButton), 0xE51FF004, reinterpret_cast<u32>(&DiaryWrite)};
+    u32 relay[2] = {0xE51FF004, reinterpret_cast<u32>(&FieldButton)};
     if (!Process::Patch(kFieldRelay, relay, sizeof(relay)))
         return false;
-    done = Process::Patch(kWriteSite, MakeBL(kWriteSite, kWriteRelay)) &&
-           Process::Patch(kFieldSite, MakeBL(kFieldSite, kFieldRelay));
+    done = Process::Patch(kFieldSite, MakeBL(kFieldSite, kFieldRelay));
     return done;
 }
 } // namespace
@@ -152,19 +157,28 @@ void AllMissionsClear(MenuEntry *entry) {
 void StorySkip(MenuEntry *entry) {
     if (!RunOnce(entry))
         return;
-    if (Object(kFlagSlot) == 0 || Object(kSaveSlot) == 0 || !InstallDiary()) {
+    const u32 phase = Object(kPhaseSlot);
+    u16 chapter = 0;
+    if (Object(kFlagSlot) == 0 || Object(kQuestSlot) == 0 || phase == 0 || !Process::Read16(phase + 4, chapter) || chapter == 0) {
         OSD::Notify("Story: load your save first");
         return;
     }
+    if (chapter >= kAfterStory) {
+        OSD::Notify(Utils::Format("Story: already in chapter %u", (unsigned)chapter));
+        return;
+    }
+    if (!InstallStory()) {
+        OSD::Notify("Story: the game code is different");
+        return;
+    }
     sStoryDone = 0;
-    sStoryClear = true;
-    sOpenDiary = true;
+    sStorySkip = true;
 }
 
 void StorySkipTick(void) {
     if (sStoryDone == 0)
         return;
     sStoryDone = 0;
-    OSD::Notify("Story cleared");
+    OSD::Notify("Story skipped: write your diary to save");
 }
 } // namespace SW

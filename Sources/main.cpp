@@ -156,8 +156,8 @@ static void InitMenu(PluginMenu &menu) {
     *mission += MakeHookEntry("クエストクリア後即脱出", 0x004AB4B4, {0xE3A0C5F7, 0xE58DC008, 0xE12FFF1E});
     *mission += new MenuEntry("全ミッションクリア", AllMissionsClear, "一度だけ実行。セーブデータに残るので注意");
     *mission += new MenuEntry("ストーリースキップ", StorySkip,
-                              "一度だけ実行。日記の画面が開くので、書くとストーリークリア。\n"
-                              "開かない時は自分で日記を書いてもOK。セーブデータに残るので注意");
+                              "一度だけ実行。町で使うと第11章の最初に進む。\n"
+                              "終わったら自分で日記を書いてセーブ。元に戻せないので注意");
     *battle += mission;
 
     MenuFolder *treasure = new MenuFolder("お宝ハック");
