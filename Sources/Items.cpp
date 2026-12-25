@@ -6,6 +6,10 @@
 #include "Editor.hpp"
 #include "JaraEditor.hpp"
 #include "SnackEditor.hpp"
+#include "JaraData.hpp"
+#include "JaraTables.hpp"
+#include "SnackData.hpp"
+#include "SwGame.hpp"
 #include <string>
 #include <vector>
 
@@ -323,6 +327,145 @@ void GetSnack(MenuEntry *) {
     }
 }
 
+// ---- 全ジャラ / 全スナックを 1 つずつ入手（歯車: 実行 / 設定） ----
+constexpr u32 kJaraTotal = 184, kSnackTotal = 241;   // 説明文に出す数。渡す時は実行中のデータから数え直す
+constexpr const char *kTableDir = "/luma/plugins/00040000001C1800/jara/";
+using LimitFn = u32 (*)(u32 inv, u32 cat);           // 分類の上限（ジャラは 200 / 280 / 360。拡張のフラグで変わる）
+const LimitFn GameLimit = reinterpret_cast<LimitFn>(0x006E5268);
+
+u32 sGetLevel = 10;      // ジャラレベル 1〜10
+u32 sGetHearts = 14;     // きずな。ハート半分 = 1
+
+std::string HalfText(u32 h) { return std::to_string(h / 2) + (h & 1 ? ".5" : ""); }
+void AllJaraName(MenuEntry *e)  { e->Name() = "全ジャラ入手（ジャラレベル：" + Cyan(std::to_string(sGetLevel)) + "）"; }
+void AllSnackName(MenuEntry *e) { e->Name() = "全スナック入手（♡：" + Cyan(HalfText(sGetHearts)) + "）"; }
+
+// 武器のジャラ全部。変身ジャラは、変身した後の ID を渡しても元の方になる（0x5203D4）ので、元の方だけ
+bool ListAllJara(const sw::JaraAccess &acc, std::vector<u32> &out) {
+    sw::Table t;
+    std::vector<sw::MasterRec> master;
+    if (!t.Load(std::string(kTableDir) + "jara.csv") || !acc.ListMaster(master)) return false;
+    for (const sw::MasterRec &m : master) {
+        if (m.type != sw::db::Weapon.type || t.Find(m.id) == nullptr) continue;
+        u32 pair = 0, base = 0;
+        if (Process::Read32(m.addr + sw::db::RecTransform, pair) && HeapPtr(pair) && Process::Read32(pair, base) && base != m.id) continue;
+        out.push_back(m.id);
+    }
+    return !out.empty();
+}
+
+// 図鑑のスナック全部（ボスも）
+bool ListAllSnack(std::vector<u32> &out) {
+    sw::Table t;
+    if (!t.Load(std::string(kTableDir) + "snack.csv")) return false;
+    for (const sw::TableEntry &x : t.All())
+        if (x.category != "図鑑外" && GameCharaRec(x.id) != 0) out.push_back(x.id);
+    return !out.empty();
+}
+
+// 空きが足りなければ警告する。続けるなら true
+bool AskRoom(const std::string &what, u32 total, u32 room) {
+    if (room >= total) return true;
+    if (room == 0) { MessageBox("空きがありません。\n" + what + "を減らしてから実行してください")(); return false; }
+    return MessageBox(Utils::Format("空きが足りません。\n必要: %u　今の空き: %u\n後半の %u 種類は入手できません。\n実行しますか？",
+                                    (unsigned)total, (unsigned)room, (unsigned)(total - room)), DialogType::DialogYesNo)();
+}
+
+void ReportAll(const std::string &what, u32 made, u32 total, u32 failed) {
+    std::string t = what + Utils::Format("を %u / %u 種類入手しました", (unsigned)made, (unsigned)total);
+    if (failed) t += Utils::Format("\n（設定できなかった物: %u）", (unsigned)failed);
+    MessageBox(t + "\n\n日記を書いて、セーブしてください")();
+}
+
+void RunAllJara() {
+    u32 inv = 0, db = 0;
+    sw::JaraAccess acc;
+    std::vector<u32> ids;
+    if (!ReadBag(inv, db) || !acc.Refresh()) { MessageBox("セーブを読み込んでから使ってください")(); return; }
+    if (!ListAllJara(acc, ids)) { MessageBox("jara.csv が読めません\n「3gxを更新」で入れ直してください")(); return; }
+    u32 owned = 0;
+    Process::Read32(inv + 4 + sw::inv::CatJara * 0x2C + 0xC, owned);
+    const u32 limit = GameLimit(inv, sw::inv::CatJara);
+    if (!AskRoom("ジャラ", ids.size(), limit > owned ? limit - owned : 0)) return;
+    u32 made = 0, failed = 0;
+    for (u32 id : ids) {
+        if (!HeapFree()) break;
+        if (GameCanGet(id, 1) == 0) continue;
+        const u32 h = GameGetItem(id, 1);
+        if (h == 0) continue;
+        ++made;
+        sw::JaraSlot s;
+        if (!acc.Read(h & 0xFFF, s)) { ++failed; continue; }
+        const sw::JaraRecord base = s.rec;
+        s.rec.SetLevel(sGetLevel);
+        if (s.rec.Limit() < sw::LimitNeededFor(sGetLevel)) s.rec.SetLimit(sw::LimitNeededFor(sGetLevel));
+        if (!acc.Write(s, base)) ++failed;
+    }
+    if (made == 0) { MessageBox("入手できませんでした。\nもう一度実行してください")(); return; }
+    ReportAll("ジャラ", made, ids.size(), failed);
+}
+
+void RunAllSnack() {
+    u32 inv = 0, db = 0;
+    const u32 box = ReadObj(SnackGlobal), party = ReadObj(PartyGlobal);
+    sw::SnackAccess acc;
+    std::vector<u32> ids;
+    if (!ReadBag(inv, db) || box == 0 || party == 0 || ReadObj(CharaGlobal) == 0 || !acc.Refresh()) {
+        MessageBox("セーブを読み込んでから使ってください")();
+        return;
+    }
+    if (!ListAllSnack(ids)) { MessageBox("snack.csv が読めません\n「3gxを更新」で入れ直してください")(); return; }
+    u32 room = 0;
+    while (room < ids.size() && GameGroupFull(party + 0xEC, 1, room, 0, 0) == 0) ++room;
+    if (!AskRoom("スナック", ids.size(), room)) return;
+    const u32 points = sGetHearts * sw::snack::PointsPerHalfHeart;
+    u32 stage = 0, made = 0, failed = 0;
+    while (stage < 2 && sw::KizunaCapFor(stage) < points) ++stage;     // このきずなに要る限界突破
+    for (u32 id : ids) {
+        if (!HeapFree()) break;
+        SnackOpt opt;
+        if (GameGroupFull(party + 0xEC, opt.group, 0, 0, 0) != 0) break;
+        const u32 h = GameCanBe(id, SnackCat) != 0 ? GameGetSnack(SnackCat, id, &opt) : GetBossSnack(id, &opt);
+        if (h == 0) continue;
+        ++made;
+        sw::SnackSlot s;
+        if (!acc.Read(h & 0xFFF, s)) { ++failed; continue; }
+        if (s.rec.Limit() < stage) s.rec.SetLimit(stage);
+        s.rec.SetKizuna(points);
+        if (!acc.Write(s)) ++failed;
+    }
+    if (made == 0) { MessageBox("入手できませんでした。\nもう一度実行してください")(); return; }
+    ReportAll("スナック", made, ids.size(), failed);
+}
+
+void GetAllJara(MenuEntry *e) {
+    if (!IsSupportedBuild()) return;
+    for (;;) {
+        const int r = Keyboard("全ジャラ入手", {"実行する", "ジャラレベルを変える（今 " + std::to_string(sGetLevel) + "）"}).Open();
+        if (r == 0) RunAllJara();
+        if (r != 1) return;
+        Keyboard kb("ジャラレベル（1〜10）");
+        kb.IsHexadecimal(false);
+        u32 v = sGetLevel;
+        if (kb.Open(v, v) < 0) continue;
+        sGetLevel = v < 1 ? 1 : v > 10 ? 10 : v;
+        AllJaraName(e);
+    }
+}
+
+void GetAllSnack(MenuEntry *e) {
+    if (!IsSupportedBuild()) return;
+    for (;;) {
+        const int r = Keyboard("全スナック入手", {"実行する", "きずなを変える（今 ♡" + HalfText(sGetHearts) + "）"}).Open();
+        if (r == 0) RunAllSnack();
+        if (r != 1) return;
+        float v = sGetHearts / 2.0f;
+        if (Keyboard("きずな（0〜7、0.5刻み）").Open(v, v) < 0) continue;
+        sGetHearts = !(v > 0.0f) ? 0 : v >= 7.0f ? 14 : static_cast<u32>(v * 2.0f + 0.5f);
+        AllSnackName(e);
+    }
+}
+
 // ---- 全部MAX ----
 void AllMax(MenuEntry *e) {
     if (!IsSupportedBuild() || !e->IsActivated()) return;
@@ -414,9 +557,9 @@ MenuEntry *MakeUseKeep(const std::string &name, u32 site, u32 orig, bool viaB, s
 
 } // namespace
 
-// 説明文（note）に「個」「数」を入れない: CTRPF 0.7.4 の説明文の折り返し（TextBox::_GetTextInfos）が、「個」を含む説明文で
-// メモリを使い切って abort する（実機: 説明文に「個数」がある 4 項目だけ、カーソルを合わせると毎回落ちた）。
-// 名前の「個」（一覧の描画）は問題ない
+// 説明文（note）の注意: CTRPF 0.7.4 の折り返し（TextBox::_GetTextInfos）は、改行か空白の手前までの幅が枠とぴったり同じだと、
+// 同じ行を足し続けてメモリを使い切る（エミュレーターで再現）。以前、実機で「個数」を含む 4 項目が落ちたのも、これだと思われる。
+// 文字の種類は関係ない。1 行を枠（全角 約25字）より十分短くするか、改行を入れない
 void AddItemEntries(CTRPluginFramework::MenuFolder *f) {
     *f += new MenuEntry("全部MAX", AllMax, "ギラン 99999999・全アイテム 999・全素材 999・CP 999999 を書き続ける");
 
@@ -491,6 +634,20 @@ MenuEntry *CreateGetSnackEntry() {
     return new MenuEntry("スナック入手", nullptr, GetSnack,
                          "一覧から選んだスナックを手持ちに追加する（ボスも）。Bで閉じるまで続けて選べる。\n"
                          "ボスは「設定」の「ボス技・ボススナック保存」がONの間だけ残る（入手すると自動でON）");
+}
+
+MenuEntry *CreateGetAllJaraEntry() {
+    MenuEntry *e = new MenuEntry("全ジャラ入手", nullptr, GetAllJara,
+                                 Utils::Format("全てのジャラを1個ずつ入手します。\n%u個の空きを空けておいてください", (unsigned)kJaraTotal));
+    AllJaraName(e);
+    return e;
+}
+
+MenuEntry *CreateGetAllSnackEntry() {
+    MenuEntry *e = new MenuEntry("全スナック入手", nullptr, GetAllSnack,
+                                 Utils::Format("全てのスナックを一体ずつ入手します。\n%u体の空きを空けておいてください", (unsigned)kSnackTotal));
+    AllSnackName(e);
+    return e;
 }
 
 } // namespace SW

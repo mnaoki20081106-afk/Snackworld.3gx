@@ -191,6 +191,7 @@ static void InitMenu(PluginMenu &menu) {
     *jara += sw::CreateBulkJaraEntry("全ジャラブレイク変更", 3);
     *jara += sw::CreateBulkJaraEntry("全おまけパワー1変更", 4);
     *jara += sw::CreateBulkJaraEntry("全おまけパワー2変更", 5);
+    *jara += CreateGetAllJaraEntry();
     menu += jara;
 
     // ===== スナック =====
@@ -204,6 +205,7 @@ static void InitMenu(PluginMenu &menu) {
     *snack += new MenuEntry("ボススナックの大きさ補正", BossScaleFix,
                             "ゲームの元データで小さく出るボスのスナックを元の大きさにする。\n"
                             "聖王デミグラス 0.5 → 1.0、ヴァンパイア・地獄のジョーカー 0.85 → 1.0。OFF で元に戻す");
+    *snack += CreateGetAllSnackEntry();
     menu += snack;
 
     // ===== アイテム =====

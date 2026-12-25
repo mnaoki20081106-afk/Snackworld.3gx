@@ -99,6 +99,8 @@ u32 AllocHookCave(u32 bytes);
 void AddItemEntries(CTRPluginFramework::MenuFolder *folder);
 MenuEntry *CreateGetJaraEntry();   // ジャラ入手（⚙️）
 MenuEntry *CreateGetSnackEntry();  // スナック入手（⚙️）
+MenuEntry *CreateGetAllJaraEntry();   // 全ジャラ入手（⚙️）
+MenuEntry *CreateGetAllSnackEntry();  // 全スナック入手（⚙️）
 MenuEntry *MakePatchEntry(const std::string &name, u32 address, std::initializer_list<u32> words,
                           const std::string &note = "");
 
