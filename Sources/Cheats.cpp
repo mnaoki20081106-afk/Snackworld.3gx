@@ -29,6 +29,9 @@ void SetEntrySuffix(MenuEntry *entry, const std::string &suffix) {
     entry->Name() = suffix.empty() ? it->second : (it->second + " (" + suffix + ")");
 }
 
+// 水色で書いて、0x18（CTRPF の色を元に戻す）で閉じる。後ろの ")" は通常の色になる
+std::string Cyan(const std::string &t) { return (Color(0x66, 0xD9, 0xFF) << t) + "\x18"; }
+
 static u32 FloatBits(float f) {
     u32 u;
     std::memcpy(&u, &f, sizeof(u));

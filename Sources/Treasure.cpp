@@ -40,8 +40,6 @@ u32 RewardArray() {
     return obj + kRewardIds;
 }
 
-// 水色で書いて、0x18（CTRPF の色を元に戻す）で閉じる。後ろの ")" は通常の色になる
-std::string Cyan(const std::string &t) { return (Color(0x66, 0xD9, 0xFF) << t) + "\x18"; }
 std::string Unset() { return Cyan("設定必要"); }
 
 void SlotFunc(MenuEntry *e) {

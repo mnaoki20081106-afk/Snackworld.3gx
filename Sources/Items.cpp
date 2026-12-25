@@ -124,7 +124,7 @@ void ValueFunc(MenuEntry *e) {
 void ValueMenu(MenuEntry *e) {
     auto *a = reinterpret_cast<ValueArg *>(e->GetArg());
     if (!AskNumber(a->title, a->maxV, a->value)) return;
-    SetEntrySuffix(e, std::to_string(a->value) + a->unit);
+    SetEntrySuffix(e, Cyan(std::to_string(a->value) + a->unit));
     SetGearConfigured(e);
 }
 
@@ -132,7 +132,7 @@ MenuEntry *MakeValueEntry(const std::string &name, void (*write)(u32), u32 def, 
                           const std::string &note) {
     MenuEntry *e = AsGearCheck(new MenuEntry(name, ValueFunc, ValueMenu, note));
     e->SetArg(new ValueArg{write, def, maxV, name, unit});
-    SetEntrySuffix(e, std::to_string(def) + unit);
+    SetEntrySuffix(e, Cyan(std::to_string(def) + unit));
     return e;
 }
 
@@ -341,7 +341,7 @@ struct UseKeep {
     std::vector<u32> keepBody;  // 減らない のケーブ（空なら site に keepDirect を直接書く）
     u32 keepDirect;
     u32 maxV;
-    std::string title, unit;
+    std::string name;           // 「○○使用後」。後ろに設定（減らない / ○○個）を水色で付ける
     u32 useCave = 0, keepCave = 0;
     bool keep = true;           // 起動時は「減らない」
     bool applied = false;
@@ -376,40 +376,39 @@ void UseKeepFunc(MenuEntry *e) {
     }
 }
 
-void UseKeepSuffix(MenuEntry *e, const UseKeep *u) {
-    SetEntrySuffix(e, u->keep ? std::string("減らない") : "使用後 " + std::to_string(u->useBody[u->valueIdx]) + u->unit);
+void UseKeepName(MenuEntry *e, const UseKeep *u) {
+    e->Name() = u->name + Cyan(u->keep ? std::string("減らない") : std::to_string(u->useBody[u->valueIdx]) + "個");
 }
 
 void UseKeepMenu(MenuEntry *e) {
     auto *u = reinterpret_cast<UseKeep *>(e->GetArg());
     const u32 cur = u->useBody[u->valueIdx];
     // キーボードの文に「個」を入れない（下の AddItemEntries の注意と同じ理由）
-    Keyboard kb(u->title, {"減らない", "使用後 この値にする（今 " + std::to_string(cur) + "）"});
+    const std::string title = u->name + "○○";
+    Keyboard kb(title, {"減らない", "使用後 この値にする（今 " + std::to_string(cur) + "）"});
     const int r = kb.Open();
     if (r < 0) return;
     if (r == 0) {
         u->keep = true;
     } else {
         u32 v = cur;
-        if (!AskNumber(u->title, u->maxV, v)) return;
+        if (!AskNumber(title, u->maxV, v)) return;
         u->useBody[u->valueIdx] = v;
         u->keep = false;
     }
-    UseKeepSuffix(e, u);
+    UseKeepName(e, u);
     SetGearConfigured(e);
     if (e->IsActivated() && IsSupportedBuild()) ApplyUseKeep(u);   // ON 中なら今すぐ切り替え
 }
 
 MenuEntry *MakeUseKeep(const std::string &name, u32 site, u32 orig, bool viaB, std::vector<u32> useBody, int valueIdx,
-                       std::vector<u32> keepBody, u32 keepDirect, u32 maxV, const std::string &unit, const std::string &note) {
-    std::string title = name;   // キーボードの文に「個」を入れない
-    for (size_t p; (p = title.find("個")) != std::string::npos;) title.erase(p, std::string("個").size());
-    auto *u = new UseKeep{site, orig, viaB, std::move(useBody), valueIdx, std::move(keepBody), keepDirect, maxV, title, unit};
+                       std::vector<u32> keepBody, u32 keepDirect, u32 maxV, const std::string &note) {
+    auto *u = new UseKeep{site, orig, viaB, std::move(useBody), valueIdx, std::move(keepBody), keepDirect, maxV, name};
     u->useCave = AllocHookCave(u->useBody.size() * 4);
     if (!u->keepBody.empty()) u->keepCave = AllocHookCave(u->keepBody.size() * 4);
     MenuEntry *e = AsGearCheck(new MenuEntry(name, UseKeepFunc, UseKeepMenu, note));
     e->SetArg(u);
-    UseKeepSuffix(e, u);
+    UseKeepName(e, u);
     return e;
 }
 
@@ -423,7 +422,7 @@ void AddItemEntries(CTRPluginFramework::MenuFolder *f) {
 
     // ---- ギラン ----
     *f += MakeValueEntry("ギラン数変更", WriteMoney, item::MoneyMax, item::MoneyMax, "", "ON の間この額にする。額は歯車から");
-    *f += MakeUseKeep("ギラン使用後○○", item::MoneySite, item::MoneyOrig, false,
+    *f += MakeUseKeep("ギラン使用後", item::MoneySite, item::MoneyOrig, false,
                       {0xE59F1004,            // ldr  r1,[pc,#4]   増減のかわりに設定値
                        0xE1B01001,            // movs r1,r1        後の bmi 用にフラグを立てる（元は adds）
                        0xE12FFF1E,            // bx   lr
@@ -433,19 +432,19 @@ void AddItemEntries(CTRPluginFramework::MenuFolder *f) {
                        0xB3A01000,            // movlt r1,#0       減る分は 0 にする
                        0xE0911002,            // adds  r1,r1,r2    元の命令
                        0xE12FFF1E},           // bx    lr
-                      0, item::MoneyMax, "",
+                      0, item::MoneyMax,
                       "歯車で選ぶ:\n・減らない: 増える分はそのまま、減る分は無視\n・使用後: 増減したあと、この額になる");
 
     // ---- アイテム / 素材 ----
     *f += MakeValueEntry("全アイテム数変更", WriteItems, 99, item::CountMax, "個", "ON の間この値にする。値は歯車から");
     *f += MakeValueEntry("全素材数変更", WriteMaterials, 99, item::CountMax, "個", "ON の間この値にする。値は歯車から");
-    MenuEntry *itemUse = MakeUseKeep("アイテム使用後○○個", item::ItemSite, item::ItemOrig, false,
+    MenuEntry *itemUse = MakeUseKeep("アイテム使用後", item::ItemSite, item::ItemOrig, false,
                       {0xE59F1000,            // ldr r1,[pc,#0]    使った後の個数 = 設定値
                        0xE12FFF1E,            // bx  lr
                        item::CountMax},
                       2,
                       {}, 0xE1A01001,         // 減らない: site を mov r1,r1 に
-                      item::CountMax, "個",
+                      item::CountMax,
                       "歯車で選ぶ:\n・減らない: 使っても減らない\n・使用後: 使ったあとこの値になる");
     {
         auto *u = reinterpret_cast<UseKeep *>(itemUse->GetArg());
@@ -456,7 +455,7 @@ void AddItemEntries(CTRPluginFramework::MenuFolder *f) {
 
     // ---- カルボナーラポイント ----
     *f += MakeValueEntry("カルボナーラポイント(CP)変更", WriteCp, item::CpMax, item::CpMax, "", "ON の間この CP にする。値は歯車から");
-    MenuEntry *cp = MakeUseKeep("カルボナーラポイント使用後○○", item::CpSite, item::CpOrig, true,
+    MenuEntry *cp = MakeUseKeep("カルボナーラポイント使用後", item::CpSite, item::CpOrig, true,
                       {0xE59F2004,            // ldr  r2,[pc,#4]   増減後の CP = 設定値
                        0xE1B02002,            // movs r2,r2        後の movmi / bmi 用（元は adds）
                        0,                     // b    0x3F5948（下で埋める）
@@ -466,7 +465,7 @@ void AddItemEntries(CTRPluginFramework::MenuFolder *f) {
                        0xB3A01000,            // movlt r1,#0
                        0xE0922001,            // adds  r2,r2,r1   元の命令
                        0},                    // b     0x3F5948（下で埋める）
-                      0, item::CpMax, "",
+                      0, item::CpMax,
                       "歯車で選ぶ:\n・減らない: 増える分はそのまま、減る分は無視\n・使用後: 増減したあと、この値になる");
     {
         auto *u = reinterpret_cast<UseKeep *>(cp->GetArg());
