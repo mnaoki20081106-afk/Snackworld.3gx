@@ -73,7 +73,7 @@ static void FlagToggle(MenuEntry *entry, PatchSet &set, bool &state, u32 flag) {
 }
 
 // 一度だけ実行してエントリを切る
-static bool RunOnce(MenuEntry *entry) {
+bool RunOnce(MenuEntry *entry) {
     if (!entry->IsActivated())
         return false;
     entry->Disable();
@@ -470,18 +470,6 @@ void InfiniteDrink(MenuEntry *entry) {
         RefillU16(0x295C);
 }
 
-static void EndMission(bool clear) {
-    u32 mgr = GetBattleManager(), flags = 0;
-    if (mgr == 0 || !Process::Read32(mgr + 0x28, flags))
-        return;
-    flags = clear ? (flags | 0x40) : (flags & ~0x40u);
-    Process::Write32(mgr + 0x28, flags);
-    Process::Write8(mgr + 0x150, 2);
-}
-
-void MissionClear(MenuEntry *entry) { if (RunOnce(entry)) EndMission(true); }
-void MissionFail(MenuEntry *entry)  { if (RunOnce(entry)) EndMission(false); }
-
 // ---------------------------------------------------------------------------
 // プレイヤー
 // ---------------------------------------------------------------------------
@@ -562,20 +550,6 @@ void SnackStatusMenu(MenuEntry *entry) {
     }
     SetEntrySuffix(entry, std::to_string(v));
     OSD::Notify(Utils::Format("Snack stats -> %u", v));
-}
-
-void AllMissionsClear(MenuEntry *entry) {
-    if (!RunOnce(entry))
-        return;
-    for (u32 i = 0; i < 4; i++)
-        Process::Write32(Addr::Missions + i * 4, 0xFFFFFFFF);
-}
-
-void StorySkip(MenuEntry *entry) {
-    if (!RunOnce(entry))
-        return;
-    for (u32 i = 0; i < 3; i++)
-        Process::Write32(Addr::Story + i * 4, 0xFFFFFFFF);
 }
 
 // フェアリポンを開いたときの遷移先 0x3F8FE0 (元 0x7E4)
@@ -818,7 +792,7 @@ void TouchWarp(MenuEntry *entry) {
 }
 
 // ---------------------------------------------------------------------------
-// ステータス強化（自分のキャラ +オフセット に毎フレーム書く。元はキャラ更新 0x4CDE54 フックのコード）
+// 能力値（自分のキャラ +オフセット に毎フレーム書く。元はキャラ更新 0x4CDE54 フックのコード）
 // ---------------------------------------------------------------------------
 static void CharaFloat(MenuEntry *entry, u32 offset, float value) {
     if (!IsSupportedBuild() || !entry->IsActivated())
@@ -828,13 +802,8 @@ static void CharaFloat(MenuEntry *entry, u32 offset, float value) {
         Process::WriteFloat(chara + offset, value);
 }
 
-void FastRecovery(MenuEntry *entry)     { CharaFloat(entry, 0xC8, 1000000.0f); }
-void FastAttack(MenuEntry *entry)       { CharaFloat(entry, 0xC0, 600.0f); }
 void HighCritRate(MenuEntry *entry)     { CharaFloat(entry, 0xA8, 1000.0f); }
 void HighCritPower(MenuEntry *entry)    { CharaFloat(entry, 0xAC, 1000.0f); }
-void HighShootChance(MenuEntry *entry)  { CharaFloat(entry, 0xA4, 1000000.0f); }
-void HighDropRate(MenuEntry *entry)     { CharaFloat(entry, 0x9C, 9999999.0f); }
-void FastExp(MenuEntry *entry)          { CharaFloat(entry, 0x94, 1000.0f); }
 void FastSnackBar(MenuEntry *entry)     { CharaFloat(entry, 0xB4, 1000000.0f); }
 
 // 全ての敵が向かって来る: キャラ更新 0x4CDE54（元 str r0,[sp]）で [r5+0x11] |= 2

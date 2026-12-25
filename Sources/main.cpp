@@ -126,14 +126,6 @@ static void InitMenu(PluginMenu &menu) {
                             "「通常攻撃斬撃になる」も一緒にONにしてください。周りの敵を切り刻みます。");
     *battle += skill;
 
-    MenuFolder *stat = new MenuFolder("ステータス強化");
-    *stat += new MenuEntry("回復速度上昇", FastRecovery);
-    *stat += new MenuEntry("攻撃速度上昇", FastAttack);
-    *stat += new MenuEntry("シュートチャンスが非常に高くなる", HighShootChance);
-    *stat += new MenuEntry("敵が高確率でアイテムを落とす", HighDropRate);
-    *stat += new MenuEntry("EXP高速UP", FastExp);
-    *battle += stat;
-
     MenuFolder *bsnack = new MenuFolder("スナック");
     *bsnack += MakePatchEntry("スナック呼び出し無限", 0x004BA538, {0xE3A0044F, 0xEE000A10}, "帰った後、待たずにまた呼べる。OFFで元に戻す");
     *bsnack += MakePatchEntry("スナック呼び出し時間減らない", 0x004BA52C, {0x1A00002F}, "呼び出している間の残り時間が減らない。OFFで元に戻す");
@@ -161,9 +153,11 @@ static void InitMenu(PluginMenu &menu) {
     MenuFolder *mission = new MenuFolder("ミッション");
     *mission += new MenuEntry("ミッション強制クリア", MissionClear, "一度だけ実行");
     *mission += new MenuEntry("ミッション強制失敗", MissionFail, "一度だけ実行");
-    *mission += MakeHookEntry("クエストクリア後即脱出", 0x004AB4B4, {0xE3A0C000, 0xE58DC008, 0xE12FFF1E});
+    *mission += MakeHookEntry("クエストクリア後即脱出", 0x004AB4B4, {0xE3A0C5F7, 0xE58DC008, 0xE12FFF1E});
     *mission += new MenuEntry("全ミッションクリア", AllMissionsClear, "一度だけ実行。セーブデータに残るので注意");
-    *mission += new MenuEntry("ストーリースキップ", StorySkip, "一度だけ実行。セーブデータに残るので注意");
+    *mission += new MenuEntry("ストーリースキップ", StorySkip,
+                              "一度だけ実行。日記の画面が開くので、書くとストーリークリア。\n"
+                              "開かない時は自分で日記を書いてもOK。セーブデータに残るので注意");
     *battle += mission;
 
     MenuFolder *treasure = new MenuFolder("お宝ハック");
@@ -257,6 +251,7 @@ static void InitMenu(PluginMenu &menu) {
     JpFlickTapCycle = [] { return flickTap->IsActivated(); };
     menu += settings;
     menu.Callback(BossKillTick);
+    menu.Callback(StorySkipTick);
     BossKeepInit(bossKeep);   // エントリの Enable は使わない（CTRPFData.bin の ON 保存に載せない）
 }
 

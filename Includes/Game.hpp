@@ -56,8 +56,6 @@ namespace Addr {
     constexpr u32 Items     = 0x0BE84858; // 0x4D 件 × 0x10
     constexpr u32 Materials = 0x0BE850B8; // 0xDF 件 × 0x10
     constexpr u32 Snacks    = 0x0C37A500; // 0x12B 件 × 0x60
-    constexpr u32 Missions  = 0x0BE9338C;
-    constexpr u32 Story     = 0x0BE921F4;
 }
 
 // 対応ビルドか
