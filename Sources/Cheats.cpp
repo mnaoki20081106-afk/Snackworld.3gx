@@ -745,7 +745,7 @@ static const ShrineHook kShrineHooks[] = { // 中継: 0x79251C〜0x79253B（aggr
     {0x004E1C88, MakeBL(0x004E1C88, 0x004DCEB0), 0x00792534, sw_shrine_tick,  true},
     {0x004E7318, MakeBL(0x004E7318, 0x00494754), 0x00792EE4, sw_shrine_swing, true},
 };
-static bool InstallShrine(void) {
+bool InstallShrine(void) {
     static bool done = false;
     if (done)
         return true;
@@ -910,16 +910,6 @@ void WorldGlitch(MenuEntry *entry) {
         Process::Write32(0x00858540, original);
         saved = false;
     }
-}
-
-// ボス座標移動: Cスティックでボスの座標（固定ヒープ 0x0BF44A34 X / 0x0BF44A3C Z）を動かす
-void BossMove(MenuEntry *entry) {
-    if (!IsSupportedBuild() || !entry->IsActivated())
-        return;
-    if (Controller::IsKeyDown(Key::CStickRight)) AddFloat(0x0BF44A34, 11.0f);
-    if (Controller::IsKeyDown(Key::CStickLeft))  AddFloat(0x0BF44A34, -11.0f);
-    if (Controller::IsKeyDown(Key::CStickDown))  AddFloat(0x0BF44A3C, 11.0f);
-    if (Controller::IsKeyDown(Key::CStickUp))    AddFloat(0x0BF44A3C, -11.0f);
 }
 
 // 攻撃効かない: [0x0BFE4ED8] + 0x524 = 0x800（固定ヒープのポインタ、未検証）
@@ -1144,34 +1134,5 @@ MenuEntry *MakePlaceholder(const std::string &name, const std::string &note) {
 void SnackCallMax(MenuEntry *entry) {
     if (IsSupportedBuild() && entry->IsActivated())
         Process::WriteFloat(0x0C202A44, 360.0f);
-}
-
-// ---------------------------------------------------------------------------
-// ボスしぬHP0（未検証）: 自分以外のキャラで最大HPが一番大きいものの HP を 0 にする。一度だけ実行
-// ---------------------------------------------------------------------------
-void BossKill(MenuEntry *entry) {
-    if (!RunOnce(entry))
-        return;
-    u32 mgr = GetBattleManager(), player = GetPlayerRecord();
-    if (mgr == 0)
-        return;
-    using GetCharaFn = u32 (*)(u32, u32);
-    u32 best = 0, bestMax = 0;
-    for (u32 i = 0; i < 42; i++) {
-        u32 rec = mgr + 0x18160 + i * 0xA70;
-        u16 idx = 0;
-        if (rec == player || !Process::Read16(rec, idx) || idx == 0xFFFF)
-            continue;
-        u32 chara = reinterpret_cast<GetCharaFn>(Addr::FnGetChara)(mgr + 0x35050, rec + 8);
-        u32 maxHp = 0;
-        if (chara == 0 || !Process::CheckAddress(chara) || !Process::Read32(chara + 0x60, maxHp))
-            continue;
-        if (maxHp > bestMax && maxHp < 100000000) {
-            bestMax = maxHp;
-            best = chara;
-        }
-    }
-    if (best)
-        Process::Write32(best + 0x196C, 0);
 }
 } // namespace SW

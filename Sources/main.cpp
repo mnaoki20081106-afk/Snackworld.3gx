@@ -148,8 +148,8 @@ static void InitMenu(PluginMenu &menu) {
     *battle += bsnack;
 
     MenuFolder *boss = new MenuFolder("ボス");
-    *boss += new MenuEntry("ボス座標移動", BossMove, "Cスティックでボスを動かす");
-    *boss += new MenuEntry("ボス即死亡", BossKill, "未検証。自分以外で最大HPが一番大きいキャラのHPを0にする。一度だけ実行");
+    *boss += new MenuEntry("ボス座標移動", BossMove, "Cスティックでボスを動かす。ボスがいなければ最大HPが一番大きい敵");
+    *boss += new MenuEntry("ボス即死亡", BossKill, "戦闘中にONで発動。倒すと自動でOFF。ボスがいなければ最大HPが一番大きい敵");
     *battle += boss;
 
     MenuFolder *mission = new MenuFolder("ミッション");

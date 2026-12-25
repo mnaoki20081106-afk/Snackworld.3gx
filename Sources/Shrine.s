@@ -11,7 +11,7 @@
 .align 2
 .equ ST,0x8b8400
 .equ IDV,0x4d5a5600        @ 見た目の斬撃の ID（+0〜15）
-.equ IDD,0x4d5a5644        @ ダメージの ID
+.equ IDD,0x4d5a5644        @ ダメージの ID（+1 = ボス即死亡。Boss.cpp）
 .global sw_shrine_swing,sw_shrine_cap,sw_shrine_tick,sw_shrine_hit,sw_shrine_dmg
 @ 0x5C7BF8 の push の代わり（r1 = 要求）
 sw_shrine_cap:
@@ -263,6 +263,8 @@ sw_shrine_hit:
  ldr r1,[r4]
  ldr r12,=IDD
  cmp r1,r12
+ addne r12,r12,#1
+ cmpne r1,r12
  ldreqb r12,[r6,#0x28]     @ イベント中はそのまま
  tsteq r12,#8
  bne f_4b64e0
@@ -273,6 +275,9 @@ sw_shrine_hit:
  ldr r2,=0x1999999a        @ 1/10
  umull r3,r0,r1,r2
  add r0,r0,#1
+ ldr r2,[r4]
+ tst r2,#1
+ movne r0,r1               @ ボス即死亡は最大HPの分
  str r0,[sp,#0x48]
  mov r0,#1
  str r0,[sp,#0x10]         @ 無敵を見ない技の扱い

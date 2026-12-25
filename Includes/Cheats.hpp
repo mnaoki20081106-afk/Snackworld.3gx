@@ -90,6 +90,7 @@ MenuEntry *MakeFairyponEntry();
 // まだ作っていないコード
 MenuEntry *MakePlaceholder(const std::string &name, const std::string &note = "");
 void SnackCallMax(MenuEntry *entry);
+bool InstallShrine(void);   // ダメージの素通し（0x4B64DC）を含む。一度入れたら外さない
 void BossKill(MenuEntry *entry);
 
 // ROM パッチのエントリを作る（ON で当てて OFF で戻す）
