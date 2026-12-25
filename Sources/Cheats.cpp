@@ -796,18 +796,34 @@ void RevealMap(MenuEntry *entry) {
 void RevealChests(MenuEntry *entry) { PatchToggle(entry, sChestSet, sChestOn); }
 void RevealTraps(MenuEntry *entry)  { PatchToggle(entry, sTrapSet, sTrapOn); }
 
-// タッチワープ: 戦闘の毎フレーム 0x4E1D14（bl 0x4AFC20）→ 中継 0x7924D8〜0x7924DF → Sources/Warp.s。中継は OFF でも残す
+// タッチワープ → 中継 0x7924D8〜0x7924F7 → Sources/Warp.s。中継は OFF でも残す
+//   0x4E1D14（bl 0x4AFC20）戦闘の毎フレーム。残り3つは、ゲームのボタン・メニューの処理が動いた印を付けて、そのタッチではワープしない
+//   0x6A61E8（bl 0x1364C0）画面の部品の処理、0x664AA4（bl 0x6A62BC）メニューの項目の決定、0x4FEB08（mov r0, r8）戦闘の下画面のボタン
 extern "C" void sw_touch_warp();
+extern "C" void sw_warp_part();
+extern "C" void sw_warp_item();
+extern "C" void sw_warp_button();
+extern "C" u32  sw_warp_state[5];
 static constexpr u32 kWarpRelayAddr = 0x007924D8;
-static CodePatch sWarpRelay(kWarpRelayAddr, {0xE51FF004, reinterpret_cast<u32>(&sw_touch_warp)});
+static CodePatch sWarpRelay(kWarpRelayAddr, {0xE51FF004, reinterpret_cast<u32>(&sw_touch_warp),
+                                             0xE51FF004, reinterpret_cast<u32>(&sw_warp_part),
+                                             0xE51FF004, reinterpret_cast<u32>(&sw_warp_item),
+                                             0xE51FF004, reinterpret_cast<u32>(&sw_warp_button)});
 static CodePatch sWarpHook(0x004E1D14, {MakeBL(0x004E1D14, kWarpRelayAddr)});
-static PatchSet  sWarpSet{&sWarpHook};
+static CodePatch sWarpPart(0x006A61E8, {MakeBL(0x006A61E8, kWarpRelayAddr + 8)});
+static CodePatch sWarpItem(0x00664AA4, {MakeBL(0x00664AA4, kWarpRelayAddr + 16)});
+static CodePatch sWarpButton(0x004FEB08, {MakeB(0x004FEB08, kWarpRelayAddr + 24)});
+static PatchSet  sWarpSet{&sWarpPart, &sWarpItem, &sWarpButton, &sWarpHook};
 static bool      sWarpOn = false;
 void TouchWarp(MenuEntry *entry) {
     if (!IsSupportedBuild())
         return;
-    if (entry->IsActivated() && !sWarpOn && !sWarpRelay.Apply())
-        return;
+    if (entry->IsActivated() && !sWarpOn) {
+        if (!sWarpRelay.Apply())
+            return;
+        for (u32 &v : sw_warp_state)
+            v = 0;
+    }
     PatchToggle(entry, sWarpSet, sWarpOn);
 }
 

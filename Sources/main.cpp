@@ -60,7 +60,8 @@ static void InitMenu(PluginMenu &menu) {
                          {Hotkey(Key::B, "水平移動の修飾キー（＋十字キー）"), Hotkey(Key::ZR, "上昇"),
                           Hotkey(Key::ZL, "下降")});
     *move += new MenuEntry("タッチワープ", TouchWarp,
-                           "ダンジョンで、下画面の地図をタッチした場所の床にワープする。\n"
+                           "ダンジョンで、下画面の地図をタッチした場所の床に、指を離すとワープする。\n"
+                           "ボタンやメニューの操作ではワープしない。\n"
                            "床がない場所は、今と同じ高さ");
     *move += new MenuEntry("低速落下", SlowFall);
     *move += new MenuEntry("壁貫通", WallThrough, "OFFで元に戻す");
