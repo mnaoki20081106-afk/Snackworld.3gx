@@ -3,6 +3,9 @@
 #include "Game.hpp"
 #include "Patch.hpp"
 #include "MenuStyle.hpp"
+#include "Editor.hpp"
+#include "JaraEditor.hpp"
+#include "SnackEditor.hpp"
 #include <string>
 #include <vector>
 
@@ -231,6 +234,109 @@ void GetAllKeyItems(MenuEntry *) {
     MessageBox(Utils::Format("新しく入手: だいじなもの %u 種類", (unsigned)made))();
 }
 
+// ---- ジャラ / スナックを選んで入手（ゲームが報酬を渡すときと同じ関数。0x56E218 のプレゼントの受け取り） ----
+using CanGetFn = u32 (*)(u32 id, u32 count);                              // 空きがあれば 0 以外
+using GetItemFn = u32 (*)(u32 id, u32 count);                             // → ハンドル。ワザ・ブレイク・おまけ・色もゲームが決める
+const CanGetFn  GameCanGet  = reinterpret_cast<CanGetFn>(0x00679FF8);
+const GetItemFn GameGetItem = reinterpret_cast<GetItemFn>(0x0067C53C);
+
+constexpr u32 SnackGlobal = 0x00804CD0;   // [[G]+0x10] = スナックの入れ物
+constexpr u32 PartyGlobal = 0x00804CD8;   // [[G]+0x10] = 編成（+0xEC: 組 0 = おとも 4 枠、組 1 = 一覧 319 枠）
+constexpr u32 CharaGlobal = 0x00804D78;   // [[G]+0x10] = キャラのマスター
+constexpr u32 SnackCat    = 6;
+struct SnackOpt {                         // 0x3DEDE8 の第 3 引数（中身は 0x56E218 と同じ。組だけ 1 = 一覧に固定）
+    u8 group = 1, z1 = 0, z2 = 0, z3 = 0, from = 0, pad[3] = {};
+    u32 source = 0;
+    u8 variant = 0, kizuna = 0xFF, end[2] = {};
+};
+static_assert(sizeof(SnackOpt) == 0x10);
+using CharaRecFn  = u32 (*)(u32 id);
+using GroupFullFn = u32 (*)(u32 groups, u32 group, u32 add, u32 a, u32 b); // 0 = 空きあり
+using CanBeFn     = u32 (*)(u32 id, u32 cat);                              // 仲間にできる印
+using GetSnackFn  = u32 (*)(u32 cat, u32 id, SnackOpt *opt);               // → ハンドル
+const CharaRecFn  GameCharaRec  = reinterpret_cast<CharaRecFn>(0x003DCE6C);
+const GroupFullFn GameGroupFull = reinterpret_cast<GroupFullFn>(0x006E6094);
+const CanBeFn     GameCanBe     = reinterpret_cast<CanBeFn>(0x003DD1E0);
+const GetSnackFn  GameGetSnack  = reinterpret_cast<GetSnackFn>(0x003DEDE8);
+
+// 仲間にできる印が無い種類: 0x3DEDE8 の中と同じ順に、作る → 一覧に入れる → 仕上げ
+u32 MakeSnack(u32 box, u32 party, u32 id, SnackOpt *opt) {
+    u32 h = 0;
+    if (reinterpret_cast<u32 (*)(u32, u32 *, u32, u32, u32)>(0x0044694C)(box, &h, SnackCat, id, 0) == 0) return 0;
+    if (reinterpret_cast<u32 (*)(u32, u32, SnackOpt *)>(0x0052239C)(party, h, opt) == 0) {
+        reinterpret_cast<void (*)(u32, u32)>(0x00444B04)(box, h);   // 入らなければ消す
+        return 0;
+    }
+    reinterpret_cast<u32 (*)(u32, u32)>(0x00445924)(box, h);
+    reinterpret_cast<void (*)(u32, u32, u32)>(0x004447E4)(box, h, 1);
+    const u32 order = reinterpret_cast<u32 (*)(u32)>(0x004495C4)(party);   // 入手順
+    reinterpret_cast<void (*)(u32, u32, u32)>(0x00444CCC)(box, h, order);
+    // レベルは主役のスナック（チャップ）に合わせる（0x3DF2A8）
+    const u32 lead = reinterpret_cast<u32 (*)(u32)>(0x0015912C)(party);
+    const u32 obj  = reinterpret_cast<u32 (*)(u32, u32)>(0x001685FC)(box, lead);
+    if (obj != 0) {
+        const u32 vt  = *reinterpret_cast<const u32 *>(obj);
+        const u32 rec = reinterpret_cast<u32 (*)(u32)>(*reinterpret_cast<const u32 *>(vt + 0x88))(obj);
+        const u32 lv  = rec != 0 ? *reinterpret_cast<const u8 *>(rec + 0xA) : 1;
+        reinterpret_cast<void (*)(u32, u32, u32)>(0x004468D8)(box, h, lv);
+    }
+    return h;
+}
+
+// ゲームのメモリ管理が使用中のところで止まっていたら、呼ぶと固まる。[[0x80474C]+0x58] > 0 が空いている印
+bool HeapFree() {
+    u32 heap = 0, lock = 0;
+    return Process::Read32(0x0080474C, heap) && heap != 0 && Process::Read32(heap + 0x58, lock) && static_cast<s32>(lock) > 0;
+}
+
+// 1 件渡す。出す文を返す
+std::string GiveJara(u32 id, const std::string &name) {
+    u32 inv = 0, db = 0;
+    if (!ReadBag(inv, db)) return "セーブを読み込んでから使ってください";
+    if (!HeapFree()) return "ゲームが処理中でした。もう一度実行してください";
+    if (GameCanGet(id, 1) == 0) return name + "\nは入手できません（持ち物がいっぱいか、ゲームのデータに無い）";
+    if (GameGetItem(id, 1) == 0) return name + "\nを入手できませんでした";
+    return name + "\nを入手しました";
+}
+
+std::string GiveSnack(u32 id, const std::string &name) {
+    u32 inv = 0, db = 0;
+    const u32 box = ReadObj(SnackGlobal), party = ReadObj(PartyGlobal);
+    if (!ReadBag(inv, db) || box == 0 || party == 0 || ReadObj(CharaGlobal) == 0) return "セーブを読み込んでから使ってください";
+    if (!HeapFree()) return "ゲームが処理中でした。もう一度実行してください";
+    if (GameCharaRec(id) == 0) return name + "\nは、ゲームのデータに無いので入手できません";
+    SnackOpt opt;
+    if (GameGroupFull(party + 0xEC, opt.group, 0, 0, 0) != 0) return "スナックがいっぱいで入手できません";
+    const u32 h = GameCanBe(id, SnackCat) != 0 ? GameGetSnack(SnackCat, id, &opt) : MakeSnack(box, party, id, &opt);
+    if (h == 0) return name + "\nを入手できませんでした";
+    return name + "\nを入手しました";
+}
+
+// 一覧から選ぶ → 入手、を B で閉じるまで繰り返す
+void GetJara(MenuEntry *) {
+    if (!IsSupportedBuild()) return;
+    static u32 last = 0;
+    std::string name;
+    for (;;) {
+        const bool ok = sw::PickJaraForReward(last, last, name, true);
+        sw::RestoreEditorMenuScreens();
+        if (!ok) return;
+        MessageBox(GiveJara(last, name))();
+    }
+}
+
+void GetSnack(MenuEntry *) {
+    if (!IsSupportedBuild()) return;
+    static u32 last = 0;
+    std::string name;
+    for (;;) {
+        const bool ok = sw::PickSnackForGet(last, last, name);
+        sw::RestoreEditorMenuScreens();
+        if (!ok) return;
+        MessageBox(GiveSnack(last, name))();
+    }
+}
+
 // ---- 全部MAX ----
 void AllMax(MenuEntry *e) {
     if (!IsSupportedBuild() || !e->IsActivated()) return;
@@ -387,6 +493,10 @@ void AddItemEntries(CTRPluginFramework::MenuFolder *f) {
     MenuFolder *get = new MenuFolder("強制入手");
     *get += new MenuEntry("全アイテム・全素材入手", nullptr, GetAllItems, "持っていない物も全部入手する。いくつにするかは実行するときに入力");
     *get += new MenuEntry("だいじなもの全部入手", nullptr, GetAllKeyItems, "持っていない物を1つずつ入手する。没データは入れない");
+    *get += new MenuEntry("ジャラ入手", nullptr, GetJara,
+                          "一覧から選んだジャラ・ドリンク・コロンを手持ちに追加する。Bで閉じるまで続けて選べる");
+    *get += new MenuEntry("スナック入手", nullptr, GetSnack,
+                          "一覧から選んだスナックを手持ちに追加する。Bで閉じるまで続けて選べる");
     *f += get;
 }
 

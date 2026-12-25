@@ -119,7 +119,8 @@ std::vector<std::pair<std::string, std::string>> JaraKindRows(u32 id)
 }
 
 // All kinds: jara.csv + live master DB entries the csv does not know.
-bool PickJaraKind(const JaraAccess &acc, u32 current, u32 &out)
+// get = true: 「ジャラ入手」用（題名と、データに無い種類の扱いだけ違う）
+bool PickJaraKind(const JaraAccess &acc, u32 current, u32 &out, bool get = false)
 {
     std::vector<MasterRec> master;
     acc.ListMaster(master);
@@ -138,10 +139,10 @@ bool PickJaraKind(const JaraAccess &acc, u32 current, u32 &out)
             GridCell g; g.id = m.id; g.tail = true; g.search = FoldForSearch(Hex8(m.id) + " 未登録"); cells.push_back(g);
         }
     GridSpec sp;
-    sp.title = "ジャラ変更：変更先の種類を選ぶ";
+    sp.title = get ? "ジャラ入手：入手する種類を選ぶ" : "ジャラ変更：変更先の種類を選ぶ";
     sp.unit = "種";
     sp.subBar = true;
-    sp.fromName = JE(current) ? JaraDisplayName(JE(current)) : "未登録";
+    sp.fromName = get ? std::string("入手") : JE(current) ? JaraDisplayName(JE(current)) : "未登録";
     sp.tabs.assign(std::begin(kTypeTabs), std::end(kTypeTabs));
     sp.sorts = { "番号順", "ブランド順", "レア順", "種類順", "名前順" };
     GridHooks hk;
@@ -158,6 +159,10 @@ bool PickJaraKind(const JaraAccess &acc, u32 current, u32 &out)
     for (;;) {
         const GridResult r = RunGrid(sp, hk, cells, g_changeState, current);
         if (r.kind == GridResult::Cancel) return false;
+        if (get && !master.empty() && !inDb(r.id)) {
+            UiMessage("この種類は、ゲームのデータに無いので入手できません。");
+            continue;
+        }
         if (!master.empty() && !inDb(r.id)
             && !UiMessage("このIDは実行中のマスタDBにありません。\n書き込むとゲームが落ちることがあります。\n選びますか？", true))
             continue;
@@ -579,7 +584,7 @@ void BulkJara(JaraBulk what)
 }
 
 // ---- お宝ハック（Treasure.cpp）用 ----
-bool PickJaraForReward(u32 current, u32 &out, std::string &name)
+bool PickJaraForReward(u32 current, u32 &out, std::string &name, bool get)
 {
     EditorAssets &A = Assets();
     if (!EnsureEditorMemory()) return false;
@@ -587,7 +592,7 @@ bool PickJaraForReward(u32 current, u32 &out, std::string &name)
     JaraAccess acc;
     acc.Refresh();                                   // マスタDB（ListMaster）用。読めなくても表からは選べる
     Process::Pause();
-    const bool ok = PickJaraKind(acc, current, out);
+    const bool ok = PickJaraKind(acc, current, out, get);
     Process::Play();
     if (ok) name = A.t.jara.Find(out) ? JaraDisplayName(A.t.jara.Find(out)) : Hex8(out);
     ReleaseEditorMemory();
