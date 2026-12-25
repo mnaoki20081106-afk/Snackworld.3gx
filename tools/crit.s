@@ -13,7 +13,7 @@ crit:
   str r1,[r3]               @ +0 count
   ldr r1,[sp,#0x13C+0x18]
   str r1,[r3,#4]            @ +4 mgr arg
-  str r6,[r3,#8]            @ +8 attacker rec
+  str r6,[r3,#8]            @ +8 victim rec
   ldr r2,=0x8B8F08
   ldrb r2,[r2]
   cmp r2,#0
@@ -23,7 +23,7 @@ crit:
   cmp r0,#0
   beq out
   ldrsh r1,[r0]
-  ldrsh r2,[r6]
+  ldrsh r2,[r5,#4]          @ attacker idx (hit event +4; +0xC / r6 = victim)
   strh r1,[r3,#0x10]
   strh r2,[r3,#0x12]
   cmp r1,r2

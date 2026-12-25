@@ -64,20 +64,20 @@ static void InitMenu(PluginMenu &menu) {
                            "ダンジョンで、下画面の地図をタッチした場所の床に、指を離すとワープする。\n"
                            "ボタンやメニューの操作ではワープしない。\n"
                            "床がない場所は、今と同じ高さ");
-    *move += new MenuEntry("低速落下", SlowFall);
-    *move += new MenuEntry("壁貫通", WallThrough, "OFFで元に戻す");
     *move += WithOption(new MenuEntry("移動速度変更", MoveSpeed, MoveSpeedMenu, "移動速度の定数(0x636354)を変更。OFFで元に戻す。倍率は歯車から"), "×2.0");
+    *move += new MenuEntry("低速落下", SlowFall);
+    *move += new MenuEntry("空中歩行", AirWalk, "未検証");
     *move += MakeGameSpeedEntry();
+    *move += new MenuEntry("壁貫通", WallThrough, "OFFで元に戻す");
+    // 0x635938 で次の回避を出せるか調べ、出せなければ 0x635944 の bne で抜ける。その bne を消す
+    *move += MakePatchEntry("回避連打可能", 0x00635944, {0xE320F000}, "回避のモーションの途中でも、次の回避を出せる。OFFで元に戻す");
     *move += MakeFpsEntry();
     *move += new MenuEntry("視点切り替え", CameraSwitch, "OFFで元に戻す");
     *move += WithHotkeys(new MenuEntry("回転", Rotate, "Aを押している間、向きが回る"), {Hotkey(Key::A, "回転")});
-    *move += new MenuEntry("空中歩行", AirWalk, "未検証");
     *move += new MenuEntry("上画面真っ黒", BlackTopScreen);
     *move += new MenuEntry("下画面真っ黒", BlackBottomScreen);
     *move += MakePatchEntry("モーション変更", 0x004390D4, {0x50000000}, "OFFで元に戻す");
     *move += new MenuEntry("世界がバグる", WorldGlitch, "OFFで元に戻す");
-    // 0x635938 で次の回避を出せるか調べ、出せなければ 0x635944 の bne で抜ける。その bne を消す
-    *move += MakePatchEntry("回避連打可能", 0x00635944, {0xE320F000}, "回避のモーションの途中でも、次の回避を出せる。OFFで元に戻す");
     menu += move;
 
     // ===== バトル・ミッション =====
