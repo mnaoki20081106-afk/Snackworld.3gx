@@ -83,6 +83,68 @@ private:
 };
 
 // ---------------------------------------------------------------------------
+// 進み具合の画面（描くのは本体）。Mana.3gx と同じく、0.1 秒ごとに描き、速さは 0.5 秒ごとに測る。B でキャンセル
+// ---------------------------------------------------------------------------
+static bool HasProgress() { return gApiRaw->progressMagic == EXT_PROGRESS_MAGIC; }
+
+static void ShowStep(const std::string &line, u32 permille = 0) {
+    if (HasProgress()) HOST(progress, "アップデート", line.c_str(), (uint32_t)permille, "", "", 0);
+}
+
+static std::string KiB(u32 bytes) {
+    return Utils::Format("%lu.%lu KiB", (unsigned long)(bytes / 1024), (unsigned long)(bytes % 1024 * 10 / 1024));
+}
+
+class Progress {
+public:
+    Progress(const std::string &line, u32 total) : _line(line), _total(total) {
+        if (!HasProgress()) return;
+        _drawn = _measured = svcGetSystemTick();
+        Draw(0);
+    }
+    bool cancelled = false;
+
+    // curl から何度も呼ばれる。0 以外を返すと通信をやめる
+    static int Callback(void *self, curl_off_t, curl_off_t now, curl_off_t, curl_off_t) {
+        return static_cast<Progress *>(self)->Tick(static_cast<u32>(now));
+    }
+
+private:
+    static constexpr u64 kSecond = 268111856ULL;
+    int Tick(u32 now) {
+        if (!HasProgress()) return 0;
+        const u64 t = svcGetSystemTick();
+        if (t - _keys >= kSecond / 50) {
+            _keys = t;
+            if (HOST(cancelKey)) { cancelled = true; return 1; }
+        }
+        if (t - _measured >= kSecond / 2) {
+            _speed = now > _last ? static_cast<u32>((now - _last) * kSecond / (t - _measured)) : 0;
+            _last = now;
+            _measured = t;
+        }
+        if (t - _drawn >= kSecond / 10 || (now >= _total && !_full)) {
+            _full = now >= _total;
+            Draw(now);
+            _drawn = svcGetSystemTick();
+        }
+        return 0;
+    }
+    void Draw(u32 now) {
+        if (now > _total) now = _total;
+        const u32 rate = _total ? static_cast<u32>(static_cast<u64>(now) * 10000 / _total) : 0;   // 0.01%
+        const std::string size = KiB(now) + " / " + KiB(_total) +
+                                 Utils::Format(" (%lu.%02lu%%)", (unsigned long)(rate / 100), (unsigned long)(rate % 100));
+        const std::string speed = "速度: " + KiB(_speed) + "/秒";
+        HOST(progress, "アップデート", _line.c_str(), (uint32_t)(rate / 10), size.c_str(), speed.c_str(), 1);
+    }
+    std::string _line;
+    u32 _total, _last = 0, _speed = 0;
+    u64 _drawn = 0, _measured = 0, _keys = 0;
+    bool _full = false;
+};
+
+// ---------------------------------------------------------------------------
 // HTTP（libcurl + mbedTLS）
 // 証明書は GitHub 用のルート証明書を埋め込んで検証する
 // ---------------------------------------------------------------------------
@@ -127,7 +189,7 @@ static size_t WriteCallback(char *ptr, size_t size, size_t nmemb, void *userdata
     return len;
 }
 
-static CURLcode HttpGet(const std::string &url, Sink &sink, bool verify, long &status) {
+static CURLcode HttpGet(const std::string &url, Sink &sink, bool verify, long &status, Progress *progress = nullptr) {
     CURL *curl = curl_easy_init();
     if (curl == nullptr)
         return CURLE_FAILED_INIT;
@@ -140,6 +202,11 @@ static CURLcode HttpGet(const std::string &url, Sink &sink, bool verify, long &s
     curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 20L);
     curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, WriteCallback);
     curl_easy_setopt(curl, CURLOPT_WRITEDATA, &sink);
+    if (progress) {
+        curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
+        curl_easy_setopt(curl, CURLOPT_XFERINFOFUNCTION, &Progress::Callback);
+        curl_easy_setopt(curl, CURLOPT_XFERINFODATA, progress);
+    }
     if (verify) {
         curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 1L);
         curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 2L);
@@ -326,7 +393,8 @@ static bool ReplacePlugin(const std::string &newFile, std::string &error) {
 }
 
 // url を tmp にダウンロードして、サイズと SHA-256 を確かめてから dest に置き換える
-static bool DownloadVerified(const std::string &url, const std::string &dest, const std::string &sha256, u32 size,
+static constexpr const char *kCancelled = "キャンセルしました";
+static bool DownloadVerified(const std::string &line, const std::string &url, const std::string &dest, const std::string &sha256, u32 size,
                              bool verify, std::string &error) {
     const std::string tmp = dest + ".new";
     CURLcode res = CURLE_OK;
@@ -343,7 +411,8 @@ static bool DownloadVerified(const std::string &url, const std::string &dest, co
         Sink   sink;
         sink.file = &file;
         sink.hash = &hash;
-        res = HttpGet(url, sink, verify, status);
+        Progress progress(attempt == 0 ? line : Utils::Format("通信が切れました。もう一度つなぎます... (%d / 3)", attempt + 1), size);
+        res = HttpGet(url, sink, verify, status, &progress);
         file.Flush();
         file.Close();
         if (res == CURLE_OK && status == 200 && !sink.failed) {
@@ -355,6 +424,10 @@ static bool DownloadVerified(const std::string &url, const std::string &dest, co
             return true;
         }
         File::Remove(tmp);
+        if (progress.cancelled) {
+            error = kCancelled;
+            return false;
+        }
         if (!IsRetryable(res))
             break;
         svcSleepThread(1000000000LL);
@@ -385,9 +458,11 @@ static bool FileDiffers(const std::string &path, u32 size, const std::string &sh
 
 static std::vector<Asset> DataNeedingUpdate(const std::vector<Asset> &files) {
     std::vector<Asset> out;
-    for (const Asset &f : files)
-        if (FileDiffers(f.path, f.size, f.sha256))
-            out.push_back(f);
+    for (size_t i = 0; i < files.size(); ++i) {
+        ShowStep("ファイルを確認中...", static_cast<u32>(i * 1000 / files.size()));
+        if (FileDiffers(files[i].path, files[i].size, files[i].sha256))
+            out.push_back(files[i]);
+    }
     return out;
 }
 
@@ -398,7 +473,13 @@ static u32 TotalSize(const std::vector<Asset> &files) {
     return n;
 }
 
-static bool UpdateData(const std::vector<Asset> &files, bool verify, std::string &error) {
+static std::string DownloadLine(const std::string &name, size_t index, size_t count) {
+    return "ダウンロード中... " + name + Utils::Format(" (%u / %u)", (unsigned)index, (unsigned)count);
+}
+
+// done = 先に終わったファイル（3gx）の数
+static bool UpdateData(const std::vector<Asset> &files, bool verify, std::string &error, size_t done = 0) {
+    size_t index = done;
     for (const Asset &f : files) {
         size_t slash = f.path.rfind('/');
         if (slash != std::string::npos) {
@@ -407,8 +488,8 @@ static bool UpdateData(const std::vector<Asset> &files, bool verify, std::string
                 Directory::Create(dir);
         }
         std::string name = slash == std::string::npos ? f.path : f.path.substr(slash + 1);
-        OSD::Notify("Downloading " + name + "..."); // OSD は日本語が化けるので英字
-        if (!DownloadVerified(f.url, f.path, f.sha256, f.size, verify, error)) {
+        if (!HasProgress()) OSD::Notify("Downloading " + name + "..."); // OSD は日本語が化けるので英字
+        if (!DownloadVerified(DownloadLine(name, ++index, done + files.size()), f.url, f.path, f.sha256, f.size, verify, error)) {
             error = name + ": " + error;
             return false;
         }
@@ -425,6 +506,7 @@ static bool UpdateData(const std::vector<Asset> &files, bool verify, std::string
 
 static CURLcode FetchLatest(std::string &text, bool verify, long &status) {
     CURLcode res = CURLE_OK;
+    ShowStep("GitHub を確認しています...");
     for (int attempt = 0; attempt < 3; attempt++) {
         if (attempt != 0) svcSleepThread(1000000000LL);
         text.clear();
@@ -493,9 +575,14 @@ static u32 RunImpl() {
         return EXT_RESULT_DONE;
 
     // 3. .new にダウンロードしながら SHA-256 を計算（時間切れなら2回までやり直す）
-    OSD::Notify("Downloading..."); // OSD は日本語が化けるので英字
+    if (!HasProgress()) OSD::Notify("Downloading..."); // OSD は日本語が化けるので英字
     const std::string newFile = std::string(kPluginFile) + ".new";
-    if (!DownloadVerified(info.plugin.url, kPluginFile, info.plugin.sha256, info.plugin.size, verify, error)) {
+    if (!DownloadVerified(DownloadLine(kPluginFile, 1, 1 + needData.size()), info.plugin.url, kPluginFile, info.plugin.sha256,
+                          info.plugin.size, verify, error)) {
+        if (error == kCancelled) {
+            MessageBox("アップデート", std::string(kCancelled) + "\n今のバージョンのままです")();
+            return EXT_RESULT_DONE;
+        }
         MessageBox("アップデート失敗", error + "\n差し替えは中止しました")();
         return EXT_RESULT_DONE;
     }
@@ -510,7 +597,7 @@ static u32 RunImpl() {
     // 5. 変換辞書・エディターのデータ・アップデーター
     std::string note;
     if (!needData.empty())
-        note = UpdateData(needData, verify, error)
+        note = UpdateData(needData, verify, error, 1)
                    ? Utils::Format("\nデータ（%u件）も更新しました", (unsigned)needData.size())
                    : "\nデータは更新できませんでした: " + error;
 

@@ -7,6 +7,7 @@
 #define EXT_SOC_BASE        0x07700000u   // 通信用バッファ
 #define EXT_SOC_SIZE        0x00100000u
 #define EXT_API_VERSION     1u
+#define EXT_PROGRESS_MAGIC  0x31475250u   // "PRG1": この後ろに progress / cancelKey がある本体（v1.0.138 から）
 
 // 戻り値
 #define EXT_RESULT_DONE     0u   // 何もしない
@@ -31,4 +32,9 @@ typedef struct ExtHostApi {
     int  (*fileRename)(const char *from, const char *to);
     int  (*dirExists)(const char *path);
     int  (*dirCreate)(const char *path);
+    // v1.0.138 から。古い本体の api はここまでしか無いので、progressMagic が合う時だけ使う
+    uint32_t progressMagic;
+    // 進み具合の画面を 1 回描く。permille = 0〜1000、canCancel: 下画面に「B: キャンセル」
+    void (*progress)(const char *title, const char *line, uint32_t permille, const char *line2, const char *line3, int canCancel);
+    int  (*cancelKey)(void);   // B か ✕ を押していれば 1
 } ExtHostApi;

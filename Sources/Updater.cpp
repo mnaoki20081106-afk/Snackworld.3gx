@@ -4,6 +4,9 @@
 #include <3ds.h>
 #include <cstring>
 #include "csvc.h"
+#include "CTRPluginFrameworkImpl/Graphics/Renderer.hpp"
+#include "CTRPluginFrameworkImpl/Graphics/Window.hpp"
+#include "CTRPluginFrameworkImpl/Preferences.hpp"
 #include "../tools/ext/updater/ExtApi.h"
 
 namespace SW {
@@ -41,6 +44,32 @@ int HostFileRemove(const char *p) { return static_cast<int>(File::Remove(p)) == 
 int HostFileRename(const char *a, const char *b) { return static_cast<int>(File::Rename(a, b)) == 0 ? 0 : -1; }
 int HostDirExists(const char *p) { return Directory::IsExists(p); }
 int HostDirCreate(const char *p) { return static_cast<int>(Directory::Create(p)) == 0 ? 0 : -1; }
+
+// 進み具合の画面。配置と色は Mana.3gx のアップデートと同じ
+void HostProgress(const char *title, const char *line, uint32_t permille, const char *line2, const char *line3, int canCancel) {
+    const Color text = Preferences::Settings.MainTextColor, back(0x28, 0x28, 0x30), bar(0x7F, 0xC8, 0xFF);
+    const auto put = [&](const char *s, int x, int y) { if (*s) Renderer::DrawSysString(s, x, y, 355, text); };
+    Renderer::SetTarget(TOP);
+    Window::TopWindow.Draw(title);
+    put(line, 45, 52);
+    Renderer::DrawRect(45, 82, 310, 22, back, true);
+    const int w = static_cast<int>((permille > 1000 ? 1000 : permille) * 306 / 1000);
+    if (w > 0) Renderer::DrawRect(47, 84, w, 18, bar, true);
+    Renderer::DrawRect(45, 82, 310, 22, text, false);
+    put(line2, 45, 114);
+    put(line3, 45, 138);
+    Renderer::SetTarget(BOTTOM);
+    Window::BottomWindow.Draw();
+    if (canCancel) put("\uE001: キャンセル", 35, 35);
+    Renderer::EndFrame();
+}
+int HostCancelKey(void) {
+    Controller::Update();
+    if (Controller::IsKeyDown(Key::B)) return 1;
+    if (!Touch::IsDown()) return 0;
+    const UIntVector p = Touch::GetPosition();   // 下画面の ✕
+    return p.x >= 270 && p.x < 300 && p.y >= 20 && p.y < 50 ? 1 : 0;
+}
 } // namespace
 
 void Run(MenuEntry *) {
@@ -86,6 +115,7 @@ void Run(MenuEntry *) {
         api.fileSize = HostFileSize; api.fileClose = HostFileClose; api.fileExists = HostFileExists;
         api.fileRemove = HostFileRemove; api.fileRename = HostFileRename;
         api.dirExists = HostDirExists; api.dirCreate = HostDirCreate;
+        api.progressMagic = EXT_PROGRESS_MAGIC; api.progress = HostProgress; api.cancelKey = HostCancelKey;
         using Entry = u32 (*)(const ExtHostApi *);
         result = reinterpret_cast<Entry>(EXT_UPDATER_BASE)(&api);
     }
