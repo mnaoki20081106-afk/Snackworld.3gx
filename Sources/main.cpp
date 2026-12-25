@@ -24,6 +24,7 @@ static constexpr int VerPart(const char *v, int idx)
 
 namespace CTRPluginFramework {
 using namespace SW;
+extern bool (*JpFlickTapCycle)(void);   // ctrpf/source/JpKeyboard.cpp
 
 // This function is called before main and before the game starts
 void PatchProcess(FwkSettings &settings) {}
@@ -240,7 +241,13 @@ static void InitMenu(PluginMenu &menu) {
         "ボスにしたスナックが一覧から外れない。\n起動時に ON。A（⚙️）で ON / OFF を切り替える");
     *settings += bossKeep;
     *settings += new MenuEntry("3gxを更新", nullptr, Updater::Run,
-                               std::string("GitHub Releases から最新版（と変換辞書）を取得して差し替える\n今のバージョン: ") + PLUGIN_VERSION);
+                               std::string("GitHub から最新版（と変換辞書）を取得して差し替える\n今のバージョン: ") + PLUGIN_VERSION);
+    static MenuEntry *flickTap = new MenuEntry("フリック入力: タップでも切り替え", [](MenuEntry *) {},
+        "文字入力のかなのキーを、続けてタップしたときの動き。\n"
+        "OFF: 「あ」を2回タップすると「ああ」（フリックのみ）\n"
+        "ON: 「あ」を2回タップすると「い」（1秒ほど待つと同じ文字を続けられる）");
+    *settings += flickTap;
+    JpFlickTapCycle = [] { return flickTap->IsActivated(); };
     menu += settings;
     BossKeepInit(bossKeep);   // エントリの Enable は使わない（CTRPFData.bin の ON 保存に載せない）
 }

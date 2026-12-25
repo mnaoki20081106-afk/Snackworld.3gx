@@ -1,19 +1,21 @@
-// 日本語キーボード（CTRPF の文字入力 = QWERTY レイアウトを置き換える）
+// 日本語キーボード（CTRPF の文字入力 = QWERTY レイアウトを置き換える）。フリック入力（Mana.3gx の tools/flick と同じ配置・動き）
 //
 // 操作
-//   タッチ        : キーを押す。入力欄をタッチでカーソル移動、候補をタッチでその候補にする
+//   タッチ        : キーを押したまま上下左右にずらして離すと、その文字が入る。入力欄をタッチでカーソル移動、
+//                   候補の欄をタッチで変換・候補選び。空白キーは左右フリックでカーソル移動
 //   十字キー左右  : カーソル移動。A を押しながらだと範囲選択
 //   X             : 変換。選んだ範囲（無ければカーソルの前のかな）を候補1に、押すたびに次の候補へ
-//   L / R         : 変換中は前 / 次の候補、それ以外はタブ切り替え
+//   L / R         : 変換中は前 / 次の候補、それ以外は面の切り替え（かな → カナ → 英字 → 記号 → 数字）
 //   十字キー上下  : 変換中は前 / 次の候補、それ以外は先頭 / 末尾へ
 //   Y             : 1文字消す（選択中は選択範囲を消す）
-//   B             : 変換を取り消す → 選択を外す → 入力をやめる
+//   B             : フリックを取り消す → 変換を取り消す → 選択を外す → 入力をやめる
 //   START / 決定  : 決定
 #include "CTRPluginFrameworkImpl/Menu/KeyboardImpl.hpp"
 #include "CTRPluginFrameworkImpl/Preferences.hpp"
 #include "CTRPluginFrameworkImpl/System/ProcessImpl.hpp"
 #include "CTRPluginFrameworkImpl/System/SystemImpl.hpp"
 #include "CTRPluginFrameworkImpl/Graphics/Window.hpp"
+#include "CTRPluginFramework/Sound/SoundEngine.hpp"
 #include "CTRPluginFramework/System/File.hpp"
 #include "CTRPluginFramework/System/Touch.hpp"
 #include "CTRPluginFramework/Utils/Utils.hpp"
@@ -21,70 +23,151 @@
 #include "JpIme.hpp"
 
 #include <algorithm>
+#include <cstdlib>
 
 namespace CTRPluginFramework
 {
     using JpIme::U32;
+
+    // 同じキーを続けてタップすると次の文字にするか（あ→い→う）。本体が設定する。無ければフリックのみ
+    bool (*JpFlickTapCycle)(void) = nullptr;
 
     namespace
     {
         enum Action
         {
             A_TEXT = 0,
+            A_FLICK,    // value = フリックの番号（kFlick / 英字）
             A_BACKSPACE,
-            A_DAKUTEN,
-            A_HANDAKUTEN,
-            A_SMALL,
             A_CONVERT,
             A_CAPS,
-            A_TAB,      // value = タブ番号
+            A_TAB,      // value = 面
             A_LEFT,
             A_RIGHT,
             A_SPACE,
             A_ENTER,
         };
 
+        enum Face { F_KANA = 0, F_KATA, F_ABC, F_SYMBOL, F_NUMBER, F_COUNT };
+
         struct JKey
         {
-            IntRect     rect;
+            IntRect     rect;   // 枠。当たり判定はすき間の分だけ広い
             std::string label;
             std::string text;
             int         action;
             int         value;
         };
 
-        // 5段 × 12列。"BS" は2列分の削除キー
-        const char *const kKana[5][12] = {
-            {"わ", "ら", "や", "ま", "は", "な", "た", "さ", "か", "あ", "BS", ""},
-            {"を", "り", "ゆ", "み", "ひ", "に", "ち", "し", "き", "い", "゛", "゜"},
-            {"ん", "る", "よ", "む", "ふ", "ぬ", "つ", "す", "く", "う", "小", "変"},
-            {"ー", "れ", "「", "め", "へ", "ね", "て", "せ", "け", "え", "、", "。"},
-            {"～", "ろ", "」", "も", "ほ", "の", "と", "そ", "こ", "お", "！", "？"},
+        // ------------------------------------------------------------------
+        // フリックの表（Mana.3gx と同じ）: 中、左、上、右、下
+        // ------------------------------------------------------------------
+        enum Command : char32_t { C_CYCLE = 0xF001, C_DAKU, C_HANDAKU, C_SMALL, C_LEFT, C_RIGHT, C_SPACE, C_NUMBERS };
+        struct Flick
+        {
+            char32_t        c[5];
+            const char     *label, *hint;   // hint = キーの下の段に薄く出す
+            const char32_t *taps;           // 続けてタップした時の順番
         };
-        const char *const kAlnum[5][12] = {
-            {"1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "BS", ""},
-            {"q", "w", "e", "r", "t", "y", "u", "i", "o", "p", "-", "="},
-            {"a", "s", "d", "f", "g", "h", "j", "k", "l", ";", "'", "Aa"},
-            {"z", "x", "c", "v", "b", "n", "m", ",", ".", "/", "?", "!"},
-            {"@", "#", "$", "%", "&", "*", "(", ")", "_", "+", ":", "\""},
+        const Flick kFlick[] = {
+            // 0: かな
+            {{U'あ', U'い', U'う', U'え', U'お'}, "あ", nullptr, U"あいうえおぁぃぅぇぉ"},
+            {{U'か', U'き', U'く', U'け', U'こ'}, "か", nullptr, U"かきくけこ"},
+            {{U'さ', U'し', U'す', U'せ', U'そ'}, "さ", nullptr, U"さしすせそ"},
+            {{U'た', U'ち', U'つ', U'て', U'と'}, "た", nullptr, U"たちつてとっ"},
+            {{U'な', U'に', U'ぬ', U'ね', U'の'}, "な", nullptr, U"なにぬねの"},
+            {{U'は', U'ひ', U'ふ', U'へ', U'ほ'}, "は", nullptr, U"はひふへほ"},
+            {{U'ま', U'み', U'む', U'め', U'も'}, "ま", nullptr, U"まみむめも"},
+            {{U'や', U'「', U'ゆ', U'」', U'よ'}, "や", nullptr, U"やゆよゃゅょ"},
+            {{U'ら', U'り', U'る', U'れ', U'ろ'}, "ら", nullptr, U"らりるれろ"},
+            {{U'わ', U'を', U'ん', U'ー', U'～'}, "わ", nullptr, U"わをんー"},
+            {{U'、', U'。', U'？', U'！', U'…'}, "、。?!", nullptr, U"、。？！"},
+            {{C_CYCLE, C_DAKU, C_SMALL, C_HANDAKU, 0}, "゛゜小", nullptr, nullptr},
+            // 12: 数字
+            {{U'1', U'☆', U'♪', U'→', 0}, "1", "☆♪→", nullptr},
+            {{U'2', U'￥', U'#', U'@', 0}, "2", "￥#@", nullptr},
+            {{U'3', U'%', U'&', U'\'', 0}, "3", "%&'", nullptr},
+            {{U'4', U'○', U'*', U'・', 0}, "4", "○*・", nullptr},
+            {{U'5', U'+', U'-', U'/', 0}, "5", "+-/", nullptr},
+            {{U'6', U'<', U'=', U'>', 0}, "6", "<=>", nullptr},
+            {{U'7', U'「', U'」', U':', 0}, "7", "「」:", nullptr},
+            {{U'8', U'〒', U'※', U'★', 0}, "8", "〒※★", nullptr},
+            {{U'9', U';', U'!', U'?', 0}, "9", ";!?", nullptr},
+            {{U'(', U')', U'[', U']', 0}, "()[]", nullptr, nullptr},
+            {{U'0', U'~', U'…', U'&', 0}, "0", "~…&", nullptr},
+            {{U'.', U',', U'-', U'/', 0}, ".,-/", nullptr, nullptr},
+            // 24: 命令
+            {{C_SPACE, C_LEFT, 0, C_RIGHT, 0}, "空白", "← →", nullptr},
+            {{C_NUMBERS, 0, 0, 0, 0}, "123", nullptr, nullptr},
         };
+        const int kSpaceKey = 24, kNumKey = 25, kAbcKey = 26;   // kAbcKey から英字 26 個
+        // 英字、上、下
+        const char kAbc[26][3] = {
+            {'q', '1', 0}, {'w', '2', 0}, {'e', '3', 0}, {'r', '4', 0}, {'t', '5', 0},
+            {'y', '6', 0}, {'u', '7', 0}, {'i', '8', 0}, {'o', '9', 0}, {'p', '0', 0},
+            {'a', '@', '-'}, {'s', '#', '+'}, {'d', '%', '='}, {'f', '*', '$'}, {'g', '&', 0},
+            {'h', '"', 0}, {'j', '.', ','}, {'k', '!', 0}, {'l', '?', 0},
+            {'z', '/', 0}, {'x', ':', 0}, {'c', ';', 0}, {'v', '(', 0}, {'b', ')', 0}, {'n', '_', 0}, {'m', '\'', 0}};
+
+        // 濁点・半濁点・小文字の組（もと、濁点、半濁点、小文字）。カタカナは +0x60
+        const char32_t kVariants[][4] = {
+            {U'か', U'が', 0, 0}, {U'き', U'ぎ', 0, 0}, {U'く', U'ぐ', 0, 0}, {U'け', U'げ', 0, 0}, {U'こ', U'ご', 0, 0},
+            {U'さ', U'ざ', 0, 0}, {U'し', U'じ', 0, 0}, {U'す', U'ず', 0, 0}, {U'せ', U'ぜ', 0, 0}, {U'そ', U'ぞ', 0, 0},
+            {U'た', U'だ', 0, 0}, {U'ち', U'ぢ', 0, 0}, {U'つ', U'づ', 0, U'っ'}, {U'て', U'で', 0, 0}, {U'と', U'ど', 0, 0},
+            {U'は', U'ば', U'ぱ', 0}, {U'ひ', U'び', U'ぴ', 0}, {U'ふ', U'ぶ', U'ぷ', 0}, {U'へ', U'べ', U'ぺ', 0}, {U'ほ', U'ぼ', U'ぽ', 0},
+            {U'あ', 0, 0, U'ぁ'}, {U'い', 0, 0, U'ぃ'}, {U'う', U'ゔ', 0, U'ぅ'}, {U'え', 0, 0, U'ぇ'}, {U'お', 0, 0, U'ぉ'},
+            {U'や', 0, 0, U'ゃ'}, {U'ゆ', 0, 0, U'ゅ'}, {U'よ', 0, 0, U'ょ'}, {U'わ', 0, 0, U'ゎ'},
+        };
+
+        // what（C_CYCLE / C_DAKU / C_HANDAKU / C_SMALL）で変えた文字。変えられなければ 0。もう一度押すと元に戻る
+        char32_t Transform(char32_t c, char32_t what)
+        {
+            const char32_t h = JpIme::ToHira(c);
+            for (const auto &t : kVariants)
+            {
+                if (h == 0 || (h != t[0] && h != t[1] && h != t[2] && h != t[3]))
+                    continue;
+                char32_t r;
+                if (what == C_CYCLE)
+                {
+                    // つ・う は小文字が先（っ、ぅ）
+                    const bool smallFirst = t[0] == U'つ' || t[0] == U'う';
+                    char32_t order[4];
+                    int n = 0, at = 0;
+                    order[n++] = t[0];
+                    if (smallFirst && t[3]) order[n++] = t[3];
+                    if (t[1]) order[n++] = t[1];
+                    if (t[2]) order[n++] = t[2];
+                    if (!smallFirst && t[3]) order[n++] = t[3];
+                    while (at < n - 1 && order[at] != h) at++;
+                    r = order[at + 1 < n ? at + 1 : 0];
+                }
+                else
+                {
+                    r = t[what - C_CYCLE];
+                    if (r == h) r = t[0];
+                }
+                return r != 0 && JpIme::IsKatakana(c) ? JpIme::ToKata(r) : r;
+            }
+            return 0;
+        }
+
         const char *const kSymbol[5][12] = {
             {"！", "？", "＃", "＄", "％", "＆", "＊", "＠", "＋", "＝", "BS", ""},
             {"「", "」", "『", "』", "（", "）", "【", "】", "［", "］", "＜", "＞"},
             {"・", "…", "～", "ー", "―", "／", "＼", "｜", "：", "；", "、", "。"},
             {"←", "→", "↑", "↓", "○", "●", "◎", "△", "▲", "□", "■", "☆"},
-            {"★", "♪", "※", "〒", "°", "±", "×", "÷", "￥", "＿", "＾", "空"},
+            {"★", "♪", "※", "〒", "°", "±", "×", "÷", "￥", "＿", "＾", "全空"},
         };
-        const char *const kTabNames[4] = {"かな", "カナ", "英数", "記号"};
 
         // 画面の配置。CTRPF の元のキーボードと同じ (20,20)-(300,220) の中だけに描く
         // （外に描くと、キーボードを閉じたあとメニューの外側に残ってしまう）
         const IntRect kArea(20, 20, 280, 200);
-        const int kBoxX = 22,   kBoxW = 276;
-        const int kInputY = 22, kInputH = 18;
-        const int kCandY = 42,  kCandH = 18;
-        const int kGridX = 22,  kGridY = 62, kKeyW = 23, kKeyH = 22;
-        const int kBarY = 174,  kBarH = 22;
+        const int kBoxX = 20,   kBoxW = 280;
+        const int kInputY = 20, kInputH = 18;
+        const int kCandY = 38,  kCandH = 29;
+        const int kKeyX = 20,   kKeyY = 68, kKeyW = 56, kKeyH = 38;     // フリックのキー（5列 × 4段）
+        const int kSymW = 23,   kSymH = 25;                             // 記号の面（12列 × 5段 + 下の段）
 
         class DictReader : public JpIme::Reader
         {
@@ -147,7 +230,7 @@ namespace CTRPluginFramework
             bool        _ok{false};
             int         _openError{0};
             unsigned    _readErrors{0};
-            std::string _status{"変換辞書: まだ開いていません（Xで変換すると開く）"};
+            std::string _status{"変換辞書: まだ開いていません"};
         };
 
         int TextWidth(const std::string &s)
@@ -216,12 +299,21 @@ namespace CTRPluginFramework
         size_t              _cursor{0};
         int                 _anchor{-1};     // 選択の起点（-1 = 選択なし）
         bool                _aHeld{false};
-        int                 _tab{0};
+        int                 _tab{F_KANA};
         bool                _caps{false};
         bool                _done{false};
         bool                _showError{false};
         std::vector<JKey>   _keys;
         int                 _pressedKey{-1};
+        // フリック中のキー
+        bool                _flicking{false};
+        int                 _flickDir{0};       // 0 中 1 左 2 上 3 右 4 下
+        int                 _flickX{0}, _flickY{0};
+        // 直前のタップ（続けてタップで次の文字）
+        int                 _tapId{-1}, _tapAt{0};
+        size_t              _tapPos{0};
+        Clock               _tapClock;
+
         Clock               _bsClock;
         bool                _bsRepeat{false};
         Clock               _blink;
@@ -245,58 +337,181 @@ namespace CTRPluginFramework
         // ------------------------------------------------------------------
         // キーの組み立て
         // ------------------------------------------------------------------
+        void _AddKey(int x, int y, int w, int h, const std::string &label, int action, int value = 0, const std::string &text = "")
+        {
+            _keys.push_back({IntRect(x + 1, y + 1, w - 2, h - 2), label, text, action, value});
+        }
+        void _AddFlick(int x, int y, int w, int h, int id) { _AddKey(x, y, w, h, "", A_FLICK, id); }
+
+        // かな・カナ・数字の面
+        void _BuildTwelve(int first, int cornerAction, const char *cornerLabel, int cornerValue, int tab, const char *tabLabel)
+        {
+            static const u8 grid[2][12] = {{0, 1, 2, 3, 4, 5, 6, 7, 8, 11, 9, 10}, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11}};
+            for (int i = 0; i < 12; i++)
+                _AddFlick(kKeyX + kKeyW * (1 + i % 3), kKeyY + kKeyH * (i / 3), kKeyW, kKeyH, first + grid[first != 0][i]);
+            _AddKey(kKeyX, kKeyY, kKeyW, kKeyH, "記号", A_TAB, F_SYMBOL);
+            _AddKey(kKeyX, kKeyY + 3 * kKeyH, kKeyW / 2, kKeyH, cornerLabel, cornerAction, cornerValue);
+            _AddKey(kKeyX + kKeyW / 2, kKeyY + 3 * kKeyH, kKeyW / 2, kKeyH, tabLabel, A_TAB, tab);
+            _AddKey(kKeyX + 4 * kKeyW, kKeyY, kKeyW, kKeyH, "←消", A_BACKSPACE);
+            _AddFlick(kKeyX + 4 * kKeyW, kKeyY + kKeyH, kKeyW, kKeyH, kSpaceKey);
+            _AddKey(kKeyX + 4 * kKeyW, kKeyY + 2 * kKeyH, kKeyW, 2 * kKeyH, "決定", A_ENTER);
+        }
+
+        void _BuildLetters(void)
+        {
+            const int x0 = kKeyX, y0 = kKeyY, h = kKeyH;
+            for (int i = 0; i < 26; i++)
+            {
+                const int row = i < 10 ? 0 : i < 19 ? 1 : 2;
+                const int x = row == 0 ? x0 + 28 * i : row == 1 ? x0 + 14 + 28 * (i - 10) : x0 + 42 + 28 * (i - 19);
+                _AddFlick(x, y0 + h * row, 28, h, kAbcKey + i);
+            }
+            _AddKey(x0, y0 + 2 * h, 42, h, "Aa", A_CAPS);
+            _AddKey(x0 + 238, y0 + 2 * h, 42, h, "←消", A_BACKSPACE);
+            _AddKey(x0, y0 + 3 * h, 42, h, "あA", A_TAB, F_KANA);
+            _AddFlick(x0 + 42, y0 + 3 * h, 42, h, kNumKey);
+            _AddKey(x0 + 84, y0 + 3 * h, 42, h, "記号", A_TAB, F_SYMBOL);
+            _AddFlick(x0 + 126, y0 + 3 * h, 98, h, kSpaceKey);
+            _AddKey(x0 + 224, y0 + 3 * h, 56, h, "決定", A_ENTER);
+        }
+
+        // 記号の面は一覧から押すだけ
+        void _BuildSymbols(void)
+        {
+            for (int row = 0; row < 5; row++)
+                for (int col = 0; col < 12; col++)
+                {
+                    const std::string label = kSymbol[row][col];
+                    const int x = kKeyX + 2 + col * kSymW, y = kKeyY + row * kSymH;
+                    if (label == "BS")
+                        _AddKey(x, y, kSymW * 2, kSymH, "←消", A_BACKSPACE);
+                    else if (label == "全空")
+                        _AddKey(x, y, kSymW, kSymH, "空", A_TEXT, 0, "　");
+                    else if (!label.empty())
+                        _AddKey(x, y, kSymW, kSymH, label, A_TEXT, 0, label);
+                }
+            static const struct { const char *label; int w, action, value; } bar[] = {
+                {"かな", 40, A_TAB, F_KANA}, {"カナ", 40, A_TAB, F_KATA}, {"ABC", 40, A_TAB, F_ABC}, {"123", 40, A_TAB, F_NUMBER},
+                {"←", 26, A_LEFT, 0}, {"→", 26, A_RIGHT, 0}, {"空白", 34, A_SPACE, 0}, {"決定", 34, A_ENTER, 0}};
+            int x = kKeyX;
+            for (const auto &b : bar)
+            {
+                _AddKey(x, kKeyY + 5 * kSymH, b.w, 27, b.label, b.action, b.value);
+                x += b.w;
+            }
+        }
+
         void _BuildKeys(void)
         {
             _keys.clear();
-            const char *const (*grid)[12] = _tab == 2 ? kAlnum : (_tab == 3 ? kSymbol : kKana);
-
-            for (int row = 0; row < 5; row++)
+            _pressedKey = -1;
+            _flicking = false;
+            switch (_tab)
             {
-                for (int col = 0; col < 12; col++)
+            case F_ABC:    _BuildLetters(); break;
+            case F_SYMBOL: _BuildSymbols(); break;
+            case F_NUMBER:
+                _BuildTwelve(12, A_TAB, "カナ", F_KATA, F_ABC, "ABC");
+                _AddKey(kKeyX, kKeyY + kKeyH, kKeyW, 2 * kKeyH, "かな", A_TAB, F_KANA);
+                break;
+            default:
+                _BuildTwelve(0, A_CONVERT, "変換", 0, _tab == F_KATA ? F_KANA : F_KATA, _tab == F_KATA ? "かな" : "カナ");
+                _AddFlick(kKeyX, kKeyY + kKeyH, kKeyW, kKeyH, kNumKey);
+                _AddKey(kKeyX, kKeyY + 2 * kKeyH, kKeyW, kKeyH, "あA", A_TAB, F_ABC);
+            }
+        }
+
+        // ------------------------------------------------------------------
+        // フリック
+        // ------------------------------------------------------------------
+        void _Letters(int id, char32_t c[5]) const
+        {
+            if (id < kAbcKey)
+            {
+                for (int i = 0; i < 5; i++)
+                    c[i] = _tab == F_KATA && id < 12 && JpIme::IsHiragana(kFlick[id].c[i]) ? JpIme::ToKata(kFlick[id].c[i]) : kFlick[id].c[i];
+                return;
+            }
+            const char *a = kAbc[id - kAbcKey];
+            c[0] = _caps ? a[0] - 'a' + 'A' : a[0];
+            c[1] = c[3] = 0;
+            c[2] = a[1];
+            c[4] = a[2];
+        }
+
+        static void _Sound(SoundEngine::Event e) { SoundEngine::PlayMenuSound(e); }
+
+        void _BeginFlick(int x, int y)
+        {
+            _flicking = true;
+            _flickDir = 0;
+            _flickX = x;
+            _flickY = y;
+        }
+
+        void _MoveFlick(int x, int y)
+        {
+            const int dx = x - _flickX, dy = y - _flickY, ax = std::abs(dx), ay = std::abs(dy);
+            _flickDir = ax < 12 && ay < 12 ? 0 : ax >= ay ? (dx < 0 ? 1 : 3) : (dy < 0 ? 2 : 4);
+        }
+
+        void _CancelFlick(void)
+        {
+            _flicking = false;
+            _pressedKey = -1;
+            _Sound(SoundEngine::Event::CANCEL);
+        }
+
+        // 続けてタップした時、直前に入れた文字を次の文字に替える
+        bool _TapNext(int id, int &at)
+        {
+            const char32_t *t = kFlick[id].taps;
+            at = 0;
+            if (_tapId != id || _tapPos != _cursor || _cursor == 0 || _converting || _HasSelection() || _tapClock.HasTimePassed(Milliseconds(1200)))
+                return false;
+            const bool kata = _tab == F_KATA;
+            const int next = t[_tapAt + 1] ? _tapAt + 1 : 0;
+            auto face = [kata](char32_t c) { return kata && JpIme::IsHiragana(c) ? JpIme::ToKata(c) : c; };
+            if (_text[_cursor - 1] != face(t[_tapAt]))
+                return false;
+            _text[_cursor - 1] = face(t[next]);
+            _showError = false;
+            at = next;
+            return true;
+        }
+
+        void _FinishFlick(void)
+        {
+            const int id = _keys[_pressedKey].value;
+            char32_t c[5];
+            _Letters(id, c);
+            const char32_t ch = c[_flickDir] ? c[_flickDir] : c[0];
+            const bool center = ch == c[0];
+            _flicking = false;
+            _pressedKey = -1;
+
+            bool ok = true;
+            int tapAt = -1;
+            switch (ch)
+            {
+            case C_CYCLE: case C_DAKU: case C_HANDAKU: case C_SMALL: ok = _ModifyPrev(ch); break;
+            case C_LEFT:    _MoveCursor(-1); break;
+            case C_RIGHT:   _MoveCursor(1); break;
+            case C_SPACE:   ok = _Insert(U" "); break;
+            case C_NUMBERS: _tab = F_NUMBER; _BuildKeys(); break;
+            default:
+                if (center && id < 11 && JpFlickTapCycle != nullptr && JpFlickTapCycle())
                 {
-                    std::string label = grid[row][col];
-                    if (label.empty())
-                        continue;
-                    JKey k;
-                    k.rect = IntRect(kGridX + col * kKeyW, kGridY + row * kKeyH, kKeyW - 1, kKeyH - 1);
-                    k.value = 0;
-                    k.action = A_TEXT;
-                    if (label == "BS")
-                    {
-                        k.rect.size.x = kKeyW * 2 - 1;
-                        k.action = A_BACKSPACE;
-                        label = "←消";
-                    }
-                    else if (label == "゛") k.action = A_DAKUTEN;
-                    else if (label == "゜") k.action = A_HANDAKUTEN;
-                    else if (label == "小") k.action = A_SMALL;
-                    else if (label == "変") k.action = A_CONVERT;
-                    else if (label == "Aa") k.action = A_CAPS;
-                    else if (label == "全空") k.text = "　";
-                    else
-                    {
-                        if (_tab == 1)
-                            label = JpIme::Encode(JpIme::ToKata(JpIme::Decode(label)));
-                        if (_tab == 2 && _caps && label.size() == 1 && label[0] >= 'a' && label[0] <= 'z')
-                            label[0] = label[0] - 'a' + 'A';
-                        k.text = label;
-                    }
-                    k.label = label;
-                    _keys.push_back(k);
+                    if (_TapNext(id, tapAt))
+                        break;
                 }
+                ok = _Insert(U32(1, ch));
             }
-
-            // 下の段: タブ ← → 空白 決定
-            int x = kBoxX;
-            for (int t = 0; t < 4; t++)
-            {
-                _keys.push_back({IntRect(x, kBarY, 33, kBarH), kTabNames[t], "", A_TAB, t});
-                x += 34;
-            }
-            _keys.push_back({IntRect(x, kBarY, 25, kBarH), "←", "", A_LEFT, 0}); x += 26;
-            _keys.push_back({IntRect(x, kBarY, 25, kBarH), "→", "", A_RIGHT, 0}); x += 26;
-            _keys.push_back({IntRect(x, kBarY, 37, kBarH), "空白", "", A_SPACE, 0}); x += 38;
-            _keys.push_back({IntRect(x, kBarY, kBoxX + kBoxW - x, kBarH), "決定", "", A_ENTER, 0});
+            _tapId = ok && tapAt >= 0 ? id : -1;
+            _tapAt = tapAt;
+            _tapPos = _cursor;
+            _tapClock.Restart();
+            _Sound(ok ? SoundEngine::Event::DESELECT : SoundEngine::Event::CANCEL);
         }
 
         // ------------------------------------------------------------------
@@ -317,17 +532,18 @@ namespace CTRPluginFramework
             _anchor = _aHeld ? static_cast<int>(_cursor) : -1;
         }
 
-        void _Insert(const U32 &s)
+        bool _Insert(const U32 &s)
         {
             _Commit();
             if (_HasSelection())
                 _DeleteSelection();
             _anchor = -1;
             if (_kb._max && _text.size() + s.size() > _kb._max)
-                return;
+                return false;
             _text.insert(_cursor, s);
             _cursor += s.size();
             _showError = false;
+            return true;
         }
 
         void _Backspace(void)
@@ -347,15 +563,16 @@ namespace CTRPluginFramework
         }
 
         // カーソルの前の1文字に濁点・半濁点・小文字を付け外しする
-        void _ModifyPrev(char32_t (*fn)(char32_t))
+        bool _ModifyPrev(char32_t what)
         {
             _Commit();
             _anchor = -1;
-            if (_cursor == 0)
-                return;
-            char32_t r = fn(_text[_cursor - 1]);
-            if (r)
-                _text[_cursor - 1] = r;
+            const char32_t r = _cursor == 0 ? 0 : Transform(_text[_cursor - 1], what);
+            if (r == 0)
+                return false;
+            _text[_cursor - 1] = r;
+            _showError = false;
+            return true;
         }
 
         void _MoveCursor(int delta)
@@ -436,9 +653,6 @@ namespace CTRPluginFramework
             {
             case A_TEXT:       _Insert(JpIme::Decode(k.text)); break;
             case A_BACKSPACE:  _Backspace(); break;
-            case A_DAKUTEN:    _ModifyPrev(JpIme::ToggleDakuten); break;
-            case A_HANDAKUTEN: _ModifyPrev(JpIme::ToggleHandakuten); break;
-            case A_SMALL:      _ModifyPrev(JpIme::ToggleSmall); break;
             case A_CONVERT:    _StartConvert(); break;
             case A_CAPS:       _caps = !_caps; _BuildKeys(); break;
             case A_TAB:        _tab = k.value; _BuildKeys(); break;
@@ -469,7 +683,10 @@ namespace CTRPluginFramework
         void _TouchCandidate(int x)
         {
             if (!_converting)
+            {
+                _StartConvert();
                 return;
+            }
             int pos = kBoxX + 2;
             for (int i = _candScroll; i < static_cast<int>(_cands.size()); i++)
             {
@@ -485,9 +702,29 @@ namespace CTRPluginFramework
             }
         }
 
+        void _OnKeyReleased(Key key)
+        {
+            if (key == Key::A)
+            {
+                _aHeld = false;
+                if (_anchor >= 0 && static_cast<size_t>(_anchor) == _cursor)
+                    _anchor = -1;
+            }
+            if (key == _repeatKey)
+                _repeatKey = (Key)0;
+        }
+
         // 1 = 続ける、0 = 決定、-1 = やめる
         int _OnEvent(Event &event)
         {
+            if (_flicking)   // キーを押している間は、ほかの操作を受け付けない
+            {
+                if (event.type == Event::TouchMoved) _MoveFlick(event.touch.x, event.touch.y);
+                else if (event.type == Event::TouchEnded) _FinishFlick();
+                else if (event.type == Event::KeyPressed && event.key.code == Key::B) _CancelFlick();
+                else if (event.type == Event::KeyReleased) _OnKeyReleased(event.key.code);
+                return 1;
+            }
             if (event.type == Event::KeyPressed)
             {
                 Key key = event.key.code;
@@ -516,11 +753,11 @@ namespace CTRPluginFramework
                     break;
                 case Key::L:
                     if (_converting) _ApplyCandidate(_candIndex - 1);
-                    else { _tab = (_tab + 3) % 4; _BuildKeys(); }
+                    else { _tab = (_tab + F_COUNT - 1) % F_COUNT; _BuildKeys(); }
                     break;
                 case Key::R:
                     if (_converting) _ApplyCandidate(_candIndex + 1);
-                    else { _tab = (_tab + 1) % 4; _BuildKeys(); }
+                    else { _tab = (_tab + 1) % F_COUNT; _BuildKeys(); }
                     break;
                 case Key::DPadUp:
                     if (_converting) _ApplyCandidate(_candIndex - 1);
@@ -544,14 +781,7 @@ namespace CTRPluginFramework
             }
             else if (event.type == Event::KeyReleased)
             {
-                if (event.key.code == Key::A)
-                {
-                    _aHeld = false;
-                    if (_anchor >= 0 && static_cast<size_t>(_anchor) == _cursor)
-                        _anchor = -1;
-                }
-                if (event.key.code == _repeatKey)
-                    _repeatKey = (Key)0;
+                _OnKeyReleased(event.key.code);
             }
             else if (event.type == Event::TouchBegan)
             {
@@ -564,10 +794,17 @@ namespace CTRPluginFramework
                 {
                     for (size_t i = 0; i < _keys.size(); i++)
                     {
-                        if (_keys[i].rect.Contains(x, y))
+                        const IntRect &r = _keys[i].rect;   // すき間も含める
+                        if (x >= r.leftTop.x - 1 && x <= r.leftTop.x + r.size.x && y >= r.leftTop.y - 1 && y <= r.leftTop.y + r.size.y)
                         {
                             _pressedKey = static_cast<int>(i);
                             JKey k = _keys[i]; // _BuildKeys で作り直されることがあるのでコピー
+                            _Sound(k.action == A_ENTER ? SoundEngine::Event::ACCEPT : SoundEngine::Event::SELECT);
+                            if (k.action == A_FLICK)
+                            {
+                                _BeginFlick(x, y);
+                                break;
+                            }
                             _DoKey(k);
                             if (k.action == A_BACKSPACE)
                             {
@@ -589,8 +826,11 @@ namespace CTRPluginFramework
 
         void _OnFrame(void)
         {
+            // 離したイベントが来なかった時（HOME メニューの後など）
+            if (_flicking && !Touch::IsDown())
+                _FinishFlick();
             // 十字キー左右の押しっぱなし
-            if (_repeatKey != (Key)0)
+            if (!_flicking && _repeatKey != (Key)0)
             {
                 Time wait = _repeating ? Milliseconds(70) : Milliseconds(400);
                 if (_repeatClock.HasTimePassed(wait))
@@ -647,7 +887,7 @@ namespace CTRPluginFramework
             }
 
             int helpY = 172;
-            const char *help = "A長押し+←→:範囲選択  X:変換(次の候補)\nL/R:前/次の候補  Y:1文字消す\nB:変換取消/やめる  START:決定";
+            const char *help = "A長押し+←→:範囲選択  X:変換(次の候補)\nL/R:面の切り替え・前/次の候補  Y:1文字消す\nB:取消/やめる  START:決定";
             Renderer::DrawSysStringReturn(reinterpret_cast<const u8 *>(help), posX, helpY, maxX, Color::Gray, 220);
             // 変換辞書の状態（見つからない・読めないときは橙）
             int y = 140;
@@ -668,16 +908,87 @@ namespace CTRPluginFramework
             for (size_t i = 0; i < _keys.size(); i++)
             {
                 const JKey &k = _keys[i];
-                bool on = static_cast<int>(i) == _pressedKey
-                       || (k.action == A_TAB && k.value == _tab)
-                       || (k.action == A_CAPS && _caps);
-                Renderer::DrawRect(k.rect, on ? theme.KeyBackgroundPressed : theme.KeyBackground);
+                bool on = static_cast<int>(i) == _pressedKey || (k.action == A_CAPS && _caps);
+                const Color &text = on ? theme.KeyTextPressed : theme.KeyText;
+                const Color &back = on ? theme.KeyBackgroundPressed : theme.KeyBackground;
+                Renderer::DrawRect(k.rect, back);
                 Renderer::DrawRect(k.rect, Color::Gray, false);
-                DrawCentered(k.label, k.rect, on ? theme.KeyTextPressed : theme.KeyText);
+                if (k.action == A_FLICK)
+                    _RenderFlickKey(k, text, back);
+                else
+                    DrawCentered(k.label, k.rect, text);
             }
+            if (_flicking && _pressedKey >= 0)
+                _RenderCross();
+        }
 
-            int y = kBarY + kBarH + 2;
-            Renderer::DrawSysString("X:変換 A+←→:選択 START:決定", kBoxX, y, kBoxX + kBoxW, Color::Gray);
+        static Color _Dim(const Color &t, const Color &b)
+        {
+            return Color((t.r * 2 + b.r) / 3, (t.g * 2 + b.g) / 3, (t.b * 2 + b.b) / 3);
+        }
+
+        void _RenderFlickKey(const JKey &k, const Color &text, const Color &back)
+        {
+            const int x = k.rect.leftTop.x, y = k.rect.leftTop.y, w = k.rect.size.x, h = k.rect.size.y;
+            const IntRect upper(x, y + 2, w, 16), lower(x, y + h - 18, w, 16);
+            char32_t c[5];
+            _Letters(k.value, c);
+            if (k.value >= kAbcKey)
+            {
+                DrawCentered(JpIme::Encode(c[2]), upper, _Dim(text, back));
+                DrawCentered(JpIme::Encode(c[0]), lower, text);
+                return;
+            }
+            const Flick &f = kFlick[k.value];
+            const std::string label = k.value < 10 ? JpIme::Encode(c[0]) : f.label;
+            if (f.hint == nullptr)
+            {
+                DrawCentered(label, k.rect, text);
+                return;
+            }
+            DrawCentered(label, upper, text);
+            DrawCentered(f.hint, lower, _Dim(text, back));
+        }
+
+        // 押している間、十字に文字を出す
+        void _RenderCross(void)
+        {
+            const JKey &k = _keys[_pressedKey];
+            if (k.value == kNumKey)
+                return;
+            const auto &theme = Preferences::Settings.Keyboard;
+            const int size = 26;
+            char32_t c[5];
+            _Letters(k.value, c);
+            int cx = k.rect.leftTop.x + k.rect.size.x / 2, cy = k.rect.leftTop.y + k.rect.size.y / 2;
+            // kArea からはみ出さない（はみ出すと閉じたあとに残る）
+            const int far = size + size / 2;
+            if (c[1]) cx = std::max(cx, kArea.leftTop.x + far);
+            if (c[3]) cx = std::min(cx, kArea.leftTop.x + kArea.size.x - far);
+            if (c[4]) cy = std::min(cy, kArea.leftTop.y + kArea.size.y - far);
+            static const signed char dx[5] = {0, -1, 0, 1, 0}, dy[5] = {0, 0, -1, 0, 1};
+            const int cur = c[_flickDir] ? _flickDir : 0;
+            for (int i = 0; i < 5; i++)
+            {
+                if (!c[i])
+                    continue;
+                std::string s;
+                switch (c[i])
+                {
+                case C_CYCLE:   s = "変"; break;
+                case C_DAKU:    s = "゛"; break;
+                case C_HANDAKU: s = "゜"; break;
+                case C_SMALL:   s = "小"; break;
+                case C_LEFT:    s = "←"; break;
+                case C_RIGHT:   s = "→"; break;
+                case C_SPACE:   s = "空"; break;
+                default:        s = JpIme::Encode(c[i]);
+                }
+                const IntRect r(cx - size / 2 + dx[i] * size, cy - size / 2 + dy[i] * size, size, size);
+                Renderer::DrawRect(r, i == cur ? Color(96, 96, 96) : theme.KeyBackground);
+                Renderer::DrawRect(r, Color::Gray, false);
+                DrawCentered(s, r, i == cur ? Color::White : theme.KeyText);
+            }
         }
 
         void _RenderInput(void)
@@ -733,11 +1044,12 @@ namespace CTRPluginFramework
         void _RenderCandidates(void)
         {
             IntRect box(kBoxX, kCandY, kBoxW, kCandH);
-            Renderer::DrawRect(box, Color(20, 20, 40));
-            int y = kCandY + 1;
+            Renderer::DrawRect(box, Color::Black);
+            Renderer::DrawRect(box, Color::Gray, false);
+            int y = kCandY + (kCandH - 16) / 2;
             if (!_converting)
             {
-                Renderer::DrawSysString("Xで変換", kBoxX + 4, y, kBoxX + kBoxW, Color::Gray);
+                Renderer::DrawSysString("X か ここをタッチで変換", kBoxX + 5, y, kBoxX + kBoxW, Color::Gray);
                 return;
             }
 
@@ -769,9 +1081,9 @@ namespace CTRPluginFramework
                 int w = TextWidth(s) + 10;
                 if (pos + w > kBoxX + kBoxW)
                     break;
-                IntRect r(pos, kCandY + 1, w, kCandH - 2);
-                Renderer::DrawRect(r, i == _candIndex ? Color(40, 90, 200) : Color(45, 45, 70));
-                int ty = kCandY + 1;
+                IntRect r(pos, kCandY + 3, w, kCandH - 6);
+                Renderer::DrawRect(r, i == _candIndex ? Color(96, 96, 96) : Color(32, 32, 32));
+                int ty = kCandY + (kCandH - 16) / 2;
                 Renderer::DrawSysString(s.c_str(), pos + 5, ty, pos + w + 20, Color::White);
                 pos += w + 2;
             }
