@@ -479,12 +479,19 @@ void AddItemEntries(CTRPluginFramework::MenuFolder *f) {
     MenuFolder *get = new MenuFolder("強制入手");
     *get += new MenuEntry("全アイテム・全素材入手", nullptr, GetAllItems, "持っていない物も全部入手する。いくつにするかは実行するときに入力");
     *get += new MenuEntry("だいじなもの全部入手", nullptr, GetAllKeyItems, "持っていない物を1つずつ入手する。没データは入れない");
-    *get += new MenuEntry("ジャラ入手", nullptr, GetJara,
-                          "一覧から選んだジャラ・ドリンク・コロンを手持ちに追加する。Bで閉じるまで続けて選べる");
-    *get += new MenuEntry("スナック入手", nullptr, GetSnack,
-                          "一覧から選んだスナックを手持ちに追加する（ボスも）。Bで閉じるまで続けて選べる。\n"
-                          "ボスは「設定」の「ボス技・ボススナック保存」がONの間だけ残る（入手すると自動でON）");
     *f += get;
+}
+
+// 「ジャラ」「スナック」フォルダの歯車（⚙️）の項目
+MenuEntry *CreateGetJaraEntry() {
+    return new MenuEntry("ジャラ入手", nullptr, GetJara,
+                         "一覧から選んだジャラ・ドリンク・コロンを手持ちに追加する。Bで閉じるまで続けて選べる");
+}
+
+MenuEntry *CreateGetSnackEntry() {
+    return new MenuEntry("スナック入手", nullptr, GetSnack,
+                         "一覧から選んだスナックを手持ちに追加する（ボスも）。Bで閉じるまで続けて選べる。\n"
+                         "ボスは「設定」の「ボス技・ボススナック保存」がONの間だけ残る（入手すると自動でON）");
 }
 
 } // namespace SW

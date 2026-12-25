@@ -100,6 +100,8 @@ bool EnsureBossKeep(); // ボス技・ボススナック保存を ON にする�
 u32 AllocHookCave(u32 bytes);
 // アイテムフォルダ（全部MAX / ギラン / アイテム / 素材 / CP）
 void AddItemEntries(CTRPluginFramework::MenuFolder *folder);
+MenuEntry *CreateGetJaraEntry();   // ジャラ入手（⚙️）
+MenuEntry *CreateGetSnackEntry();  // スナック入手（⚙️）
 MenuEntry *MakePatchEntry(const std::string &name, u32 address, std::initializer_list<u32> words,
                           const std::string &note = "");
 

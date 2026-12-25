@@ -182,6 +182,7 @@ static void InitMenu(PluginMenu &menu) {
     // ===== ジャラ =====
     MenuFolder *jara = new MenuFolder("ジャラ");
     *jara += sw::CreateJaraEditorEntry();
+    *jara += CreateGetJaraEntry();
     *jara += sw::CreateBulkJaraEntry("全ジャラ変更", 0);
     *jara += sw::CreateBulkJaraEntry("全ジャラレベル変更", 1);
     *jara += sw::CreateBulkJaraEntry("全ジャラ技変更", 2);
@@ -193,6 +194,7 @@ static void InitMenu(PluginMenu &menu) {
     // ===== スナック =====
     MenuFolder *snack = new MenuFolder("スナック");
     *snack += sw::CreateSnackEditorEntry();
+    *snack += CreateGetSnackEntry();
     *snack += new MenuEntry("全スナックステータス9999", nullptr, SnackStatusMenu, "0ー9999で入力");
     *snack += sw::CreateBulkSnackEntry("全スナック変更", 0);
     *snack += sw::CreateBulkSnackEntry("全スナックキズナ変更", 1);
