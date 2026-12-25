@@ -177,6 +177,7 @@ static void InitMenu(PluginMenu &menu) {
 
     MenuFolder *other = new MenuFolder("その他のバトルコード");
     *other += new MenuEntry("グレイトポイントMAX", MaxGreatPoint, "深淵ダンジョンのみ有効");
+    *other += MakePatchEntry("ドレスコード無視", 0x0045D6A8, {0xE3B05000}, "装備の条件を満たしていなくても出発できる。OFFで元に戻る");
     *battle += other;
     menu += battle;
 
