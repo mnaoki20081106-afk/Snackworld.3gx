@@ -4,8 +4,8 @@
 
 ## 導入
 
-1. [Releases](https://github.com/mnaoki20081106-afk/Snackworld.3gx/releases/latest) から `Snackworld.3gx` を取得
-2. SD カードの `/luma/plugins/00040000001C1800/Snackworld.3gx` に置く（ファイル名は変えない）
+1. [dist](dist) の、いちばん新しい版のフォルダから `Snackworld.3gx` と `updater.bin` を取得
+2. SD カードの `/luma/plugins/00040000001C1800/Snackworld.3gx` に置く（ファイル名は変えない）。`updater.bin` は同じ場所の `ext/` フォルダに置く
 3. Rosalina メニューでプラグインローダーを有効にしてゲームを起動
 
 以降はメニューの「3gxを更新」から更新できます。
@@ -39,18 +39,24 @@ CTRPF 0.7.4 の `KeyboardImpl.cpp` と内部ヘッダーを `ctrpf/` に入れ�
 
 ## 更新の仕組み
 
-- `releases/latest/download/latest.txt`（1行目=バージョン、2行目=SHA-256、3行目=サイズ、4・5行目=kanji-list.txt の SHA-256 とサイズ）を取得し、今のバージョンと違うときだけ本体を落とす。kanji-list.txt が無い・違うときはそれも落とす
-- つながらない・時間切れのときは2回までやり直す
-- `data-manifest.txt`（置き場所・SHA-256・サイズ）に載っている追加データ（エディターの表と画像）も、無い・違うものだけ落とす
+Mana.3gx と同じく、既定のブランチの `dist/` を直接読みます。GitHub の Release は使いません。
+
+- `dist/latest`（GitHub の Release と同じ形の JSON）を取得し、今より**新しい版の時だけ**、更新内容を出して確認する
 - `Snackworld.3gx.new` に保存しながら SHA-256 を計算し、サイズとハッシュが一致したときだけ差し替える
 - 差し替えは「今のファイルを `.bak` に退避 → `.new` を本名に → `.bak` を削除」の順。失敗したら `.bak` を戻す
-- TLS は GitHub 用のルート証明書（`Includes/RootCAs.hpp`）で検証する。本体の日時ずれなどで失敗したときだけ、確認のうえ検証なしで再試行する（その場合も SHA-256 は確認する）
+- 変換辞書・エディターの表と画像・アップデーターは、無い・違うものだけ落とす
+- つながらない・時間切れのときは2回までやり直す
+- TLS は埋め込みのルート証明書（`Includes/RootCAs.hpp`）で検証する。本体の日時ずれなどで失敗したときだけ、確認のうえ検証なしで再試行する（その場合も SHA-256 は確認する）
 
-## リリース手順
+## 新しい版を配信する手順
 
-`VERSION` ファイルを新しいバージョン（例 `v1.0.1`）に書き換えて main に push するだけです。
-`release.yml` がビルドして、そのバージョンのタグで Release を作り、`Snackworld.3gx` と `latest.txt` を上げます。
-（タグ `v*` の push や、Actions 画面からの手動実行でも動きます）
+1. `VERSION` を新しい版（例 `v1.0.1`）に書き換える
+2. `make VERSION=v1.0.1` と `sh tools/ext/updater/build.sh` でビルドする
+3. `python3 tools/publish.py "更新内容"` を実行する
+4. `VERSION` と `dist/` をまとめてコミットし、main に push する（反映まで 5 分ほどかかることがあります）
+
+`dist/`・`dict/`・`data/jara/` のファイルは 3DS のプラグインが直接読みます。動かしたり消したりしないでください。
+v1.0.133 以前のプラグインは Release を見るので、乗り換え用に Actions の「Bridge release」を手動で動かして、`dist/latest` の版を Release に上げます。
 
 ## ビルド
 

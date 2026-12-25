@@ -5,6 +5,7 @@
 #include <mbedtls/ssl.h>
 #include <mbedtls/version.h>
 #include <mbedtls/x509_crt.h>
+#include <cctype>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -38,9 +39,8 @@ using SW::kRootCAs;
 
 static const char *gPluginVersion = "";
 static constexpr const char *kPluginFile = "Snackworld.3gx";
-static constexpr const char *kDictFile = "kanji-list.txt";
-static constexpr const char *kDataManifest = "data-manifest.txt";
-static constexpr const char *kReleaseBase = "https://github.com/mnaoki20081106-afk/Snackworld.3gx/releases/latest/download/";
+// 既定のブランチの dist/latest（tools/publish.py が作る。形は GitHub の Release の JSON と同じ）。Mana.3gx と同じ方式
+static constexpr const char *kLatestUrl = "https://raw.githubusercontent.com/mnaoki20081106-afk/Snackworld.3gx/HEAD/dist/latest";
 
 // ---------------------------------------------------------------------------
 // SHA-256（mbedTLS 2.x / 3.x 両対応）
@@ -113,7 +113,7 @@ static size_t WriteCallback(char *ptr, size_t size, size_t nmemb, void *userdata
     Sink  *sink = static_cast<Sink *>(userdata);
     size_t len = size * nmemb;
     if (sink->text) {
-        if (sink->text->size() + len > 4096) // latest.txt はごく小さい
+        if (sink->text->size() + len > 0x10000) // dist/latest は数 KB
             return 0;
         sink->text->append(ptr, len);
     }
@@ -170,51 +170,132 @@ static bool IsCertError(CURLcode res) {
 }
 
 // ---------------------------------------------------------------------------
-// latest.txt: 1行目=バージョン、2行目=SHA-256、3行目=サイズ
-//             4行目=kanji-list.txt の SHA-256、5行目=そのサイズ（無ければ辞書は扱わない）
+// dist/latest（JSON）: tag_name = 版、body = 更新内容、assets = ファイル
+//   { name, path（3gx からの置き場所）, size, digest "sha256:…", browser_download_url }
 // ---------------------------------------------------------------------------
-struct LatestInfo {
-    std::string version;
-    std::string sha256;
+struct Asset {
+    std::string path, sha256, url;
     u32         size = 0;
-    std::string dictSha256;
-    u32         dictSize = 0;
+};
+struct LatestInfo {
+    std::string        version, body;
+    Asset              plugin;
+    std::vector<Asset> data;   // 変換辞書・エディターの表と画像・アップデーター
 };
 
-static void ToLowerHex(std::string &s) {
-    for (char &c : s)
-        if (c >= 'A' && c <= 'F')
-            c = c - 'A' + 'a';
-}
+// 必要な分だけの JSON の読み取り。階層は obj / arr で降りる
+class Json {
+public:
+    explicit Json(const std::string &t) : _p(t.c_str()), _end(t.c_str() + t.size()) {}
+    bool ok = true;
 
-static std::string Trim(const std::string &s) {
-    size_t b = s.find_first_not_of(" \t\r\n");
-    size_t e = s.find_last_not_of(" \t\r\n");
-    return b == std::string::npos ? "" : s.substr(b, e - b + 1);
+    bool Take(char c) {
+        Space();
+        if (_p < _end && *_p == c) { ++_p; return true; }
+        return false;
+    }
+    void Need(char c) { if (!Take(c)) ok = false; }
+
+    std::string String() {
+        std::string out;
+        Need('"');
+        while (ok && _p < _end && *_p != '"') {
+            char c = *_p++;
+            if (c == '\\' && _p < _end) {
+                c = *_p++;
+                if (c == 'n') c = '\n';
+                else if (c == 't') c = '\t';
+                else if (c == 'r') continue;
+                else if (c != '"' && c != '\\' && c != '/') ok = false;   // \uXXXX は publish.py が出さない
+            }
+            out += c;
+        }
+        Need('"');
+        return out;
+    }
+    u32 Number() {
+        Space();
+        char *e = nullptr;
+        const u32 v = std::strtoul(_p, &e, 10);
+        if (e == _p) ok = false;
+        _p = e;
+        return v;
+    }
+    void Skip(int depth = 0) {
+        Space();
+        if (!ok || _p >= _end || depth > 8) { ok = false; return; }
+        if (*_p == '"') { String(); return; }
+        if (*_p == '{' || *_p == '[') {
+            const bool obj = *_p++ == '{';
+            const char close = obj ? '}' : ']';
+            if (Take(close)) return;
+            do {
+                if (obj) { String(); Need(':'); }
+                Skip(depth + 1);
+            } while (ok && Take(','));
+            Need(close);
+            return;
+        }
+        const char *b = _p;
+        while (_p < _end && (std::isalnum((unsigned char)*_p) || *_p == '-' || *_p == '+' || *_p == '.')) ++_p;
+        if (_p == b) ok = false;
+    }
+
+private:
+    void Space() { while (_p < _end && (*_p == ' ' || *_p == '\n' || *_p == '\r' || *_p == '\t')) ++_p; }
+    const char *_p, *_end;
+};
+
+static bool ReadAsset(Json &j, Asset &a) {
+    std::string digest;
+    j.Need('{');
+    do {
+        const std::string key = j.String();
+        j.Need(':');
+        if (key == "path") a.path = j.String();
+        else if (key == "digest") digest = j.String();
+        else if (key == "browser_download_url") a.url = j.String();
+        else if (key == "size") a.size = j.Number();
+        else j.Skip();
+    } while (j.ok && j.Take(','));
+    j.Need('}');
+    if (digest.compare(0, 7, "sha256:") == 0) a.sha256 = digest.substr(7);
+    // 3gx の場所より上や絶対パスには書かない
+    return j.ok && a.sha256.size() == 64 && a.size != 0 && !a.path.empty() && a.path[0] != '/' &&
+           a.path.find("..") == std::string::npos && a.url.compare(0, 8, "https://") == 0;
 }
 
 static bool ParseLatest(const std::string &text, LatestInfo &info) {
-    std::vector<std::string> lines;
-    size_t start = 0;
-    while (start <= text.size()) {
-        size_t nl = text.find('\n', start);
-        lines.push_back(Trim(text.substr(start, nl == std::string::npos ? std::string::npos : nl - start)));
-        if (nl == std::string::npos)
-            break;
-        start = nl + 1;
-    }
-    if (lines.size() < 3 || lines[0].empty() || lines[1].size() != 64)
-        return false;
-    info.version = lines[0];
-    info.sha256 = lines[1];
-    ToLowerHex(info.sha256);
-    info.size = static_cast<u32>(std::strtoul(lines[2].c_str(), nullptr, 10));
-    if (lines.size() >= 5 && lines[3].size() == 64) {
-        info.dictSha256 = lines[3];
-        ToLowerHex(info.dictSha256);
-        info.dictSize = static_cast<u32>(std::strtoul(lines[4].c_str(), nullptr, 10));
-    }
-    return info.size > 0;
+    Json j(text);
+    j.Need('{');
+    do {
+        const std::string key = j.String();
+        j.Need(':');
+        if (key == "tag_name") info.version = j.String();
+        else if (key == "body") info.body = j.String();
+        else if (key == "assets") {
+            j.Need('[');
+            do {
+                Asset a;
+                if (!ReadAsset(j, a)) return false;
+                if (a.path == kPluginFile) info.plugin = a;
+                else info.data.push_back(a);
+            } while (j.ok && j.Take(','));
+            j.Need(']');
+        } else j.Skip();
+    } while (j.ok && j.Take(','));
+    j.Need('}');
+    return j.ok && !info.version.empty() && info.plugin.size != 0;
+}
+
+// v1.2.3 の比べ方: a が新しければ 1、同じ 0、古い -1。版の形でないもの（dev など）は一番古い扱い
+static int CompareVersion(const std::string &a, const std::string &b) {
+    int x[3] = {-1, 0, 0}, y[3] = {-1, 0, 0};
+    if (std::sscanf(a.c_str(), "v%d.%d.%d", &x[0], &x[1], &x[2]) != 3) x[0] = -1;
+    if (std::sscanf(b.c_str(), "v%d.%d.%d", &y[0], &y[1], &y[2]) != 3) y[0] = -1;
+    for (int i = 0; i < 3; i++)
+        if (x[i] != y[i]) return x[i] > y[i] ? 1 : -1;
+    return 0;
 }
 
 // ---------------------------------------------------------------------------
@@ -302,75 +383,23 @@ static bool FileDiffers(const std::string &path, u32 size, const std::string &sh
     return hash.HexDigest() != sha256;
 }
 
-// 変換辞書（kanji-list.txt）が latest.txt の内容と違うか
-static bool DictNeedsUpdate(const LatestInfo &info) {
-    return info.dictSize != 0 && FileDiffers(kDictFile, info.dictSize, info.dictSha256);
-}
-
-// ---------------------------------------------------------------------------
-// 追加データ（ジャラ / スナックエディターの表と画像）: data-manifest.txt の各行
-//   <置き場所（3gx からの相対パス）> <TAB> <SHA-256> <TAB> <サイズ>
-// ファイルは Release の同じ名前（パスの最後の部分）から取る
-// ---------------------------------------------------------------------------
-struct DataFile {
-    std::string path;
-    std::string sha256;
-    u32         size = 0;
-};
-
-static bool FetchManifest(bool verify, std::vector<DataFile> &files) {
-    std::string text;
-    Sink        sink;
-    sink.text = &text;
-    long     status = 0;
-    CURLcode res = HttpGet(std::string(kReleaseBase) + kDataManifest, sink, verify, status);
-    for (int retry = 0; retry < 2 && IsRetryable(res); retry++) {
-        svcSleepThread(1000000000LL);
-        text.clear();
-        sink = Sink();
-        sink.text = &text;
-        res = HttpGet(std::string(kReleaseBase) + kDataManifest, sink, verify, status);
-    }
-    if (res != CURLE_OK || status != 200)
-        return false;
-    size_t start = 0;
-    while (start < text.size()) {
-        size_t nl = text.find('\n', start);
-        std::string line = Trim(text.substr(start, nl == std::string::npos ? std::string::npos : nl - start));
-        start = nl == std::string::npos ? text.size() : nl + 1;
-        size_t t1 = line.find('\t'), t2 = t1 == std::string::npos ? t1 : line.find('\t', t1 + 1);
-        if (t2 == std::string::npos)
-            continue;
-        DataFile f;
-        f.path = line.substr(0, t1);
-        f.sha256 = line.substr(t1 + 1, t2 - t1 - 1);
-        ToLowerHex(f.sha256);
-        f.size = static_cast<u32>(std::strtoul(line.c_str() + t2 + 1, nullptr, 10));
-        // 3gx の場所より上や絶対パスには書かない
-        if (f.path.empty() || f.path[0] == '/' || f.path.find("..") != std::string::npos || f.sha256.size() != 64 || f.size == 0)
-            continue;
-        files.push_back(f);
-    }
-    return true;
-}
-
-static std::vector<DataFile> DataNeedingUpdate(const std::vector<DataFile> &files) {
-    std::vector<DataFile> out;
-    for (const DataFile &f : files)
+static std::vector<Asset> DataNeedingUpdate(const std::vector<Asset> &files) {
+    std::vector<Asset> out;
+    for (const Asset &f : files)
         if (FileDiffers(f.path, f.size, f.sha256))
             out.push_back(f);
     return out;
 }
 
-static u32 TotalSize(const std::vector<DataFile> &files) {
+static u32 TotalSize(const std::vector<Asset> &files) {
     u32 n = 0;
-    for (const DataFile &f : files)
+    for (const Asset &f : files)
         n += f.size;
     return n;
 }
 
-static bool UpdateData(const std::vector<DataFile> &files, bool verify, std::string &error) {
-    for (const DataFile &f : files) {
+static bool UpdateData(const std::vector<Asset> &files, bool verify, std::string &error) {
+    for (const Asset &f : files) {
         size_t slash = f.path.rfind('/');
         if (slash != std::string::npos) {
             std::string dir = f.path.substr(0, slash);
@@ -379,7 +408,7 @@ static bool UpdateData(const std::vector<DataFile> &files, bool verify, std::str
         }
         std::string name = slash == std::string::npos ? f.path : f.path.substr(slash + 1);
         OSD::Notify("Downloading " + name + "..."); // OSD は日本語が化けるので英字
-        if (!DownloadVerified(std::string(kReleaseBase) + name, f.path, f.sha256, f.size, verify, error)) {
+        if (!DownloadVerified(f.url, f.path, f.sha256, f.size, verify, error)) {
             error = name + ": " + error;
             return false;
         }
@@ -394,130 +423,98 @@ static bool UpdateData(const std::vector<DataFile> &files, bool verify, std::str
     return true;
 }
 
-static bool UpdateDict(const LatestInfo &info, bool verify, std::string &error) {
-    OSD::Notify("Downloading kanji-list.txt..."); // OSD は日本語が化けるので英字
-    if (!DownloadVerified(std::string(kReleaseBase) + kDictFile, kDictFile, info.dictSha256, info.dictSize, verify, error))
-        return false;
-    const std::string tmp = std::string(kDictFile) + ".new";
-    if (File::Exists(kDictFile) == 1)
-        File::Remove(kDictFile);
-    if (File::Rename(tmp, kDictFile) != File::OPResult::SUCCESS) {
-        error = "kanji-list.txt を配置できませんでした";
-        return false;
+static CURLcode FetchLatest(std::string &text, bool verify, long &status) {
+    CURLcode res = CURLE_OK;
+    for (int attempt = 0; attempt < 3; attempt++) {
+        if (attempt != 0) svcSleepThread(1000000000LL);
+        text.clear();
+        Sink sink;
+        sink.text = &text;
+        res = HttpGet(kLatestUrl, sink, verify, status);
+        if (!IsRetryable(res)) break;
     }
-    return true;
+    return res;
 }
 
 static u32 RunImpl() {
     std::string error;
 
-    // 1. latest.txt を取得
+    // 1. dist/latest を取得
     bool        verify = true;
     std::string text;
     long        status = 0;
-    Sink        sink;
-    sink.text = &text;
-    Log("4 latest.txt");
-    CURLcode res = HttpGet(std::string(kReleaseBase) + "latest.txt", sink, verify, status);
-    Log(Utils::Format("5 latest.txt curl %d http %ld", (int)res, status).c_str());
-    for (int retry = 0; retry < 2 && IsRetryable(res); retry++) {
-        svcSleepThread(1000000000LL);
-        text.clear();
-        sink = Sink();
-        sink.text = &text;
-        res = HttpGet(std::string(kReleaseBase) + "latest.txt", sink, verify, status);
-    }
-
+    Log("4 latest");
+    CURLcode res = FetchLatest(text, verify, status);
+    Log(Utils::Format("5 latest curl %d http %ld", (int)res, status).c_str());
     if (res != CURLE_OK && IsCertError(res)) {
         if (!MessageBox("アップデート",
                         Utils::Format("証明書の検証に失敗しました (curl %d)。\n"
                                       "本体の日時がずれていると起きます。\n\n"
                                       "検証なしで続けますか？\n（ファイルのSHA-256は確認します）",
-                                      res),
+                                      (int)res),
                         DialogType::DialogYesNo)())
             return EXT_RESULT_DONE;
         verify = false;
-        text.clear();
-        sink = Sink();
-        sink.text = &text;
-        res = HttpGet(std::string(kReleaseBase) + "latest.txt", sink, verify, status);
+        res = FetchLatest(text, verify, status);
     }
     if (res != CURLE_OK || status != 200) {
-        MessageBox("アップデート", Utils::Format("latest.txt を取得できませんでした\n(curl %d / HTTP %ld)", res, status))();
+        MessageBox("アップデート", Utils::Format("アップデートの確認に失敗しました\n(curl %d / HTTP %ld)", (int)res, status))();
         return EXT_RESULT_DONE;
     }
-
     LatestInfo info;
     if (!ParseLatest(text, info)) {
-        MessageBox("アップデート", "latest.txt の形式が不正です")();
+        MessageBox("アップデート", "アップデートの情報の形式が不正です")();
         return EXT_RESULT_DONE;
     }
 
-    // 2. バージョン確認（3gx が最新でも、変換辞書や追加データが無い・古いときはそれだけ取る）
-    bool                  needDict = DictNeedsUpdate(info);
-    std::vector<DataFile> manifest, needData;
-    if (FetchManifest(verify, manifest))
-        needData = DataNeedingUpdate(manifest);
-    if (info.version == gPluginVersion) {
-        if (!needDict && needData.empty()) {
-            MessageBox("アップデート", Utils::Format("最新版です (%s)", gPluginVersion))();
-            return EXT_RESULT_DONE;
-        }
-        u32 bytes = TotalSize(needData) + (needDict ? info.dictSize : 0);
-        if (!MessageBox("アップデート",
-                        Utils::Format("3gxは最新版です。\n変換辞書・エディターのデータ（%u件、約%luKB）を取得しますか？",
-                                      (unsigned)(needData.size() + (needDict ? 1 : 0)), (unsigned long)(bytes / 1024)),
-                        DialogType::DialogYesNo)())
-            return EXT_RESULT_DONE;
-        if (needDict && !UpdateDict(info, verify, error)) {
-            MessageBox("アップデート", error)();
-            return EXT_RESULT_DONE;
-        }
-        if (!UpdateData(needData, verify, error)) {
-            MessageBox("アップデート", error)();
-            return EXT_RESULT_DONE;
-        }
-        MessageBox("アップデート", "データを取得しました")();
+    // 2. 新しい時だけ更新する（反映待ちで古い情報が来ても、古い版には戻さない）
+    const int newer = CompareVersion(info.version, gPluginVersion);
+    if (newer < 0) {
+        MessageBox("アップデート", Utils::Format("最新です。(%s)", gPluginVersion))();
         return EXT_RESULT_DONE;
     }
-    if (!MessageBox("アップデート",
-                    Utils::Format("新しいバージョンがあります\n\n今: %s\n最新: %s\n\n更新しますか？",
-                                  gPluginVersion, info.version.c_str()),
-                    DialogType::DialogYesNo)())
+    const std::vector<Asset> needData = DataNeedingUpdate(info.data);
+    if (newer == 0) {
+        if (needData.empty()) {
+            MessageBox("アップデート", Utils::Format("最新です。(%s)", gPluginVersion))();
+            return EXT_RESULT_DONE;
+        }
+        if (!MessageBox("アップデート",
+                        Utils::Format("プラグインは最新です。(%s)\n\n足りないデータ（%u件、約%luKB）をダウンロードしますか？",
+                                      gPluginVersion, (unsigned)needData.size(), (unsigned long)(TotalSize(needData) / 1024)),
+                        DialogType::DialogYesNo)())
+            return EXT_RESULT_DONE;
+        MessageBox("アップデート", UpdateData(needData, verify, error) ? std::string("データを取得しました") : error)();
+        return EXT_RESULT_DONE;
+    }
+    std::string ask = "新しいバージョンがあります。\n\n現在: " + std::string(gPluginVersion) + "\n最新: " + info.version + "\n";
+    if (!info.body.empty()) ask += "\n" + info.body + "\n";
+    if (!MessageBox("アップデート", ask + "\nアップデートしますか？", DialogType::DialogYesNo)())
         return EXT_RESULT_DONE;
 
     // 3. .new にダウンロードしながら SHA-256 を計算（時間切れなら2回までやり直す）
     OSD::Notify("Downloading..."); // OSD は日本語が化けるので英字
     const std::string newFile = std::string(kPluginFile) + ".new";
-    if (!DownloadVerified(std::string(kReleaseBase) + kPluginFile, kPluginFile, info.sha256, info.size, verify, error)) {
-        MessageBox("アップデート", error + "\n差し替えは中止しました")();
+    if (!DownloadVerified(info.plugin.url, kPluginFile, info.plugin.sha256, info.plugin.size, verify, error)) {
+        MessageBox("アップデート失敗", error + "\n差し替えは中止しました")();
         return EXT_RESULT_DONE;
     }
 
     // 4. 差し替え
     if (!ReplacePlugin(newFile, error)) {
         File::Remove(newFile);
-        MessageBox("アップデート", error)();
+        MessageBox("アップデート失敗", error)();
         return EXT_RESULT_DONE;
     }
 
-    // 5. 変換辞書と追加データ
-    std::string dictNote;
-    if (needDict) {
-        if (UpdateDict(info, verify, error))
-            dictNote = "\n変換辞書（kanji-list.txt）も更新しました";
-        else
-            dictNote = "\n変換辞書は更新できませんでした: " + error;
-    }
-    if (!needData.empty()) {
-        if (UpdateData(needData, verify, error))
-            dictNote += Utils::Format("\nエディターのデータ（%u件）も更新しました", (unsigned)needData.size());
-        else
-            dictNote += "\nエディターのデータは更新できませんでした: " + error;
-    }
+    // 5. 変換辞書・エディターのデータ・アップデーター
+    std::string note;
+    if (!needData.empty())
+        note = UpdateData(needData, verify, error)
+                   ? Utils::Format("\nデータ（%u件）も更新しました", (unsigned)needData.size())
+                   : "\nデータは更新できませんでした: " + error;
 
-    if (MessageBox("アップデート",
-                   Utils::Format("%s に更新しました%s\nHOMEメニューに戻って再起動しますか？", info.version.c_str(), dictNote.c_str()),
+    if (MessageBox("アップデート", info.version + " にアップデートしました" + note + "\nHOMEメニューに戻って再起動しますか？",
                    DialogType::DialogYesNo)())
         return EXT_RESULT_HOME;
     return EXT_RESULT_DONE;

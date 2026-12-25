@@ -47,7 +47,7 @@ void Run(MenuEntry *) {
     File f;
     if (File::Open(f, kExtFile, File::READ) != File::OPResult::SUCCESS) {
         MessageBox("アップデート", std::string(kExtFile) + " がありません。\n"
-                   "GitHub Releases の updater.bin を\n/luma/plugins/00040000001C1800/ext/ に置いてください")();
+                   "GitHub の dist の中の updater.bin を\n/luma/plugins/00040000001C1800/ext/ に置いてください")();
         return;
     }
     const u32 fsize = static_cast<u32>(f.GetSize());

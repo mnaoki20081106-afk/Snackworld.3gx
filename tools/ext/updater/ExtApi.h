@@ -14,7 +14,7 @@
 
 typedef struct ExtHostApi {
     uint32_t version;              // EXT_API_VERSION
-    const char *pluginVersion;     // 本体のバージョン（latest.txt と比べる）
+    const char *pluginVersion;     // 本体のバージョン（dist/latest と比べる）
     uint32_t regionBase, regionSize;
     uint32_t socBase, socSize;
     // 画面

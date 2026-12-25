@@ -1,12 +1,9 @@
-name: Release
+name: Bridge release
 
-# VERSION ファイルを書き換えて main に push する（またはタグ v* を push する／手動実行する）と、
-# ビルドして Release に Snackworld.3gx と latest.txt を上げる
+# 配信は dist/ を main に push するだけ（tools/publish.py）。GitHub の Release は使わない。
+# これは v1.0.133 以前のプラグイン（Release の latest.txt を見る）を、dist/ を見る版に乗り換えさせる時だけ手動で動かす。
+# ビルドはせず、dist/latest の版のファイルをそのまま Release に上げる
 on:
-  push:
-    branches: [main]
-    paths: [VERSION]
-    tags: ["v*"]
   workflow_dispatch:
 
 permissions:
@@ -15,56 +12,31 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-latest
-    container:
-      image: pablomk7/libctrpf:0.7.4
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - name: Decide version
+      - name: Collect files from dist/latest
         id: ver
         run: |
-          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
-            VER="${GITHUB_REF_NAME}"
-          else
-            VER="$(tr -d ' \r\n' < VERSION)"
-          fi
-          echo "version=${VER}" >> "$GITHUB_OUTPUT"
-          echo "Release ${VER}"
-      - name: Build
-        run: |
-          git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          make VERSION="${{ steps.ver.outputs.version }}"
-      - name: Build external updater
-        run: sh tools/ext/updater/build.sh
-      - name: Make latest.txt
-        run: |
-          # 1行目=バージョン、2行目=SHA-256、3行目=サイズ（プラグインの更新機能が読む）
-          # 4行目=kanji-list.txt の SHA-256、5行目=そのサイズ（日本語入力の変換辞書）
-          printf '%s\n%s\n%s\n%s\n%s\n' "${{ steps.ver.outputs.version }}" \
-            "$(sha256sum Snackworld.3gx | cut -d' ' -f1)" \
-            "$(stat -c%s Snackworld.3gx)" \
-            "$(sha256sum dict/kanji-list.txt | cut -d' ' -f1)" \
-            "$(stat -c%s dict/kanji-list.txt)" > latest.txt
-          # 追加データ（ジャラ / スナックエディター）: 置き場所<TAB>SHA-256<TAB>サイズ
-          : > data-manifest.txt
-          for f in data/jara/*; do
-            printf 'jara/%s\t%s\t%s\n' "$(basename "$f")" "$(sha256sum "$f" | cut -d' ' -f1)" "$(stat -c%s "$f")" >> data-manifest.txt
-          done
-          printf 'ext/%s\t%s\t%s\n' updater.bin "$(sha256sum ext/updater.bin | cut -d' ' -f1)" "$(stat -c%s ext/updater.bin)" >> data-manifest.txt
-          cat data-manifest.txt
-          cat latest.txt
+          python3 - <<'PY'
+          import hashlib, json, os, shutil
+          r = json.load(open('dist/latest', encoding='utf-8'))
+          os.makedirs('out')
+          by = {}
+          for a in r['assets']:
+              src = a['browser_download_url'].split('/HEAD/', 1)[1]
+              data = open(src, 'rb').read()
+              assert len(data) == a['size'] and 'sha256:' + hashlib.sha256(data).hexdigest() == a['digest'], src
+              shutil.copyfile(src, 'out/' + a['name'])
+              by[a['path']] = (a['digest'][7:], a['size'])
+          p, k = by.pop('Snackworld.3gx'), by.pop('kanji-list.txt')
+          open('out/latest.txt', 'w').write('%s\n%s\n%s\n%s\n%s\n' % (r['tag_name'], *p, *k))
+          open('out/data-manifest.txt', 'w').write(''.join('%s\t%s\t%s\n' % (n, *v) for n, v in by.items()))
+          open(os.environ['GITHUB_OUTPUT'], 'a').write('version=%s\n' % r['tag_name'])
+          PY
+          cat out/latest.txt out/data-manifest.txt
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.ver.outputs.version }}
           target_commitish: ${{ github.sha }}
           make_latest: "true"
-          files: |
-            Snackworld.3gx
-            Snackworld.elf
-            latest.txt
-            dict/kanji-list.txt
-            data-manifest.txt
-            data/jara/*
-            ext/updater.bin
-          generate_release_notes: true
+          files: out/*
