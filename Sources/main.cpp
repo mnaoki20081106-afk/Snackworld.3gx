@@ -59,6 +59,9 @@ static void InitMenu(PluginMenu &menu) {
                                     "12.0・カメラ固定"),
                          {Hotkey(Key::B, "水平移動の修飾キー（＋十字キー）"), Hotkey(Key::ZR, "上昇"),
                           Hotkey(Key::ZL, "下降")});
+    *move += new MenuEntry("タッチワープ", TouchWarp,
+                           "ダンジョンで、下画面の地図をタッチした場所の床にワープする。\n"
+                           "床がない場所は、今と同じ高さ");
     *move += new MenuEntry("低速落下", SlowFall);
     *move += new MenuEntry("壁貫通", WallThrough, "OFFで元に戻す");
     *move += WithOption(new MenuEntry("移動速度変更", MoveSpeed, MoveSpeedMenu, "移動速度の定数(0x636354)を変更。OFFで元に戻す。倍率は歯車から"), "×2.0");

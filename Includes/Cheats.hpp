@@ -9,6 +9,7 @@ using CTRPluginFramework::MenuEntry;
 
 // 移動・映像
 void CoordinateMove(MenuEntry *entry);
+void TouchWarp(MenuEntry *entry);
 void CoordinateMoveMenu(MenuEntry *entry);
 void MoonJump(MenuEntry *entry);
 void SlowFall(MenuEntry *entry);

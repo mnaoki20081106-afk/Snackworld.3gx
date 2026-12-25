@@ -796,6 +796,21 @@ void RevealMap(MenuEntry *entry) {
 void RevealChests(MenuEntry *entry) { PatchToggle(entry, sChestSet, sChestOn); }
 void RevealTraps(MenuEntry *entry)  { PatchToggle(entry, sTrapSet, sTrapOn); }
 
+// タッチワープ: 戦闘の毎フレーム 0x4E1D14（bl 0x4AFC20）→ 中継 0x7924D8〜0x7924DF → Sources/Warp.s。中継は OFF でも残す
+extern "C" void sw_touch_warp();
+static constexpr u32 kWarpRelayAddr = 0x007924D8;
+static CodePatch sWarpRelay(kWarpRelayAddr, {0xE51FF004, reinterpret_cast<u32>(&sw_touch_warp)});
+static CodePatch sWarpHook(0x004E1D14, {MakeBL(0x004E1D14, kWarpRelayAddr)});
+static PatchSet  sWarpSet{&sWarpHook};
+static bool      sWarpOn = false;
+void TouchWarp(MenuEntry *entry) {
+    if (!IsSupportedBuild())
+        return;
+    if (entry->IsActivated() && !sWarpOn && !sWarpRelay.Apply())
+        return;
+    PatchToggle(entry, sWarpSet, sWarpOn);
+}
+
 // ---------------------------------------------------------------------------
 // ステータス強化（自分のキャラ +オフセット に毎フレーム書く。元はキャラ更新 0x4CDE54 フックのコード）
 // ---------------------------------------------------------------------------
