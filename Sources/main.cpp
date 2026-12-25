@@ -62,21 +62,20 @@ static void InitMenu(PluginMenu &menu) {
                           Hotkey(Key::ZL, "下降")});
     *move += new MenuEntry("タッチワープ", TouchWarp,
                            "ダンジョンで、下画面の地図をタッチした場所の床に、指を離すとワープする。\n"
-                           "ボタンやメニューの操作ではワープしない。\n"
-                           "床がない場所は、今と同じ高さ");
-    *move += WithOption(new MenuEntry("移動速度変更", MoveSpeed, MoveSpeedMenu, "移動速度の定数(0x636354)を変更。OFFで元に戻す。倍率は歯車から"), "×2.0");
-    *move += new MenuEntry("低速落下", SlowFall);
-    *move += new MenuEntry("空中歩行", AirWalk, "未検証");
-    *move += MakeGameSpeedEntry();
-    *move += new MenuEntry("壁貫通", WallThrough, "OFFで元に戻す");
+                           "床がない場所は、今と同じ高さになる。");
+    *move += WithOption(new MenuEntry("移動速度変更", MoveSpeed, MoveSpeedMenu, "OFFで元に戻す。倍率は歯車から"), "×2.0");
     // 0x635938 で次の回避を出せるか調べ、出せなければ 0x635944 の bne で抜ける。その bne を消す
     *move += MakePatchEntry("回避連打可能", 0x00635944, {0xE320F000}, "回避のモーションの途中でも、次の回避を出せる。OFFで元に戻す");
+    *move += new MenuEntry("空中歩行", AirWalk, "未検証");
+    *move += new MenuEntry("低速落下", SlowFall);
+    *move += new MenuEntry("壁貫通", WallThrough, "OFFで元に戻す");
+    *move += MakeGameSpeedEntry();
     *move += MakeFpsEntry();
     *move += new MenuEntry("視点切り替え", CameraSwitch, "OFFで元に戻す");
     *move += WithHotkeys(new MenuEntry("回転", Rotate, "Aを押している間、向きが回る"), {Hotkey(Key::A, "回転")});
     *move += new MenuEntry("上画面真っ黒", BlackTopScreen);
     *move += new MenuEntry("下画面真っ黒", BlackBottomScreen);
-    *move += MakePatchEntry("モーション変更", 0x004390D4, {0x50000000}, "OFFで元に戻す");
+    *move += MakePatchEntry("モーション変更", 0x004390D4, {0x50000000}, "移動量がでかくなります。OFFで元に戻す");
     *move += new MenuEntry("世界がバグる", WorldGlitch, "OFFで元に戻す");
     menu += move;
 
@@ -86,14 +85,13 @@ static void InitMenu(PluginMenu &menu) {
     MenuFolder *hp = new MenuFolder("HP・ダメージ");
     *hp += new MenuEntry("無敵（受けるダメージ0）", Invincible, "自分だけ");
     *hp += new MenuEntry("死なない（HP1で耐える）", NoDeath, "自分だけ");
-    *hp += new MenuEntry("一撃（ボス瞬殺）", OneHit, "自分の攻撃だけ999999ダメージ");
+    *hp += new MenuEntry("HP最大", InfiniteHp, "最大HPを現在HPに毎フレーム書き戻す");
     *hp += new MenuEntry("HP吸収（与ダメの1/4回復）", HpDrain, "自分の攻撃だけ");
-    *hp += new MenuEntry("HP無限", InfiniteHp, "最大HPを現在HPに毎フレーム書き戻す");
     *hp += new MenuEntry("HP0（自爆）", SelfDestruct, "一度だけ実行");
     *hp += new MenuEntry("常に回避", AlwaysEvade);
     *hp += MakeHookEntry("全回避（ROM版）", 0x0048DC88,
                          {0xE3A00000, 0xE92D4002, 0xE5961004, 0xE3510003, 0xB3A00001, 0xE8BD8002});
-    *hp += new MenuEntry("攻撃効かない", NoDamageTaken, "未検証");
+    *hp += new MenuEntry("攻撃効かない", NoDamageTaken, "すり抜けます");
     *hp += MakePatchEntry("敵味方攻撃不可能", 0x004B7FA4, {0xECC19A06});
     *hp += new MenuEntry("全ての敵が向かって来る", AllEnemiesAggro);
     *hp += new MenuEntry("コロン残り数MAX", InfiniteColon, "常に最大数に書き戻す");
@@ -115,18 +113,17 @@ static void InitMenu(PluginMenu &menu) {
     *skill += new MenuEntry("無反動", NoRecoil,
                             "自分の攻撃時のモーション（反動）を消す。\n"
                             "注意: 攻撃のエフェクトはモーションから出ているので、エフェクトも出なくなる");
+    *skill += new MenuEntry("チャージ不要（溜め技が即最大）", NoCharge);
+    *skill += new MenuEntry("ダメージ999999", OneHit, "自分の攻撃だけ999999ダメージ");
     *skill += MakeHookEntry("三段攻撃ループ可能", 0x004E6874,
                             {0xE1A0000A, 0xE92D4002, 0xE5501180, 0xE2511003, 0x05401180, 0xE8BD8002});
-    *skill += new MenuEntry("通常攻撃斬撃になる", FlyingSlash,
-                            "全ての剣の3段攻撃で、特別版ムラマサカリバーの飛ぶ斬撃を出す（エフェクトの描画も込み）。\n"
-                            "ダンジョンに入った直後と持ち替えた直後は、斬撃が見えるまで約2秒かかる");
-    *skill += new MenuEntry("伏魔御廚子", MalevolentShrine,
-                            "剣の3段攻撃を振ると、見えている敵全部の場所に斬撃を出し、倒れるまで切り刻む（ボスも）。\n"
-                            "「通常攻撃斬撃になる」も一緒にONにする");
-    *skill += new MenuEntry("必ずクリティカル", AlwaysCritical, "自分の攻撃だけ");
-    *skill += new MenuEntry("チャージ不要（溜め技が即最大）", NoCharge);
     *skill += new MenuEntry("ジャラブレイクゲージMAX", MaxJaraBreak);
-    *skill += new MenuEntry("JP常にMAX", MaxJp);
+    *skill += new MenuEntry("必ずクリティカル", AlwaysCritical, "自分の攻撃だけ");
+    *skill += new MenuEntry("通常攻撃斬撃になる", FlyingSlash,
+                            "剣の3段攻撃で斬撃が出るようになります。\n"
+                            "ダンジョンに入った直後と持ち替えた直後は、斬撃が見えるまで約2秒かかる");
+    *skill += new MenuEntry("伏魔御廚子（ネタ）", MalevolentShrine,
+                            "「通常攻撃斬撃になる」も一緒にONにしてください。周りの敵を切り刻みます。");
     *battle += skill;
 
     MenuFolder *stat = new MenuFolder("ステータス強化");
@@ -138,24 +135,27 @@ static void InitMenu(PluginMenu &menu) {
     *battle += stat;
 
     MenuFolder *bsnack = new MenuFolder("スナック");
-    *bsnack += new MenuEntry("スナックよびだしMAX", SnackCallMax,
-                             "（仮）0x0C202A44 に 360.0 を書く固定アドレスのコード。ポインタ／ROM化はこれから");
-    *bsnack += new MenuEntry("スナック呼び出しでゲージが減らない", NoSnackGaugeCost, "OFFで元に戻す");
-    *bsnack += new MenuEntry("シャッターチャンス確定", ShutterChanceSure,
-                             "倒した敵がシャッターチャンスの対象なら必ず出す。進み具合で対象外の敵も対象にする");
-    *bsnack += new MenuEntry("ボス妖怪もシャッターチャンス", ShutterChanceBoss,
-                             "ボスもシャッターチャンスの対象にする。確定と一緒に使う");
     *bsnack += MakePatchEntry("スナック呼び出し無限", 0x004BA538, {0xE3A0044F, 0xEE000A10}, "帰った後、待たずにまた呼べる。OFFで元に戻す");
     *bsnack += MakePatchEntry("スナック呼び出し時間減らない", 0x004BA52C, {0x1A00002F}, "呼び出している間の残り時間が減らない。OFFで元に戻す");
     *bsnack += MakePatchEntry("呼び出し中スペシャル技無限", 0x004BA608, {0xE3A0044F, 0xEE000A10},
                               "呼び出したスナックのスペシャル技のゲージがいつも満タン。OFFで元に戻す");
+    *bsnack += new MenuEntry("シャッターチャンス確定", ShutterChanceSure,
+                             "倒した敵がシャッターチャンスの対象なら必ず出す。進み具合で対象外の敵も対象にする");
+    *bsnack += new MenuEntry("ボス妖怪もシャッターチャンス", ShutterChanceBoss,
+                             "ボスもシャッターチャンスの対象にする。確定と一緒に使う");
     *bsnack += new MenuEntry("味方にしたボスが技で戦う", BossAlly,
                              "ボスのスナックが、敵のボスと同じ技と動きで戦う。\nステージに入る前にONにする");
     *battle += bsnack;
 
     MenuFolder *boss = new MenuFolder("ボス");
-    *boss += new MenuEntry("ボス座標移動", BossMove, "Cスティックでボスを動かす。ボスがいなければ最大HPが一番大きい敵");
-    *boss += new MenuEntry("ボス即死亡", BossKill, "戦闘中にONで発動。倒すと自動でOFF。ボスがいなければ最大HPが一番大きい敵");
+    *boss += WithHotkeys(new MenuEntry("ボス座標移動", BossMove,
+                                       "Cスティックでボスを動かす。ボスがいなければ最大HPが一番大きい敵。\n"
+                                       "キーはHotkeysから変更"),
+                         {Hotkey(Key::CStickUp, "奥へ動かす"), Hotkey(Key::CStickDown, "手前へ動かす"),
+                          Hotkey(Key::CStickLeft, "左へ動かす"), Hotkey(Key::CStickRight, "右へ動かす")});
+    *boss += new MenuEntry("ボス即死亡", nullptr, BossKill,
+                           "戦闘中にA（⚙️）で実行。メニューを閉じると倒す。もう一度押すと中止。\n"
+                           "ボスがいなければ最大HPが一番大きい敵");
     *battle += boss;
 
     MenuFolder *mission = new MenuFolder("ミッション");
@@ -256,6 +256,7 @@ static void InitMenu(PluginMenu &menu) {
     *settings += flickTap;
     JpFlickTapCycle = [] { return flickTap->IsActivated(); };
     menu += settings;
+    menu.Callback(BossKillTick);
     BossKeepInit(bossKeep);   // エントリの Enable は使わない（CTRPFData.bin の ON 保存に載せない）
 }
 

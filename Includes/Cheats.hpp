@@ -33,7 +33,6 @@ void NoRecoil(MenuEntry *entry);
 void InstantSkill(MenuEntry *entry);
 void InstantSkillMenu(MenuEntry *entry);
 void NoCooldown(MenuEntry *entry);
-void MaxJp(MenuEntry *entry);
 void NoCharge(MenuEntry *entry);
 void FlyingSlash(MenuEntry *entry);
 void MalevolentShrine(MenuEntry *entry);
@@ -41,7 +40,6 @@ void RevealMap(MenuEntry *entry);
 void RevealChests(MenuEntry *entry);
 void RevealTraps(MenuEntry *entry);
 void MaxJaraBreak(MenuEntry *entry);
-void NoSnackGaugeCost(MenuEntry *entry);
 void ShutterChanceSure(MenuEntry *entry);
 void ShutterChanceBoss(MenuEntry *entry);
 void AlwaysCritical(MenuEntry *entry);
@@ -89,9 +87,9 @@ MenuEntry *MakeMaterialCountEntry();
 MenuEntry *MakeFairyponEntry();
 // まだ作っていないコード
 MenuEntry *MakePlaceholder(const std::string &name, const std::string &note = "");
-void SnackCallMax(MenuEntry *entry);
 bool InstallShrine(void);   // ダメージの素通し（0x4B64DC）を含む。一度入れたら外さない
 void BossKill(MenuEntry *entry);
+void BossKillTick(void);   // 毎フレーム（メニューのコールバック）
 
 // ROM パッチのエントリを作る（ON で当てて OFF で戻す）
 void BossAlly(MenuEntry *entry); // 味方にしたボスが技で戦う

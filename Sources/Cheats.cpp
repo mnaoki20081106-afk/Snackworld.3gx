@@ -82,7 +82,7 @@ static bool RunOnce(MenuEntry *entry) {
 // ---------------------------------------------------------------------------
 #define COUNT_OF(a) (sizeof(a) / sizeof((a)[0]))
 
-// ダメージ処理 0x499B20 → ケーブ（無敵 / 一撃 / 吸収 / 死なない）
+// ダメージ処理 0x499B20 → ケーブ（無敵 / ダメージ999999 / 吸収 / 死なない）
 static CodePatch sDmgCave(kDmgCaveAddr, kDmgCave, COUNT_OF(kDmgCave));
 static CodePatch sDmgHook(0x00499B20, {MakeBL(0x00499B20, kDmgCaveAddr)});
 static PatchSet  sDmgSet{&sDmgCave, &sDmgHook};
@@ -422,14 +422,6 @@ static PatchSet  sCooldownSet{&sCooldown1,    &sCooldown2,    &sCooldownHud1, &s
 static bool      sCooldownOn = false;
 void NoCooldown(MenuEntry *entry) { PatchToggle(entry, sCooldownSet, sCooldownOn); }
 
-void MaxJp(MenuEntry *entry) {
-    if (!IsSupportedBuild() || !entry->IsActivated())
-        return;
-    u32 base = 0;
-    if (Process::Read32(Addr::BattleStatus, base) && base)
-        Process::WriteFloat(base + 0x33F8, 123.0f);
-}
-
 void NoCharge(MenuEntry *entry) {
     if (!IsSupportedBuild() || !entry->IsActivated())
         return;
@@ -446,11 +438,6 @@ void MaxJaraBreak(MenuEntry *entry) {
     if (chara && Process::Read16(chara + 0x52, max))
         Process::Write16(chara + 0x1970, max);
 }
-
-static CodePatch sSnackCost(0x0049466C, {0xE1A00000});
-static PatchSet  sSnackCostSet{&sSnackCost};
-static bool      sSnackCostOn = false;
-void NoSnackGaugeCost(MenuEntry *entry) { PatchToggle(entry, sSnackCostSet, sSnackCostOn); }
 
 static bool sCritOn = false;
 void AlwaysCritical(MenuEntry *entry) { FlagToggle(entry, sCritSet, sCritOn, Addr::FlagCritical); }
@@ -1126,13 +1113,5 @@ static void PlaceholderFunc(MenuEntry *e) {
 
 MenuEntry *MakePlaceholder(const std::string &name, const std::string &note) {
     return new MenuEntry(name, PlaceholderFunc, note.empty() ? "未実装（解析中）" : note);
-}
-
-// ---------------------------------------------------------------------------
-// スナックよびだしMAX（仮）: ユーザーの RAM コード 0x0C202A44 = 360.0。固定ヒープなのでポインタ化はこれから
-// ---------------------------------------------------------------------------
-void SnackCallMax(MenuEntry *entry) {
-    if (IsSupportedBuild() && entry->IsActivated())
-        Process::WriteFloat(0x0C202A44, 360.0f);
 }
 } // namespace SW

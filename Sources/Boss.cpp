@@ -150,45 +150,50 @@ bool Install(void) {
 }
 } // namespace
 
+// キーを空にした物は、押していない扱い
+static bool Held(Hotkey &key) { return key.GetKeys() != 0 && key.IsDown(); }
+
+// Hotkeys: [0] 奥、[1] 手前、[2] 左、[3] 右
 void BossMove(MenuEntry *entry) {
     float x = 0, z = 0;
     if (IsSupportedBuild() && entry->IsActivated() && Install()) {
-        if (Controller::IsKeyDown(Key::CStickRight)) x += 1;
-        if (Controller::IsKeyDown(Key::CStickLeft))  x -= 1;
-        if (Controller::IsKeyDown(Key::CStickUp))    z += 1;
-        if (Controller::IsKeyDown(Key::CStickDown))  z -= 1;
+        if (Held(entry->Hotkeys[3])) x += 1;
+        if (Held(entry->Hotkeys[2]))  x -= 1;
+        if (Held(entry->Hotkeys[0]))    z += 1;
+        if (Held(entry->Hotkeys[1]))  z -= 1;
     }
     sMoveX = x;
     sMoveZ = z;
 }
 
-// ON にすると倒しにいき、終わったら自分で OFF になる
+// 歯車から実行。倒すのはメニューを閉じた後の戦闘のフレーム（BossFrame）、結果を出すのは BossKillTick
+static bool sKillRunning = false;
+
 void BossKill(MenuEntry *entry) {
-    static bool running = false;
-    if (!entry->IsActivated()) {
+    if (sKillRunning) {
         sKill = 0;
-        running = false;
+        sKillRunning = false;
+        MessageBox("ボス即死亡を中止しました")();
         return;
     }
-    if (!running) {
-        if (!IsSupportedBuild() || GetBattleManager() == 0 || !InstallShrine() || !Install()) {
-            entry->Disable();
-            OSD::Notify("ボス即死亡: 戦闘中に使ってください");
-            return;
-        }
-        sKillResult = 0;
-        sKillNew = true;
-        sKill = 600;
-        running = true;
+    if (!IsSupportedBuild() || GetBattleManager() == 0 || !InstallShrine() || !Install()) {
+        MessageBox("戦闘中に使ってください")();
         return;
     }
-    if (sKillResult == 0 && GetBattleManager() != 0)
+    sKillResult = 0;
+    sKillNew = true;
+    sKill = 600;
+    sKillRunning = true;
+    MessageBox("メニューを閉じると倒します")();
+}
+
+void BossKillTick(void) {
+    if (!sKillRunning || (sKillResult == 0 && GetBattleManager() != 0))
         return;
-    static const char *const kText[] = {"ボス即死亡: 戦闘が終わりました", "ボス即死亡: 倒しました",
-                                        "ボス即死亡: 敵がいません", "ボス即死亡: 倒せませんでした"};
+    static const char *const kText[] = {"Boss kill: battle ended", "Boss kill: done", "Boss kill: no enemy",
+                                        "Boss kill: failed"};   // OSD は日本語が化けるので英字
     OSD::Notify(kText[sKillResult]);
     sKill = 0;
-    running = false;
-    entry->Disable();
+    sKillRunning = false;
 }
 } // namespace SW
