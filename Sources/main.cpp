@@ -145,6 +145,8 @@ static void InitMenu(PluginMenu &menu) {
                              "倒した敵がシャッターチャンスの対象なら必ず出す。進み具合で対象外の敵も対象にする");
     *bsnack += new MenuEntry("ボス妖怪もシャッターチャンス", ShutterChanceBoss,
                              "ボスもシャッターチャンスの対象にする。確定と一緒に使う");
+    *bsnack += new MenuEntry("味方にしたボスが技で戦う", BossAlly,
+                             "ボスのスナックが、敵のボスと同じ技と動きで戦う。\nステージに入る前にONにする");
     *battle += bsnack;
 
     MenuFolder *boss = new MenuFolder("ボス");

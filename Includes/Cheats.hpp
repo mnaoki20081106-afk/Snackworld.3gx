@@ -94,6 +94,7 @@ bool InstallShrine(void);   // ダメージの素通し（0x4B64DC）を含む�
 void BossKill(MenuEntry *entry);
 
 // ROM パッチのエントリを作る（ON で当てて OFF で戻す）
+void BossAlly(MenuEntry *entry); // 味方にしたボスが技で戦う
 void BossKeep(MenuEntry *entry);
 void BossKeepInit(MenuEntry *entry);
 bool EnsureBossKeep(); // ボス技・ボススナック保存を ON にする。ON なら true
