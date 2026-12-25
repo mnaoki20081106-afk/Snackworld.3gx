@@ -95,6 +95,7 @@ void BossKill(MenuEntry *entry);
 // ROM パッチのエントリを作る（ON で当てて OFF で戻す）
 void BossKeep(MenuEntry *entry);
 void BossKeepInit(MenuEntry *entry);
+bool EnsureBossKeep(); // ボス技・ボススナック保存を ON にする。ON なら true
 // フック用ケーブ（0x792600〜）を順に割り当てる
 u32 AllocHookCave(u32 bytes);
 // アイテムフォルダ（全部MAX / ギラン / アイテム / 素材 / CP）

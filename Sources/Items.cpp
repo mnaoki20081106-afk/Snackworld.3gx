@@ -259,27 +259,13 @@ const GroupFullFn GameGroupFull = reinterpret_cast<GroupFullFn>(0x006E6094);
 const CanBeFn     GameCanBe     = reinterpret_cast<CanBeFn>(0x003DD1E0);
 const GetSnackFn  GameGetSnack  = reinterpret_cast<GetSnackFn>(0x003DEDE8);
 
-// 仲間にできる印が無い種類: 0x3DEDE8 の中と同じ順に、作る → 一覧に入れる → 仕上げ
-u32 MakeSnack(u32 box, u32 party, u32 id, SnackOpt *opt) {
-    u32 h = 0;
-    if (reinterpret_cast<u32 (*)(u32, u32 *, u32, u32, u32)>(0x0044694C)(box, &h, SnackCat, id, 0) == 0) return 0;
-    if (reinterpret_cast<u32 (*)(u32, u32, SnackOpt *)>(0x0052239C)(party, h, opt) == 0) {
-        reinterpret_cast<void (*)(u32, u32)>(0x00444B04)(box, h);   // 入らなければ消す
-        return 0;
-    }
-    reinterpret_cast<u32 (*)(u32, u32)>(0x00445924)(box, h);
-    reinterpret_cast<void (*)(u32, u32, u32)>(0x004447E4)(box, h, 1);
-    const u32 order = reinterpret_cast<u32 (*)(u32)>(0x004495C4)(party);   // 入手順
-    reinterpret_cast<void (*)(u32, u32, u32)>(0x00444CCC)(box, h, order);
-    // レベルは主役のスナック（チャップ）に合わせる（0x3DF2A8）
-    const u32 lead = reinterpret_cast<u32 (*)(u32)>(0x0015912C)(party);
-    const u32 obj  = reinterpret_cast<u32 (*)(u32, u32)>(0x001685FC)(box, lead);
-    if (obj != 0) {
-        const u32 vt  = *reinterpret_cast<const u32 *>(obj);
-        const u32 rec = reinterpret_cast<u32 (*)(u32)>(*reinterpret_cast<const u32 *>(vt + 0x88))(obj);
-        const u32 lv  = rec != 0 ? *reinterpret_cast<const u8 *>(rec + 0xA) : 1;
-        reinterpret_cast<void (*)(u32, u32, u32)>(0x004468D8)(box, h, lv);
-    }
+// ボス: 0x3DEDE8 の中の判定 0x3DEEFC bl 0x3DD1E0 が 0 を返して断られる（ボス技・ボススナック保存の 0x449D58 と同じ判定）。
+// 呼ぶ間だけ mov r0,#1 にして、普通のスナックと同じ処理で渡す。ロード時に外されないよう、保存も ON にする
+u32 GetBossSnack(u32 id, SnackOpt *opt) {
+    static CodePatch gate(0x003DEEFC, {0xE3A00001});
+    if (!EnsureBossKeep() || !gate.Apply()) return 0;
+    const u32 h = GameGetSnack(SnackCat, id, opt);
+    gate.Restore();
     return h;
 }
 
@@ -307,7 +293,7 @@ std::string GiveSnack(u32 id, const std::string &name) {
     if (GameCharaRec(id) == 0) return name + "\nは、ゲームのデータに無いので入手できません";
     SnackOpt opt;
     if (GameGroupFull(party + 0xEC, opt.group, 0, 0, 0) != 0) return "スナックがいっぱいで入手できません";
-    const u32 h = GameCanBe(id, SnackCat) != 0 ? GameGetSnack(SnackCat, id, &opt) : MakeSnack(box, party, id, &opt);
+    const u32 h = GameCanBe(id, SnackCat) != 0 ? GameGetSnack(SnackCat, id, &opt) : GetBossSnack(id, &opt);
     if (h == 0) return name + "\nを入手できませんでした";
     return name + "\nを入手しました";
 }
@@ -496,7 +482,8 @@ void AddItemEntries(CTRPluginFramework::MenuFolder *f) {
     *get += new MenuEntry("ジャラ入手", nullptr, GetJara,
                           "一覧から選んだジャラ・ドリンク・コロンを手持ちに追加する。Bで閉じるまで続けて選べる");
     *get += new MenuEntry("スナック入手", nullptr, GetSnack,
-                          "一覧から選んだスナックを手持ちに追加する。Bで閉じるまで続けて選べる");
+                          "一覧から選んだスナックを手持ちに追加する（ボスも）。Bで閉じるまで続けて選べる。\n"
+                          "ボスは「設定」の「ボス技・ボススナック保存」がONの間だけ残る（入手すると自動でON）");
     *f += get;
 }
 

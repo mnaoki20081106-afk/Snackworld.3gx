@@ -1098,6 +1098,7 @@ static CodePatch sBossSnackKeep1(0x00449D58, {0xE3A00001});
 static CodePatch sBossSnackKeep2(0x00449D7C, {0xE3A00000});
 static PatchSet  sBossKeepSet{&sBossWazaKeep, &sBossSnackKeep1, &sBossSnackKeep2};
 static bool      sBossKeepOn = false;
+static MenuEntry *sBossKeepEntry = nullptr;
 // ⚙️ だけのエントリ（実行ループに入らない）。CTRPF の「前回 ON のエントリ」保存（CTRPFData.bin）にも載らない。
 // 起動時に 1 回だけ BossKeepInit で当てる（既定 ON）。A で ON / OFF を切り替え、その場で当てる / 戻す。
 static void BossKeepApply(bool on) {
@@ -1106,8 +1107,17 @@ static void BossKeepApply(bool on) {
     else if (!on && sBossKeepOn) { sBossKeepSet.Release(); sBossKeepOn = false; }
 }
 void BossKeepInit(MenuEntry *entry) {
+    sBossKeepEntry = entry;
     BossKeepApply(true);
     SetEntrySuffix(entry, sBossKeepOn ? "ON" : "OFF");
+}
+// スナック入手でボスを渡す時に ON にする
+bool EnsureBossKeep() {
+    if (!sBossKeepOn) {
+        BossKeepApply(true);
+        if (sBossKeepEntry != nullptr) SetEntrySuffix(sBossKeepEntry, sBossKeepOn ? "ON" : "OFF");
+    }
+    return sBossKeepOn;
 }
 void BossKeep(MenuEntry *entry) {
     BossKeepApply(!sBossKeepOn);
