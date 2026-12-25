@@ -145,6 +145,10 @@ static void InitMenu(PluginMenu &menu) {
                              "倒した敵がシャッターチャンスの対象なら必ず出す。進み具合で対象外の敵も対象にする");
     *bsnack += new MenuEntry("ボス妖怪もシャッターチャンス", ShutterChanceBoss,
                              "ボスもシャッターチャンスの対象にする。確定と一緒に使う");
+    *bsnack += MakePatchEntry("スナック呼び出し無限", 0x004BA538, {0xE3A0044F, 0xEE000A10}, "帰った後、待たずにまた呼べる。OFFで元に戻す");
+    *bsnack += MakePatchEntry("スナック呼び出し時間減らない", 0x004BA52C, {0x1A00002F}, "呼び出している間の残り時間が減らない。OFFで元に戻す");
+    *bsnack += MakePatchEntry("呼び出し中スペシャル技無限", 0x004BA608, {0xE3A0044F, 0xEE000A10},
+                              "呼び出したスナックのスペシャル技のゲージがいつも満タン。OFFで元に戻す");
     *bsnack += new MenuEntry("味方にしたボスが技で戦う", BossAlly,
                              "ボスのスナックが、敵のボスと同じ技と動きで戦う。\nステージに入る前にONにする");
     *battle += bsnack;
