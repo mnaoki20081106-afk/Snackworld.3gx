@@ -329,10 +329,6 @@ MenuEntry *MakeUseKeep(const std::string &name, u32 site, u32 orig, bool viaB, s
 void AddItemEntries(CTRPluginFramework::MenuFolder *f) {
     *f += new MenuEntry("全部MAX", AllMax, "ギラン 99999999・全アイテム 999・全素材 999・CP 999999 を書き続ける");
 
-    // ---- 入手（押すと 1 回だけ実行） ----
-    *f += new MenuEntry("全アイテム・全素材入手", nullptr, GetAllItems, "持っていない物も全部入手する。いくつにするかは実行するときに入力");
-    *f += new MenuEntry("だいじなもの全部入手", nullptr, GetAllKeyItems, "持っていない物を1つずつ入手する。没データは入れない");
-
     // ---- ギラン ----
     *f += MakeValueEntry("ギラン数変更", WriteMoney, item::MoneyMax, item::MoneyMax, "", "ON の間この額にする。額は歯車から");
     *f += MakeUseKeep("ギラン使用後○○", item::MoneySite, item::MoneyOrig, false,
@@ -386,6 +382,12 @@ void AddItemEntries(CTRPluginFramework::MenuFolder *f) {
         u->keepBody[3] = MakeB(u->keepCave + 12, item::CpResume);
     }
     *f += cp;
+
+    // ---- 強制入手（押すと 1 回だけ実行） ----
+    MenuFolder *get = new MenuFolder("強制入手");
+    *get += new MenuEntry("全アイテム・全素材入手", nullptr, GetAllItems, "持っていない物も全部入手する。いくつにするかは実行するときに入力");
+    *get += new MenuEntry("だいじなもの全部入手", nullptr, GetAllKeyItems, "持っていない物を1つずつ入手する。没データは入れない");
+    *f += get;
 }
 
 } // namespace SW
