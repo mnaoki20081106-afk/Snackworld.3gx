@@ -28,3 +28,18 @@ sw_map_reveal:
 9: pop {r0-r6,lr}
  ldr pc,=0x406d9c
  .ltorg
+
+@ 座標移動の間も地図を開ける: 0x3E5F8C（ldrb r0,[物体,#0x13C]。次が tst r0,#0x40 / bne で「開けない」）の代わりに通る
+@ 座標を置いたフレームは bit6 が立つ（0x435F58）。座標移動（tools/move.s）で動かしたフレームだけ bit6 を無いことにする
+.section .text.mapmoved,"ax",%progbits
+.align 2
+.global sw_map_moved
+sw_map_moved:
+ ldrb r0,[r0,#0x13c]
+ ldr r1,=0x8b8d20
+ ldr r2,[r1]
+ subs r2,r2,#1
+ strpl r2,[r1]
+ bicpl r0,r0,#0x40
+ bx lr
+ .ltorg

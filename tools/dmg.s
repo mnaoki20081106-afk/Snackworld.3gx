@@ -7,9 +7,6 @@ dmg:
   mrs r1,cpsr
   push {r1}
   ldr r3,=0x8B8F80          @ log
-  ldr r1,[r3]
-  add r1,r1,#1
-  str r1,[r3]               @ +0 call count
   str r6,[r3,#4]            @ +4 r6 (mgr arg)
   str r4,[r3,#8]            @ +8 r4 (victim rec)
   str r8,[r3,#0xC]          @ +C damage
@@ -51,6 +48,8 @@ notme:
   ldrb r12,[r3,#1]
   cmp r12,#0
   ldrne r8,=999999
+  ldrne r2,=99999           @ the number on screen (0x49B51C reads it from here). 99999 = the game's own limit (0x48F714)
+  strne r2,[r5,#0x14]
   bne drain
   ldr r12,[r3,#4]
   cmp r12,#0

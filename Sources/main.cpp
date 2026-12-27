@@ -184,20 +184,21 @@ static void InitMenu(PluginMenu &menu) {
     // ===== ジャラ =====
     MenuFolder *jara = new MenuFolder("ジャラ");
     *jara += sw::CreateJaraEditorEntry();
-    *jara += CreateGetJaraEntry();
     *jara += sw::CreateBulkJaraEntry("全ジャラ変更", 0);
     *jara += sw::CreateBulkJaraEntry("全ジャラレベル変更", 1);
     *jara += sw::CreateBulkJaraEntry("全ジャラ技変更", 2);
     *jara += sw::CreateBulkJaraEntry("全ジャラブレイク変更", 3);
     *jara += sw::CreateBulkJaraEntry("全おまけパワー1変更", 4);
     *jara += sw::CreateBulkJaraEntry("全おまけパワー2変更", 5);
-    *jara += CreateGetAllJaraEntry();
+    MenuFolder *getJara = new MenuFolder("強制入手");
+    *getJara += CreateGetJaraEntry();
+    *getJara += CreateGetAllJaraEntry();
+    *jara += getJara;
     menu += jara;
 
     // ===== スナック =====
     MenuFolder *snack = new MenuFolder("スナック");
     *snack += sw::CreateSnackEditorEntry();
-    *snack += CreateGetSnackEntry();
     *snack += new MenuEntry("全スナックステータス9999", nullptr, SnackStatusMenu, "0ー9999で入力");
     *snack += sw::CreateBulkSnackEntry("全スナック変更", 0);
     *snack += sw::CreateBulkSnackEntry("全スナックキズナ変更", 1);
@@ -205,7 +206,10 @@ static void InitMenu(PluginMenu &menu) {
     *snack += new MenuEntry("ボススナックの大きさ補正", BossScaleFix,
                             "ゲームの元データで小さく出るボスのスナックを元の大きさにする。\n"
                             "聖王デミグラス 0.5 → 1.0、ヴァンパイア・地獄のジョーカー 0.85 → 1.0。OFF で元に戻す");
-    *snack += CreateGetAllSnackEntry();
+    MenuFolder *getSnack = new MenuFolder("強制入手");
+    *getSnack += CreateGetSnackEntry();
+    *getSnack += CreateGetAllSnackEntry();
+    *snack += getSnack;
     menu += snack;
 
     // ===== アイテム =====

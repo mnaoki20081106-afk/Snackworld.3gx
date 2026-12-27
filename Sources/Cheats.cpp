@@ -156,7 +156,13 @@ static CodePatch sMoveHook1(0x006380F4, {MakeBL(0x006380F4, kMoveCaveAddr)});
 static CodePatch sMoveHook2(0x00650314, {MakeB(0x00650314, kMoveCaveCam)});
 static CodePatch sMoveHook3(0x006536D0, {MakeB(0x006536D0, kMoveCaveInput1)});
 static CodePatch sMoveHook4(0x00656EF0, {MakeB(0x00656EF0, kMoveCaveInput2)});
-static PatchSet  sMoveSet{&sMoveHook1, &sMoveHook2, &sMoveHook3, &sMoveHook4};
+//   0x3E5F8C: 地図の今いるマスを開ける処理。座標を置いたフレームは飛ばされるので、座標移動で動かした時は開けさせる
+//             中継 0x7924F8（タッチワープの中継の後、aggro 0x792500 の手前）→ Sources/Map.s
+extern "C" void sw_map_moved();
+static constexpr u32 kMoveMapRelay = 0x007924F8;
+static CodePatch sMoveMapRelay(kMoveMapRelay, {0xE51FF004, reinterpret_cast<u32>(&sw_map_moved)});
+static CodePatch sMoveHook5(0x003E5F8C, {MakeBL(0x003E5F8C, kMoveMapRelay)});
+static PatchSet  sMoveSet{&sMoveHook1, &sMoveHook2, &sMoveHook3, &sMoveHook4, &sMoveHook5};
 static bool      sMoveOn = false;
 
 // 修飾キーをゲームのパッドのビットにする。ゲームに見えないかもしれないキー（ZL / ZR など）を含むときは、
@@ -191,8 +197,9 @@ void CoordinateMove(MenuEntry *entry) {
             Process::Write32(Addr::MoveSnap, 0);
             Process::Write32(Addr::MoveUp, 0);
             Process::Write32(Addr::MoveDown, 0);
+            Process::Write32(Addr::MoveMoved, 0);
             // ケーブは OFF でも残す（ゲームがケーブの中を実行している最中に消さないため）。外すのはフックだけ
-            if (!sMoveCave.Apply())
+            if (!sMoveCave.Apply() || !sMoveMapRelay.Apply())
                 return;
         }
         if (entry->Hotkeys[1].IsDown())
@@ -425,12 +432,19 @@ static PatchSet  sCooldownSet{&sCooldown1,    &sCooldown2,    &sCooldownHud1, &s
 static bool      sCooldownOn = false;
 void NoCooldown(MenuEntry *entry) { PatchToggle(entry, sCooldownSet, sCooldownOn); }
 
+// 押した瞬間に最大タメの技を出す: 0x4E6EA0 → 中継 0x792E64 → Sources/Charge.s。中継は OFF でも残す
+extern "C" void sw_charge_fire();
+static constexpr u32 kChargeRelay = 0x00792E64;
+static CodePatch sChargeRelay(kChargeRelay, {0xE51FF004, reinterpret_cast<u32>(&sw_charge_fire)});
+static CodePatch sChargeHook(0x004E6EA0, {MakeBL(0x004E6EA0, kChargeRelay)});
+static PatchSet  sChargeSet{&sChargeHook};
+static bool      sChargeOn = false;
 void NoCharge(MenuEntry *entry) {
-    if (!IsSupportedBuild() || !entry->IsActivated())
+    if (!IsSupportedBuild())
         return;
-    u32 chara = GetPlayerChara();
-    if (chara)
-        Process::Write8(chara + 0x1C4, 2);
+    if (entry->IsActivated() && !sChargeOn && !sChargeRelay.Apply())
+        return;
+    PatchToggle(entry, sChargeSet, sChargeOn);
 }
 
 void MaxJaraBreak(MenuEntry *entry) {

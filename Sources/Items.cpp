@@ -626,12 +626,12 @@ void AddItemEntries(CTRPluginFramework::MenuFolder *f) {
 
 // 「ジャラ」「スナック」フォルダの歯車（⚙️）の項目
 MenuEntry *CreateGetJaraEntry() {
-    return new MenuEntry("ジャラ入手", nullptr, GetJara,
+    return new MenuEntry("指定ジャラ入手", nullptr, GetJara,
                          "一覧から選んだジャラ・ドリンク・コロンを手持ちに追加する。Bで閉じるまで続けて選べる");
 }
 
 MenuEntry *CreateGetSnackEntry() {
-    return new MenuEntry("スナック入手", nullptr, GetSnack,
+    return new MenuEntry("指定スナック入手", nullptr, GetSnack,
                          "一覧から選んだスナックを手持ちに追加する（ボスも）。Bで閉じるまで続けて選べる。\n"
                          "ボスは「設定」の「ボス技・ボススナック保存」がONの間だけ残る（入手すると自動でON）");
 }

@@ -19,6 +19,7 @@
 .equ RISE, 20      @ float, per frame (plugin)
 .equ LOCK, 24      @ 2 = hold the camera while moving, 0 = free (plugin)
 .equ MASK, 28      @ game pad bits of the modifier key (plugin; 0 = held, ~0 = not held for keys the pad does not have)
+.equ MOVED, 32     @ set when we moved the player, taken by sw_map_moved (Sources/Map.s)
 _start:
 move:
     push {r4-r8,lr}
@@ -143,6 +144,8 @@ apply:
     ldrb r1,[r0,#0x13c]
     orr r1,r1,#2           @ the game's own "placed here" flag
     strb r1,[r0,#0x13c]
+    mov r1,#2
+    str r1,[r3,#MOVED]
 out:
     pop {r4-r8,pc}
 gone:
