@@ -12,6 +12,8 @@
 using namespace CTRPluginFramework;
 
 extern "C" void sw_town_spawn();
+extern "C" void sw_town_chara();
+extern "C" void sw_town_body();
 extern "C" volatile u32 sw_spawn_count;
 extern "C" volatile u32 sw_spawn_ids[];
 
@@ -32,14 +34,20 @@ CodePatch sLeaveRelay(kLeaveRelay, {0xE51FF004, reinterpret_cast<u32>(&LeaveFiel
 CodePatch sEnterRelay(kEnterRelay, {0xE51FF004, reinterpret_cast<u32>(&EnterDungeon)});
 CodePatch sLeave(kLeaveSite, {MakeBL(kLeaveSite, kLeaveRelay)});
 CodePatch sEnter(kEnterSite, {MakeBL(kEnterSite, kEnterRelay)});
+// 自分のキャラと移動の体を消す処理の入口（TownSpawn.s）
+constexpr u32 kCharaSite = 0x0065CE64, kCharaRelay = 0x007925F8, kBodySite = 0x00685168, kBodyRelay = 0x00792598;
+CodePatch sCharaRelay(kCharaRelay, {0xE51FF004, reinterpret_cast<u32>(&sw_town_chara)});   // 中継は OFF でも残す
+CodePatch sBodyRelay(kBodyRelay, {0xE51FF004, reinterpret_cast<u32>(&sw_town_body)});
+CodePatch sChara(kCharaSite, {MakeB(kCharaSite, kCharaRelay)});
+CodePatch sBody(kBodySite, {MakeB(kBodySite, kBodyRelay)});
 CodePatch sNoTables(0x004980E8, {0xE320F000});    // 置き場所の表が無いマップでも準備を進める（位置はマップの記録の +0x15C）
 CodePatch sNoEvent1(0x0064B704, {0xE3A00000});    // クエストの開始のイベント（0x2E、0x30、0x2F）を流さない
 CodePatch sNoEvent2(0x0064BBC0, {0xE3A00000});
 CodePatch sNoEvent3(0x0054CE18, {0xE3A00000});
 CodePatch sNoTitle(0x0054CCC8, {0xE320F000});     // 開始の表示を出さない
 CodePatch sNoWait(0x0054CDD0, {0xE320F000});      // 開始の演出の終わりを待たずに操作できるようにする
-CodePatch *const kRelays[] = {&sRelay, &sLeaveRelay, &sEnterRelay};
-CodePatch *const kPatches[] = {&sSpawn, &sLeave, &sEnter, &sNoTables, &sNoEvent1, &sNoEvent2, &sNoEvent3, &sNoTitle, &sNoWait};
+CodePatch *const kRelays[] = {&sRelay, &sLeaveRelay, &sEnterRelay, &sCharaRelay, &sBodyRelay};
+CodePatch *const kPatches[] = {&sSpawn, &sLeave, &sEnter, &sNoTables, &sNoEvent1, &sNoEvent2, &sNoEvent3, &sNoTitle, &sNoWait, &sChara, &sBody};
 
 bool ApplyAll() {
     for (CodePatch *patch : kRelays)
@@ -62,6 +70,7 @@ volatile bool sResetQuest = false;     // 始まらなかったので、選ん�
 volatile bool sLeaving = false;        // 街の段階を、このフレームで終わらせる
 volatile bool sClearTown = false;      // 戦闘の場面を作る前に、街の人や物を片付ける
 volatile u32  sPoolCount = 0;
+volatile u32  sKept = 0, sShared = 0;  // 止めた消去の呼び出し元 / 自分と同じ物を使っている敵（番号 + 1。キャラなら + 0x100）。次に起きた時の手がかり
 MenuEntry    *sEntry = nullptr;
 u32           sFrames = 0, sGone = 0;
 
@@ -181,6 +190,28 @@ bool FindFloor(u32 map, const float *me, float *out) {
     return found;
 }
 
+// 戦闘中の自分の記録（+0x28 = キャラ、+0x30 = 移動の体）。終わりの片付けの間は 0
+u32 Me() {
+    const u32 p = At<u32>(0x00804CA8), mgr = p ? At<u32>(p) : 0;
+    if ((sTown != T_STARTING && sTown != T_RUNNING) || mgr == 0 || At<u8>(mgr + 0x150) != 0 || (At<u8>(mgr + 0x28) & 0x40))
+        return 0;
+    return Call(0x004CA258, mgr);
+}
+
+// 自分と同じキャラか移動の体を使っている敵を探す
+void FindShared(u32 mgr) {
+    const u32 me = Me();
+    for (u32 i = 0; me != 0 && sShared == 0 && i < 42; i++) {
+        const u32 other = mgr + 0x18160 + i * 0xA70;
+        if (other == me || At<u16>(other) == 0xFFFF)
+            continue;
+        if (At<u32>(me + 0x28) != 0 && At<u32>(other + 0x28) == At<u32>(me + 0x28))
+            sShared = 0x101 + i;
+        else if (At<u32>(me + 0x30) != 0 && At<u32>(other + 0x30) == At<u32>(me + 0x30))
+            sShared = 1 + i;
+    }
+}
+
 u32 NextMonster() {
     const u32 mine = sw_spawn_count, pool = sPoolCount;     // 「出現モンスター変更」の一覧があればそれ
     if (mine != 0)
@@ -270,6 +301,22 @@ bool TownFieldStep(u32 args) {
     return false;
 }
 
+// ゲームのスレッド。TownSpawn.s から。1 = 消さない
+extern "C" u32 __attribute__((used)) TownKeepChara(const u32 *chara, u32 from) {
+    const u32 me = *chara != 0 ? Me() : 0;
+    if (me == 0 || At<u32>(me + 0x28) != *chara)
+        return 0;
+    sKept = from;
+    return 1;
+}
+extern "C" u32 __attribute__((used)) TownKeepBody(u32 body, u32 from) {
+    const u32 me = body != 0 && from != 0x0049CDEC && from != 0x0049C9E0 ? Me() : 0;     // 戦闘が自分の記録ごと片付ける 2 か所は通す
+    if (me == 0 || At<u32>(me + 0x30) != body)
+        return 0;
+    sKept = from;
+    return 1;
+}
+
 // ゲームのスレッド。戦闘の間、毎フレーム（TownSpawn.s から）
 extern "C" void __attribute__((used)) TownBattleStep(u32 spawns) {
     const u32 mgr = spawns - 0x8CB90;
@@ -279,6 +326,7 @@ extern "C" void __attribute__((used)) TownBattleStep(u32 spawns) {
         Call(0x004D49E8, mgr);                                          // ゲームの「あきらめる」と同じ
     else if (sTown == T_RUNNING && At<u8>(spawns + 0x2258) != 0)
         AddMonster(spawns, mgr);
+    FindShared(mgr);
 }
 
 void TownDungeon(MenuEntry *entry) {
@@ -309,7 +357,7 @@ void TownDungeon(MenuEntry *entry) {
         return;
     }
     sFrames = sGone = sClock = 0;
-    sPoolCount = 0;
+    sPoolCount = sKept = sShared = 0;
     sRefused = false;
     sLeaving = false;
     sClearTown = false;
@@ -337,6 +385,11 @@ void TownDungeonTick(void) {
             sTown = T_RUNNING;
             OSD::Notify("Town dungeon: ON");
         }
+        static u32 shownKept, shownShared;
+        if (const u32 kept = sKept; kept != shownKept && (shownKept = kept) != 0)
+            OSD::Notify(Utils::Format("Town dungeon: protected %06X", kept));
+        if (const u32 shared = sShared; shared != shownShared && (shownShared = shared) != 0)
+            OSD::Notify(Utils::Format("Town dungeon: overlap %03X", shared));
         u8 ready = 0;
         if (sPoolCount == 0 && Process::Read8(GetBattleManager() + 0x8CB90 + 0x2258, ready) && ready != 0)
             MakePool();
