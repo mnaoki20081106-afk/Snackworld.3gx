@@ -5,6 +5,7 @@
 //  十字キー: 上画面の色を選ぶ、X: 決定、Y: お気に入りを削除、A: 使い方、B: 閉じる
 // FavoriteColors.dat の中身（個数、色…）も Mana.3gx と同じ
 #include "ThemeColors.hpp"
+#include "FolderIcon.hpp"
 #include "Ui.hpp"
 #include "CTRPluginFrameworkImpl/Graphics/Renderer.hpp"
 #include "CTRPluginFrameworkImpl/Graphics/Window.hpp"
@@ -16,7 +17,7 @@ using namespace CTRPluginFramework;
 namespace {
 
 constexpr const char *kFile = "CTRPFColors.bin", *kFavoriteFile = "FavoriteColors.dat";
-constexpr u32 kMagic = 0x314C4F43, kColors = 24, kMaxFavorites = 1000;   // "COL1"
+constexpr u32 kMagic = 0x314C4F43, kColors = 25, kMaxFavorites = 1000;   // "COL1"
 constexpr int kColumns = 7, kPage = kColumns * 4;
 
 const Color kBasic[kPage] = {
@@ -24,6 +25,8 @@ const Color kBasic[kPage] = {
     0xFF00FFFF, 0xC0C0C0FF, 0x808080FF, 0x800000FF, 0x808000FF, 0x008000FF, 0x800080FF,
     0x008080FF, 0x000080FF, 0x0F0F0FFF, 0xA52A2AFF, 0xA9A9A9FF, 0x00BFFFFF, 0x696969FF,
     0x1E90FFFF, 0xDCDCDCFF, 0x228B22FF, 0x32CD32FF, 0xFF8000FF, 0x87CEEBFF, 0x40E0D0FF};
+
+Color sFolder;
 
 Color &ColorAt(u32 i) {
     FwkSettings &s = FwkSettings::Get();
@@ -34,7 +37,8 @@ Color &ColorAt(u32 i) {
         &c.BackgroundMain, &c.BackgroundSecondary, &c.BackgroundBorder, &c.KeyBackground, &c.KeyBackgroundPressed, &c.KeyText,
         &c.KeyTextPressed, &c.ScrollBarBackground, &c.ScrollBarThumb,
         &s.MainTextColor, &s.WindowTitleColor, &s.MenuSelectedItemColor, &s.MenuUnselectedItemColor, &s.BackgroundMainColor,
-        &s.BackgroundSecondaryColor, &s.BackgroundBorderColor};
+        &s.BackgroundSecondaryColor, &s.BackgroundBorderColor,
+        &sFolder};
     return *list[i];
 }
 
@@ -289,6 +293,7 @@ void Change(MenuEntry *) {
     Color picked;
     if (ColorPicker(ColorAt(I)).Run(picked)) {
         ColorAt(I) = picked;
+        SetFolderColor(sFolder);
         SaveColors();
     }
 }
@@ -296,20 +301,23 @@ void ResetAll(MenuEntry *) {
     if (!MessageBox("注意", "すべての色をリセットしますか？", DialogType::DialogYesNo)())
         return;
     FwkSettings::SetThemeDefault();
+    SetFolderColor(sFolder = kFolderDefault);
     SaveColors();
 }
 
 } // namespace
 
 void LoadThemeColors() {
+    sFolder = kFolderDefault;
     File f;
-    if (File::Open(f, kFile, File::READ) != 0)
-        return;
-    u32 data[1 + kColors];
-    if (f.GetSize() == sizeof(data) && f.Read(data, sizeof(data)) == 0 && data[0] == kMagic)
-        for (u32 i = 0; i < kColors; i++)
-            ColorAt(i) = Color(data[1 + i] | 0xFF);
-    f.Close();
+    if (File::Open(f, kFile, File::READ) == 0) {
+        u32 data[1 + kColors];
+        if (f.GetSize() == sizeof(data) && f.Read(data, sizeof(data)) == 0 && data[0] == kMagic)
+            for (u32 i = 0; i < kColors; i++)
+                ColorAt(i) = Color(data[1 + i] | 0xFF);
+        f.Close();
+    }
+    SetFolderColor(sFolder);
 }
 
 MenuFolder *MakeThemeFolder() {
@@ -346,6 +354,7 @@ MenuFolder *MakeThemeFolder() {
     add(all, "背景メイン", Change<21>);
     add(all, "背景セカンダリ", Change<22>);
     add(all, "背景ボーダー", Change<23>);
+    add(all, "フォルダ", Change<24>);
     add(all, "すべての色をリセット", ResetAll);
     return all;
 }

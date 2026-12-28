@@ -818,6 +818,7 @@ v1.0.147 はクエストの開始（`0x534568`、方式 3 の移動）を行き�
 
 ## CTRPFの色変更（ThemeColors.cpp）
 
-- 設定フォルダの最後。構成と色選択の操作は Mana.3gx と同じ。`CTRPFColors.bin` = "COL1" + 24 色、`FavoriteColors.dat` = 個数 + 色（Mana.3gx と同じ形）
+- 設定フォルダの最後。構成と色選択の操作は Mana.3gx と同じ。`CTRPFColors.bin` = "COL1" + 25 色（最後はフォルダ）、`FavoriteColors.dat` = 個数 + 色（Mana.3gx と同じ形）
+- フォルダのアイコン：`assets/folder_icon.svg` → `tools/folder_icon.py` → `Sources/FolderIcon.cpp`（形だけ）。色は `SetFolderColor`、初期値 #4778FF
 - 「背景メイン」と「背景セカンダリ」は 1 行おきに並ぶ
 - このフォルダは必ず最後に作る。並びの指紋（`CtrpfData`）に入れていないので、足しても ON・お気に入り・ホットキーは消えない

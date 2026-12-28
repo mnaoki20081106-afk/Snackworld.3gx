@@ -20,7 +20,6 @@ static constexpr int VerPart(const char *v, int idx)
     return (in && part == idx) ? n : 0;
 }
 #include "Editor.hpp"
-#include "FolderIcon.hpp"
 #include "MenuStyle.hpp"
 #include "DebugTools.hpp"
 
@@ -293,8 +292,7 @@ static void InitMenu(PluginMenu &menu) {
 
 int main(void) {
     CtrpfData::InstallAbortGuard();   // abort したら CTRPFData.bin の「前回 ON」を消して abort_log.txt を書く
-    ApplyFolderIcon();                // フォルダアイコンを assets/folder_icon.png に
-    LoadThemeColors();
+    LoadThemeColors();                // CTRPF の色とフォルダの色
     PluginMenu *menu = new PluginMenu("Snack World", VerPart(PLUGIN_VERSION, 0), VerPart(PLUGIN_VERSION, 1), VerPart(PLUGIN_VERSION, 2),
                                       std::string("スナックワールド (JP) 更新データ v5 用\nバージョン: ") + PLUGIN_VERSION +
                                           "\nhttps://github.com/mnaoki20081106-afk/Snackworld.3gx");

@@ -1,6 +1,8 @@
 #pragma once
+#include <CTRPluginFramework.hpp>
 
 namespace SW {
-// メニューのフォルダアイコンを assets/folder_icon.png の画像にする（CTRPF の FolderFilled を差し替える）
-void ApplyFolderIcon();
+extern const CTRPluginFramework::Color kFolderDefault;
+// メニューのフォルダアイコンを assets/folder_icon.svg の形とこの色にする（CTRPF の FolderFilled を差し替える）
+void SetFolderColor(const CTRPluginFramework::Color &color);
 }
