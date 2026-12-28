@@ -1,4 +1,5 @@
 #include "Cheats.hpp"
+#include "MenuStyle.hpp"
 
 #include <cstring>
 #include <unordered_map>
@@ -1068,6 +1069,7 @@ static void SelectMenu(MenuEntry *e) {
         return;
     a->sel = static_cast<size_t>(r);
     SetEntrySuffix(e, a->opts[a->sel].first);
+    SetGearConfigured(e);   // AsGearCheck のエントリだけに効く
 }
 
 MenuEntry *MakeSelectEntry(const std::string &name, int kind, const std::vector<std::pair<std::string, u32>> &opts,
@@ -1080,11 +1082,12 @@ MenuEntry *MakeSelectEntry(const std::string &name, int kind, const std::vector<
 }
 
 MenuEntry *MakeGameSpeedEntry() {
-    return MakeSelectEntry("ゲームスピード", 0, {{"×1.0", FloatBits(1.0f)}, {"×2.0", FloatBits(2.0f)}, {"×3.0", FloatBits(3.0f)},
-                                                 {"×5.0", FloatBits(5.0f)}, {"×10.0", FloatBits(10.0f)}}, 1, "×1.0 が通常。値は歯車から");
+    return AsGearCheck(MakeSelectEntry("ゲームスピード", 0, {{"×1.0", FloatBits(1.0f)}, {"×2.0", FloatBits(2.0f)}, {"×3.0", FloatBits(3.0f)},
+                                                 {"×5.0", FloatBits(5.0f)}, {"×10.0", FloatBits(10.0f)}}, 1, "×1.0 が通常。値は歯車から\n"));
 }
 MenuEntry *MakeFpsEntry() {
-    return MakeSelectEntry("FPS変更", 1, {{"15FPS", 0x401}, {"30FPS（通常）", 0x201}, {"60FPS", 0x101}}, 2, "OFF で 30FPS に戻る。値は歯車から");
+    // app+0x625 = 何フレームに 1 回描くか（1〜6。ゲームの設定関数 0x24164C も 6 = 10FPS まで）
+    return AsGearCheck(MakeSelectEntry("FPS変更", 1, {{"10FPS", 0x601}, {"30FPS（通常）", 0x201}, {"60FPS", 0x101}}, 2, "OFF で 30FPS に戻る。値は歯車から"));
 }
 MenuEntry *MakeMoneyEntry() {
     return MakeSelectEntry("ギラン固定", 2, {{"99999999", 99999999}, {"表示しない（FFFFFFFF）", 0xFFFFFFFF}}, 0, "値は歯車から");

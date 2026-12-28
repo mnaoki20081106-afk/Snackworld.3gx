@@ -71,12 +71,14 @@ static void InitMenu(PluginMenu &menu) {
     *move += new MenuEntry("壁貫通", WallThrough, "OFFで元に戻す");
     *move += MakeGameSpeedEntry();
     *move += MakeFpsEntry();
-    *move += new MenuEntry("視点切り替え", CameraSwitch, "OFFで元に戻す");
-    *move += WithHotkeys(new MenuEntry("回転", Rotate, "Aを押している間、向きが回る"), {Hotkey(Key::A, "回転")});
-    *move += new MenuEntry("上画面真っ黒", BlackTopScreen);
-    *move += new MenuEntry("下画面真っ黒", BlackBottomScreen);
-    *move += MakePatchEntry("モーション変更", 0x004390D4, {0x50000000}, "移動量がでかくなります。OFFで元に戻す");
-    *move += new MenuEntry("世界がバグる", WorldGlitch, "OFFで元に戻す");
+    MenuFolder *neta = new MenuFolder("ネタコード");
+    *neta += new MenuEntry("視点切り替え", CameraSwitch, "OFFで元に戻す");
+    *neta += WithHotkeys(new MenuEntry("回転", Rotate, "Aを押している間、向きが回る"), {Hotkey(Key::A, "回転")});
+    *neta += new MenuEntry("上画面真っ黒", BlackTopScreen);
+    *neta += new MenuEntry("下画面真っ黒", BlackBottomScreen);
+    *neta += MakePatchEntry("モーション変更", 0x004390D4, {0x50000000}, "移動量がでかくなります。OFFで元に戻す");
+    *neta += new MenuEntry("世界がバグる", WorldGlitch, "OFFで元に戻す");
+    *move += neta;
     menu += move;
 
     // ===== バトル・ミッション =====
