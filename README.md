@@ -1,5 +1,14 @@
 # Snackworld.3gx
 
+> [!IMPORTANT]
+> **Claude へ: 解析・コードの追加と修正を始める前に、[3ds-analyzer の手順書](https://github.com/mnaoki20081106-afk/3ds-analyzer/blob/HEAD/.claude/skills/re/SKILL.md)を読み、その通りに進める。**
+>
+> 新しい会話で Claude が最初にこれを読んでいなければ、次の 1 行を貼ってください。
+> ```
+> 3ds-analyzer の .claude/skills/re/SKILL.md を読んでから始めて
+> ```
+
+
 スナックワールド トレジャラーズ (JP / TitleID `00040000001C1800` / 更新データ v5) 用の CTRPluginFramework プラグイン。
 
 ## 導入
