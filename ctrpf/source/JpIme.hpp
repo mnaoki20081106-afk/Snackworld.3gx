@@ -34,12 +34,39 @@ public:
     virtual unsigned ReadAt(unsigned off, char *buf, unsigned len) = 0;
 };
 
-// よみがちょうど一致する行の候補を返す（二分探索）
-bool Lookup(Reader &r, const std::string &reading, std::vector<std::string> &out);
+// 辞書。初めて引く時に、約 4KB ごとの見出しを 1 回だけ読んでおく（1 語引くのに SD カードを 1〜2 回しか読まない）
+class Dict {
+public:
+    void SetReader(Reader *r) { _r = r; }
+    // よみがちょうど一致する行の候補を返す
+    bool Lookup(const U32 &reading, std::vector<std::string> &out);
 
-// 変換候補の一覧を作る。
-// 1. 辞書にそのまま載っている候補
-// 2. 無いか少なければ、前から一番長く載っている部分を変換し、残りはかなのまま（例: かいた → 書い + た）
-// 3. ひらがな、カタカナ（重複は除く）
-std::vector<U32> Candidates(Reader *r, const U32 &text);
+private:
+    struct Mark { unsigned off; char key[16]; };   // key = その区切りの最初のよみ（5 文字まで）
+    void _BuildIndex(void);
+    const std::string &_Block(size_t i);
+
+    Reader            *_r{nullptr};
+    std::vector<Mark>  _index;
+    unsigned           _size{0};
+    size_t             _have[4]{0, 0, 0, 0};   // 読んである区切り（番号 + 1）
+    std::string        _data[4];
+    unsigned           _next{0};
+};
+
+// 文節。よみの前から word 文字が辞書の語、残りは助詞などのかな（word = 0 は全部かな）
+struct Segment {
+    U32              reading;
+    size_t           word{0};
+    std::vector<U32> cands;
+    int              index{0};
+    const U32 &Text(void) const { return cands[index]; }
+};
+
+// よみを文節に分ける（例: わたしのなまえは → 私の / 名前は）。辞書にそのまま載っていれば 1 つ
+std::vector<Segment> Split(Dict &d, const U32 &text);
+// 1 つの文節として扱う（範囲を手で変えた時）
+Segment One(Dict &d, const U32 &text);
+// 候補を作る。usable が false を返す候補（字の形が無いなど）は除く
+void Fill(Dict &d, Segment &s, bool (*usable)(const U32 &));
 } // namespace JpIme

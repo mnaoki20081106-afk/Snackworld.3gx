@@ -118,80 +118,205 @@ char32_t ToggleSmall(char32_t c) {
 // ---------------------------------------------------------------------------
 // 辞書
 // ---------------------------------------------------------------------------
-static const unsigned kChunk = 512;
+static const unsigned kBlock = 8192;
 
-// off 以降の最初の行頭（off == 0 なら 0）。無ければ size
-static unsigned LineStart(Reader &r, unsigned off, unsigned size) {
-    if (off == 0)
-        return 0;
-    char buf[kChunk];
-    unsigned pos = off - 1;
-    while (pos < size) {
-        unsigned n = r.ReadAt(pos, buf, kChunk);
-        if (n == 0)
-            break;
-        for (unsigned i = 0; i < n; i++)
-            if (buf[i] == '\n')
-                return pos + i + 1;
-        pos += n;
-    }
-    return size;
-}
-
-// start からの1行（改行は含まない）。end は次の行頭
-static std::string ReadLine(Reader &r, unsigned start, unsigned size, unsigned &end) {
-    std::string line;
-    char buf[kChunk];
-    unsigned pos = start;
-    while (pos < size) {
-        unsigned n = r.ReadAt(pos, buf, kChunk);
-        if (n == 0)
-            break;
-        for (unsigned i = 0; i < n; i++) {
-            if (buf[i] == '\n') {
-                end = pos + i + 1;
-                return line;
-            }
-            line += buf[i];
+void Dict::_BuildIndex(void) {
+    _index.clear();
+    _size = _r->Size();
+    char buf[512];
+    for (unsigned at = 0; at < _size; at += kBlock) {
+        // at 以降の最初の行頭と、その行のよみ（1 行は 512 バイトより短い）
+        const unsigned pos = at == 0 ? 0 : at - 1;
+        const unsigned n = _r->ReadAt(pos, buf, sizeof(buf));
+        unsigned i = 0;
+        if (at != 0) {
+            while (i < n && buf[i] != '\n')
+                i++;
+            i++;
         }
-        pos += n;
-    }
-    end = size;
-    return line;
-}
-
-bool Lookup(Reader &r, const std::string &reading, std::vector<std::string> &out) {
-    out.clear();
-    unsigned size = r.Size();
-    unsigned lo = 0, hi = size;
-    while (lo < hi) {
-        unsigned mid = lo + (hi - lo) / 2;
-        unsigned start = LineStart(r, mid, size);
-        if (start >= hi) {
-            hi = mid;
+        if (i >= n)
             continue;
-        }
-        unsigned end = 0;
-        std::string line = ReadLine(r, start, size, end);
-        size_t tab = line.find('\t');
-        std::string key = line.substr(0, tab);
-        int cmp = std::strcmp(key.c_str(), reading.c_str()); // UTF-8 のバイト順
-        if (cmp == 0) {
-            while (tab != std::string::npos) {
-                size_t next = line.find('\t', tab + 1);
-                std::string cand = line.substr(tab + 1, next == std::string::npos ? std::string::npos : next - tab - 1);
-                if (!cand.empty())
-                    out.push_back(cand);
-                tab = next;
-            }
-            return !out.empty();
-        }
-        if (cmp < 0)
-            lo = end;
+        Mark m;
+        m.off = pos + i;
+        std::memset(m.key, 0, sizeof(m.key));
+        if (n - i < sizeof(m.key) && pos + n < _size)
+            _r->ReadAt(m.off, m.key, sizeof(m.key) - 1);
         else
-            hi = start;
+            std::memcpy(m.key, buf + i, std::min<unsigned>(n - i, sizeof(m.key) - 1));
+        for (i = 0; i < sizeof(m.key); i++)
+            if (m.key[i] == '\t' || m.key[i] == '\n') {
+                std::memset(m.key + i, 0, sizeof(m.key) - i);
+                break;
+            }
+        _index.push_back(m);
+    }
+}
+
+// i 番目の区切り（見出しの行頭から、次の見出しの行頭まで）
+const std::string &Dict::_Block(size_t i) {
+    for (int k = 0; k < 4; k++)
+        if (_have[k] == i + 1)
+            return _data[k];
+    const unsigned k = _next++ % 4;
+    const unsigned from = _index[i].off, to = i + 1 < _index.size() ? _index[i + 1].off : _size;
+    _data[k].resize(to - from);
+    unsigned done = 0;
+    while (done < to - from) {
+        const unsigned n = _r->ReadAt(from + done, &_data[k][done], to - from - done);
+        if (n == 0)
+            break;
+        done += n;
+    }
+    _data[k].resize(done);
+    _have[k] = done == to - from ? i + 1 : 0;
+    return _data[k];
+}
+
+bool Dict::Lookup(const U32 &reading, std::vector<std::string> &out) {
+    out.clear();
+    if (_r == nullptr || reading.empty())
+        return false;
+    if (_index.empty())
+        _BuildIndex();
+    if (_index.empty())
+        return false;
+    const std::string key = Encode(reading);   // UTF-8 のバイト順
+    const auto cmp = [&key](const Mark &m) { return std::strncmp(m.key, key.c_str(), sizeof(m.key) - 1); };
+    size_t lo = 0, hi = _index.size();   // 見出しがよみより小さい最後の区切りから
+    while (lo < hi) {
+        const size_t mid = (lo + hi) / 2;
+        if (cmp(_index[mid]) < 0) lo = mid + 1;
+        else hi = mid;
+    }
+    const std::string head = key + '\t';
+    for (size_t b = lo ? lo - 1 : 0; b < _index.size() && (b < lo || cmp(_index[b]) == 0); b++) {
+        const std::string &d = _Block(b);
+        size_t at = 0;
+        if (d.compare(0, head.size(), head) != 0) {
+            at = d.find('\n' + head);
+            if (at == std::string::npos)
+                continue;
+            at++;
+        }
+        const size_t end = std::min(d.find('\n', at), d.size());
+        size_t tab = at + key.size();
+        while (tab < end) {
+            const size_t next = std::min(d.find('\t', tab + 1), end);
+            if (next > tab + 1)
+                out.push_back(d.substr(tab + 1, next - tab - 1));
+            tab = next;
+        }
+        return !out.empty();
     }
     return false;
+}
+
+// ---------------------------------------------------------------------------
+// 文節
+// ---------------------------------------------------------------------------
+// かなのままにする語（助詞・助動詞・よく使うかなの語）
+static const char32_t *const kKanaWords[] = {
+    U"は", U"が", U"を", U"に", U"で", U"と", U"も", U"の", U"へ", U"や", U"か", U"な", U"ね", U"よ", U"ぞ", U"ぜ", U"わ", U"さ",
+    U"だ", U"た", U"て", U"ば", U"う", U"ん", U"から", U"まで", U"より", U"だけ", U"など", U"って", U"です", U"ます", U"でした",
+    U"ました", U"ません", U"ましょう", U"まして", U"だった", U"ない", U"なかった", U"なく", U"たい", U"たく", U"する", U"した", U"して",
+    U"しない", U"します", U"しました", U"しよう", U"しか", U"れる", U"られる", U"せる", U"ください", U"くん", U"ちゃん", U"さん", U"さま",
+    U"ている", U"てる", U"てた", U"ていた", U"いる", U"いた", U"ある", U"あった", U"なる", U"なった", U"なら", U"こと", U"もの", U"とき",
+    U"これ", U"それ", U"あれ", U"どれ", U"この", U"その", U"あの", U"どの", U"ここ", U"そこ", U"どこ", U"いい", U"よう", U"ように",
+    U"ありがとう", U"おはよう", U"ございます", U"こんにちは", U"こんばんは", U"よろしく", U"おねがいします", U"けど", U"ので", U"のに", U"でも", U"とても", U"もう", U"また", U"のは", U"には", U"では", U"とは", U"かも",
+};
+static const size_t kMaxWord = 10;   // 辞書を引く長さ
+
+static bool IsKanaWord(const U32 &s) {
+    for (const char32_t *w : kKanaWords)
+        if (s == w)
+            return true;
+    return false;
+}
+
+// 一番短い（語の数が少なく、分からないかなが少ない）分け方を選ぶ。語 = 1、かなの語 = 2、分からないかな = 3
+// 前の字とくっついていて、そこで切れない字
+static bool NoHead(char32_t c) {
+    return c == 0x30FC || c == U'ん' || c == U'っ' || c == U'ゃ' || c == U'ゅ' || c == U'ょ' || c == U'ゎ' ||
+           c == U'ぁ' || c == U'ぃ' || c == U'ぅ' || c == U'ぇ' || c == U'ぉ';
+}
+
+struct Piece { size_t from, len; int kind; };
+static std::vector<Piece> Pieces(Dict &d, const U32 &text) {
+    const U32 h = ToHira(text);
+    const size_t n = h.size();
+    const int kInf = 1 << 29;
+    struct Node { int cost; size_t from; int kind; };
+    std::vector<Node> best(n + 1, Node{kInf, 0, 0});
+    best[0] = {0, 0, 0};
+    std::vector<std::string> found;
+    for (size_t i = 0; i < n; i++) {
+        const auto put = [&](size_t len, int kind, int cost) {
+            Node &t = best[i + len];
+            if (best[i].cost + cost < t.cost)
+                t = {best[i].cost + cost, i, kind};
+        };
+        put(1, 3, 130);
+        if (NoHead(h[i]))
+            continue;
+        if (IsKatakana(text[i])) {   // カタカナで打った所は 1 つの語
+            if (i == 0 || !IsKatakana(text[i - 1])) {
+                size_t len = 1;
+                while (i + len < n && (IsKatakana(text[i + len]) || text[i + len] == 0x30FC)) len++;
+                put(len, 1, 50);
+            }
+            continue;
+        }
+        for (size_t len = 1; len <= std::min(kMaxWord, n - i) && !IsKatakana(text[i + len - 1]); len++) {
+            if (i + len < n && NoHead(h[i + len]))
+                continue;
+            const U32 w = h.substr(i, len);
+            if (IsKanaWord(w))
+                put(len, 2, len >= 2 ? 60 : best[i].kind == 1 ? 50 : best[i].kind == 2 ? 70 : 90);
+            if (len >= 2 && d.Lookup(w, found))
+                put(len, 1, 100 - 5 * static_cast<int>(len));
+        }
+    }
+    std::vector<Piece> out;
+    for (size_t at = n; at > 0; at = best[at].from)
+        out.push_back({best[at].from, at - best[at].from, best[at].kind});
+    std::reverse(out.begin(), out.end());
+    return out;
+}
+
+static bool AllKata(const U32 &s) {
+    return std::all_of(s.begin(), s.end(), [](char32_t c) { return IsKatakana(c) || c == 0x30FC; });
+}
+
+std::vector<Segment> Split(Dict &d, const U32 &text) {
+    std::vector<Segment> out;
+    std::vector<std::string> found;
+    const U32 h = ToHira(text);
+    if (text.empty())
+        return out;
+    Segment s;
+    if (AllKata(text) || d.Lookup(h, found)) {
+        s.reading = text;
+        s.word = text.size();
+        out.push_back(s);
+        return out;
+    }
+    for (const Piece &p : Pieces(d, text)) {
+        if (out.empty() || p.kind == 1) {
+            s.reading.clear();
+            s.word = p.kind == 1 ? p.len : 0;
+            out.push_back(s);
+        }
+        out.back().reading += text.substr(p.from, p.len);
+    }
+    return out;
+}
+
+Segment One(Dict &d, const U32 &text) {
+    Segment s;
+    s.reading = text;
+    const std::vector<Segment> v = Split(d, text);
+    s.word = v.empty() ? 0 : v[0].word;
+    return s;
 }
 
 static void AddUnique(std::vector<U32> &v, const U32 &s) {
@@ -199,37 +324,35 @@ static void AddUnique(std::vector<U32> &v, const U32 &s) {
         v.push_back(s);
 }
 
-std::vector<U32> Candidates(Reader *r, const U32 &text) {
-    std::vector<U32> out;
-    U32 hira = ToHira(text);
-    // カタカナで打った語はカタカナを先頭にする
-    bool allKata = !text.empty() && std::all_of(text.begin(), text.end(), [](char32_t c) { return IsKatakana(c) || c == 0x30FC; });
-    if (allKata)
-        AddUnique(out, text);
-    if (r != nullptr && !hira.empty()) {
-        std::vector<std::string> found;
-        bool exact = Lookup(*r, Encode(hira), found);
-        for (const std::string &c : found)
-            AddUnique(out, Decode(c));
-        // 載っていない、または候補が少ないときは、前から一番長く辞書にある部分（2〜8文字）だけ変換し、
-        // 残りはそのままにした候補も足す（例: かいた → 書い + た）
-        if (!exact || found.size() < 4) {
-            size_t maxLen = std::min<size_t>(hira.size() - 1, 8);
-            for (size_t len = maxLen; len >= 2; len--) {
-                if (Lookup(*r, Encode(hira.substr(0, len)), found)) {
-                    U32 rest = text.substr(len);
-                    for (const std::string &c : found) {
-                        U32 w = Decode(c);
-                        if (w.size() >= 2) // 単漢字は混ぜない（会た、階た…を避ける）
-                            AddUnique(out, w + rest);
-                    }
-                    break;
-                }
-            }
+void Fill(Dict &d, Segment &s, bool (*usable)(const U32 &)) {
+    const U32 h = ToHira(s.reading);
+    std::vector<std::string> found;
+    std::vector<U32> &out = s.cands;
+    out.clear();
+    s.index = 0;
+    const auto add = [&](size_t len, size_t least = 1) {
+        if (len == 0 || len > h.size() || (len < h.size() && NoHead(h[len]) && len != s.word) || !d.Lookup(h.substr(0, len), found))
+            return false;
+        for (const std::string &c : found) {
+            const U32 k = Decode(c);
+            if (k.size() < least)
+                continue;
+            const U32 w = k + s.reading.substr(len);
+            if (usable == nullptr || usable(w))
+                AddUnique(out, w);
         }
-    }
-    AddUnique(out, hira);
-    AddUnique(out, ToKata(text));
-    return out;
+        return true;
+    };
+    // カタカナで打った語と、普段かなで書く所は、そのままを先頭にする
+    if (s.word == 0 || AllKata(s.reading.substr(0, s.word)) || (h.size() >= 2 && IsKanaWord(h)))
+        AddUnique(out, s.reading);
+    add(s.word);
+    const bool exact = s.word == h.size() ? !found.empty() : add(h.size());
+    if (!exact || out.size() < 4)            // 少なければ、もっと短い語 + 残りのかな も足す（例: かいた → 書い + た）
+        for (size_t len = std::min(h.size(), kMaxWord); len-- > 2;)
+            if (len != s.word && add(len, 2))   // 漢字 1 文字は混ぜない（会た、階た…を避ける）
+                break;
+    AddUnique(out, h);
+    AddUnique(out, ToKata(s.reading));
 }
 } // namespace JpIme

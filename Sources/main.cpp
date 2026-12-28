@@ -167,9 +167,6 @@ static void InitMenu(PluginMenu &menu) {
     *mission += new MenuEntry("ミッション強制失敗", MissionFail, "一度だけ実行");
     *mission += MakeHookEntry("クエストクリア後即脱出", 0x004AB4B4, {0xE3A0C5F7, 0xE58DC008, 0xE12FFF1E});
     *mission += new MenuEntry("全ミッションクリア", AllMissionsClear, "一度だけ実行。セーブデータに残るので注意");
-    *mission += new MenuEntry("ストーリースキップ", StorySkip,
-                              "一度だけ実行。町で使うと第11章の最初に進む。\n"
-                              "終わったら自分で日記を書いてセーブ。元に戻せないので注意");
     *battle += mission;
 
     MenuFolder *map = new MenuFolder("地図関連コード");
@@ -236,7 +233,7 @@ static void InitMenu(PluginMenu &menu) {
     AddItemEntries(item);
     menu += item;
 
-    // ===== プレイヤー関連 =====
+    // ===== プレイヤー =====
     menu += CreatePlayerFolder();
 
     // ===== その他 =====

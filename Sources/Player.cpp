@@ -1,4 +1,4 @@
-// C++20 / Player.cpp / CTRPF 3gx / Snack World (00040000001C1800) Update build — プレイヤー関連
+// C++20 / Player.cpp / CTRPF 3gx / Snack World (00040000001C1800) Update build — プレイヤー
 // 値はどれもゲーム自身の関数か、ゲームが保存する場所（セーブの元）に書く。場所は docs/SnackWorld_RE_notes.md
 #include "Cheats.hpp"
 #include "Game.hpp"
@@ -346,7 +346,7 @@ MenuFolder *CreatePlayerFolder() {
         if (!value.empty()) SetEntrySuffix(e, Cyan(value));
         return e;
     };
-    MenuFolder *player = new MenuFolder("プレイヤー関連");
+    MenuFolder *player = new MenuFolder("プレイヤー");
     *player += gear("名前変更", PlayerNameMenu);
     *player += gear("プレイヤーLv変更", LevelMenu, "200");
     *player += gear("Tランク変更", TRankMenu, "999", "0〜999の入力した数字に変更");
@@ -364,6 +364,9 @@ MenuFolder *CreatePlayerFolder() {
     *my += gear("全人間性レベル変更", HumanityMenu, "5");
     *my += gear("称号全部解放", TitlesMenu);
     *player += my;
+    *player += new MenuEntry("ストーリースキップ", StorySkip,
+                             "一度だけ実行。町で使うと第11章の最初まで順番に進む。\n"
+                             "終わったら自分で日記を書いてセーブ。元に戻せないので注意");
     return player;
 }
 } // namespace SW

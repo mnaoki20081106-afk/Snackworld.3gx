@@ -3,10 +3,12 @@
 // 操作
 //   タッチ        : キーを押したまま上下左右にずらして離すと、その文字が入る。入力欄をタッチでカーソル移動、
 //                   候補の欄をタッチで変換・候補選び。空白キーは左右フリックでカーソル移動
-//   十字キー左右  : カーソル移動。A を押しながらだと範囲選択
-//   X             : 変換。選んだ範囲（無ければカーソルの前のかな）を候補1に、押すたびに次の候補へ
-//   L / R         : 変換中は前 / 次の候補、それ以外は面の切り替え（かな → カナ → 英字 → 記号 → 数字）
+//   十字キー左右  : カーソル移動。A を押しながらだと範囲選択。変換中は前 / 次の文節へ
+//   X             : 変換。選んだ範囲、無ければ打ったばかりのかな（下線）、それも無ければカーソルの前のかなを
+//                   文節に分けて変換する。押すたびに次の候補へ
+//   L / R         : 変換中は文節を短く / 長くする、それ以外は面の切り替え（かな → カナ → 英字 → 記号 → 数字）
 //   十字キー上下  : 変換中は前 / 次の候補、それ以外は先頭 / 末尾へ
+//   A             : 変換を確定する
 //   Y             : 1文字消す（選択中は選択範囲を消す）
 //   B             : フリックを取り消す → 変換を取り消す → 選択を外す → 入力をやめる
 //   START / 決定  : 決定
@@ -329,10 +331,13 @@ namespace CTRPluginFramework
         size_t              _convStart{0};
         size_t              _convLen{0};
         U32                 _convReading;
-        std::vector<U32>    _cands;
-        int                 _candIndex{0};
+        std::vector<JpIme::Segment> _segs;
+        size_t              _seg{0};            // 選んでいる文節
         int                 _candScroll{0};
         DictReader          _dict;
+        JpIme::Dict         _ime;
+        // 打ったばかりで、まだ変換も確定もしていないかな（_compStart から _compEnd の前まで。同じなら無し）
+        size_t              _compStart{0}, _compEnd{0};
 
         // ------------------------------------------------------------------
         // キーの組み立て
@@ -521,7 +526,16 @@ namespace CTRPluginFramework
         size_t _SelStart(void) const { return std::min(static_cast<size_t>(_anchor), _cursor); }
         size_t _SelEnd(void) const { return std::max(static_cast<size_t>(_anchor), _cursor); }
 
-        void _Commit(void) { _converting = false; _cands.clear(); }
+        // 変換を確定する（文字はもう _text に入っている）
+        void _Commit(void)
+        {
+            if (_converting)
+                _EndComp();
+            _converting = false;
+            _segs.clear();
+        }
+        bool _HasComp(void) const { return _compEnd > _compStart && _compEnd <= _text.size() && _cursor == _compEnd; }
+        void _EndComp(void) { _compStart = _compEnd = 0; }
         void _ClearSelection(void) { if (!_aHeld) _anchor = -1; }
 
         void _DeleteSelection(void)
@@ -530,6 +544,7 @@ namespace CTRPluginFramework
             _text.erase(s, e - s);
             _cursor = s;
             _anchor = _aHeld ? static_cast<int>(_cursor) : -1;
+            _EndComp();
         }
 
         bool _Insert(const U32 &s)
@@ -540,7 +555,16 @@ namespace CTRPluginFramework
             _anchor = -1;
             if (_kb._max && _text.size() + s.size() > _kb._max)
                 return false;
+            const bool more = _HasComp();
             _text.insert(_cursor, s);
+            if (!std::all_of(s.begin(), s.end(), JpIme::IsKana))
+                _EndComp();
+            else
+            {
+                if (!more)
+                    _compStart = _cursor;
+                _compEnd = _cursor + s.size();
+            }
             _cursor += s.size();
             _showError = false;
             return true;
@@ -557,6 +581,10 @@ namespace CTRPluginFramework
             _anchor = -1;
             if (_cursor == 0)
                 return;
+            if (_HasComp())
+                _compEnd--;
+            else
+                _EndComp();
             _text.erase(_cursor - 1, 1);
             _cursor--;
             _showError = false;
@@ -579,6 +607,7 @@ namespace CTRPluginFramework
         {
             if (_converting)
                 _Commit();
+            _EndComp();
             if (!_aHeld)
                 _anchor = -1;
             if (delta < 0 && _cursor > 0) _cursor--;
@@ -588,24 +617,59 @@ namespace CTRPluginFramework
         // ------------------------------------------------------------------
         // 変換
         // ------------------------------------------------------------------
-        void _ApplyCandidate(int index)
+        // 実機のフォントに字の形が無い漢字は、画面に出ない（「?」になる）ので候補に入れない
+        static bool _HasGlyphs(const U32 &s)
         {
-            if (_cands.empty())
-                return;
-            int n = static_cast<int>(_cands.size());
-            _candIndex = ((index % n) + n) % n;
-            const U32 &c = _cands[_candIndex];
-            _text.replace(_convStart, _convLen, c);
-            _convLen = c.size();
+            return std::all_of(s.begin(), s.end(), [](char32_t c) { return fontGlyphIndexFromCodePoint(nullptr, c) != 0xFFFF; });
+        }
+
+        const std::vector<U32> &_Cands(void) const { return _segs[_seg].cands; }
+        int _CandIndex(void) const { return _segs[_seg].index; }
+
+        // 文節の今の候補を並べて、入力欄に書く
+        void _WriteSegments(void)
+        {
+            U32 all;
+            for (const JpIme::Segment &g : _segs)
+                all += g.Text();
+            _text.replace(_convStart, _convLen, all);
+            _convLen = all.size();
             _cursor = _convStart + _convLen;
             _anchor = -1;
+        }
+
+        void _FillSegment(JpIme::Segment &g)
+        {
+            JpIme::Fill(_ime, g, _HasGlyphs);
+        }
+
+        // 入れられる文字数を超える候補は飛ばす
+        bool _Fits(void) const
+        {
+            size_t n = _text.size() - _convLen;
+            for (const JpIme::Segment &g : _segs)
+                n += g.Text().size();
+            return !_kb._max || n <= _kb._max || n <= _text.size() - _convLen + _convReading.size();
+        }
+
+        void _ApplyCandidate(int index)
+        {
+            JpIme::Segment &g = _segs[_seg];
+            const int n = static_cast<int>(g.cands.size()), step = index < g.index ? -1 : 1;
+            for (int tries = 0; tries < n; tries++, index += step)
+            {
+                g.index = ((index % n) + n) % n;
+                if (_Fits())
+                    break;
+            }
+            _WriteSegments();
         }
 
         void _StartConvert(void)
         {
             if (_converting)
             {
-                _ApplyCandidate(_candIndex + 1);
+                _ApplyCandidate(_CandIndex() + 1);
                 return;
             }
             size_t s, e;
@@ -614,34 +678,86 @@ namespace CTRPluginFramework
                 s = _SelStart();
                 e = _SelEnd();
             }
+            else if (_HasComp())
+            {
+                s = _compStart;
+                e = _compEnd;
+            }
             else
             {
-                // カーソルの前のかなの並び
+                // カーソルの前の、同じ種類（ひらがなかカタカナ）のかなの並び
                 e = _cursor;
                 s = e;
+                bool hira = false, kata = false;
                 while (s > 0 && JpIme::IsKana(_text[s - 1]))
+                {
+                    hira = hira || JpIme::IsHiragana(_text[s - 1]);
+                    kata = kata || JpIme::IsKatakana(_text[s - 1]);
+                    if (hira && kata)
+                        break;
                     s--;
+                }
             }
             if (s >= e)
                 return;
 
             _convReading = _text.substr(s, e - s);
-            _dict.Open();
-            _cands = JpIme::Candidates(_dict.IsOk() ? &_dict : nullptr, _convReading);
-            if (_cands.empty())
+            _ime.SetReader(_dict.Open() ? &_dict : nullptr);
+            _segs = JpIme::Split(_ime, _convReading);
+            for (JpIme::Segment &g : _segs)
+                _FillSegment(g);
+            if (_segs.empty())
                 return;
             _convStart = s;
             _convLen = e - s;
             _converting = true;
+            _seg = 0;
             _candScroll = 0;
             _ApplyCandidate(0);
         }
 
+        // 前 / 次の文節へ。端では確定してカーソルを動かす
+        void _MoveSegment(int delta)
+        {
+            if (delta < 0 ? _seg == 0 : _seg + 1 >= _segs.size())
+            {
+                _MoveCursor(delta);
+                return;
+            }
+            _seg += delta;
+            _candScroll = 0;
+        }
+
+        // 選んでいる文節を 1 文字短く / 長くする。その後ろは分け直す
+        void _ResizeSegment(int delta)
+        {
+            U32 rest;
+            for (size_t i = _seg; i < _segs.size(); i++)
+                rest += _segs[i].reading;
+            const size_t len = _segs[_seg].reading.size() + delta;
+            if (len == 0 || len > rest.size())
+                return;
+            _segs.resize(_seg);
+            _segs.push_back(JpIme::One(_ime, rest.substr(0, len)));
+            _FillSegment(_segs.back());
+            if (len < rest.size())
+                for (JpIme::Segment &g : JpIme::Split(_ime, rest.substr(len)))
+                {
+                    _FillSegment(g);
+                    _segs.push_back(g);
+                }
+            _candScroll = 0;
+            _ApplyCandidate(0);
+        }
+
+        // 打ったかなに戻す。続けて打つことも、もう一度変換することもできる
         void _CancelConvert(void)
         {
             _text.replace(_convStart, _convLen, _convReading);
             _cursor = _convStart + _convReading.size();
             _Commit();
+            _compStart = _convStart;
+            _compEnd = _cursor;
         }
 
         // ------------------------------------------------------------------
@@ -667,6 +783,7 @@ namespace CTRPluginFramework
         void _TouchInput(int x)
         {
             _Commit();
+            _EndComp();
             _anchor = -1;
             int pos = kBoxX + 3;
             size_t i = _viewStart;
@@ -680,6 +797,9 @@ namespace CTRPluginFramework
             _cursor = i;
         }
 
+        // 候補の枠の幅（欄より長い候補は欄いっぱいまで）
+        int _CandWidth(int i) const { return std::min(TextWidth(JpIme::Encode(_Cands()[i])) + 10, kBoxW - 4); }
+
         void _TouchCandidate(int x)
         {
             if (!_converting)
@@ -688,9 +808,9 @@ namespace CTRPluginFramework
                 return;
             }
             int pos = kBoxX + 2;
-            for (int i = _candScroll; i < static_cast<int>(_cands.size()); i++)
+            for (int i = _candScroll; i < static_cast<int>(_Cands().size()); i++)
             {
-                int w = TextWidth(JpIme::Encode(_cands[i])) + 10;
+                int w = _CandWidth(i);
                 if (x >= pos && x < pos + w)
                 {
                     _ApplyCandidate(i);
@@ -732,8 +852,8 @@ namespace CTRPluginFramework
                 {
                 case Key::A:
                     _aHeld = true;
-                    if (_converting)
-                        _Commit();
+                    _Commit();
+                    _EndComp();
                     _anchor = static_cast<int>(_cursor);
                     break;
                 case Key::B:
@@ -752,23 +872,28 @@ namespace CTRPluginFramework
                     _done = true;
                     break;
                 case Key::L:
-                    if (_converting) _ApplyCandidate(_candIndex - 1);
+                    if (_converting) _ResizeSegment(-1);
                     else { _tab = (_tab + F_COUNT - 1) % F_COUNT; _BuildKeys(); }
                     break;
                 case Key::R:
-                    if (_converting) _ApplyCandidate(_candIndex + 1);
+                    if (_converting) _ResizeSegment(1);
                     else { _tab = (_tab + 1) % F_COUNT; _BuildKeys(); }
                     break;
                 case Key::DPadUp:
-                    if (_converting) _ApplyCandidate(_candIndex - 1);
-                    else { if (!_aHeld) _anchor = -1; _cursor = 0; }
+                    if (_converting) _ApplyCandidate(_CandIndex() - 1);
+                    else { if (!_aHeld) _anchor = -1; _cursor = 0; _EndComp(); }
                     break;
                 case Key::DPadDown:
-                    if (_converting) _ApplyCandidate(_candIndex + 1);
-                    else { if (!_aHeld) _anchor = -1; _cursor = _text.size(); }
+                    if (_converting) _ApplyCandidate(_CandIndex() + 1);
+                    else { if (!_aHeld) _anchor = -1; _cursor = _text.size(); _EndComp(); }
                     break;
                 case Key::DPadLeft:
                 case Key::DPadRight:
+                    if (_converting)
+                    {
+                        _MoveSegment(key == Key::DPadLeft ? -1 : 1);
+                        break;   // 押しっぱなしでは動かさない
+                    }
                     _MoveCursor(key == Key::DPadLeft ? -1 : 1);
                     _repeatKey = key;
                     _repeating = false;
@@ -887,7 +1012,8 @@ namespace CTRPluginFramework
             }
 
             int helpY = 172;
-            const char *help = "A長押し+←→:範囲選択  X:変換(次の候補)\nL/R:面の切り替え・前/次の候補  Y:1文字消す\nB:取消/やめる  START:決定";
+            const char *help = _converting ? "X/↑↓:候補を選ぶ  ←→:前/次の文節\nL/R:文節を短く/長く  A:確定\nB:変換をやめる  START:決定"
+                                           : "A長押し+←→:範囲選択  X:変換\nL/R:面の切り替え  Y:1文字消す\nB:取消/やめる  START:決定";
             Renderer::DrawSysStringReturn(reinterpret_cast<const u8 *>(help), posX, helpY, maxX, Color::Gray, 220);
             // 変換辞書の状態（見つからない・読めないときは橙）
             int y = 140;
@@ -1016,6 +1142,15 @@ namespace CTRPluginFramework
                 _viewStart++;
             }
 
+            // 選んでいる文節
+            size_t segS = _convStart, segE = _convStart;
+            for (size_t i = 0; _converting && i <= _seg; i++)
+            {
+                segS = segE;
+                segE += _segs[i].Text().size();
+            }
+            // 下線 = 変換している所、まだ確定していないかな
+            const size_t lineS = _converting ? _convStart : _compStart, lineE = _converting ? _convStart + _convLen : _HasComp() ? _compEnd : _compStart;
             size_t selS = _HasSelection() ? _SelStart() : 0, selE = _HasSelection() ? _SelEnd() : 0;
             int x = left, cursorX = left;
             for (size_t i = _viewStart; i < _text.size(); i++)
@@ -1024,13 +1159,12 @@ namespace CTRPluginFramework
                     break;
                 if (i >= selS && i < selE)
                     Renderer::DrawRect(IntRect(x, kInputY + 2, widths[i], kInputH - 4), Color(40, 90, 200));
-                if (_converting && i >= _convStart && i < _convStart + _convLen)
-                {
-                    Renderer::DrawRect(IntRect(x, kInputY + 2, widths[i], kInputH - 4), Color(60, 60, 60));
-                    Renderer::DrawLine(x, kInputY + kInputH - 3, widths[i], Color::White, 1);
-                }
+                if (_converting && i >= segS && i < segE)
+                    Renderer::DrawRect(IntRect(x, kInputY + 2, widths[i], kInputH - 4), Color(40, 90, 200));
                 int y = kInputY + 1;
                 Renderer::DrawSysString(JpIme::Encode(_text[i]).c_str(), x, y, right + 20, theme.Input);
+                if (i >= lineS && i < lineE)
+                    Renderer::DrawLine(x, kInputY + kInputH - 3, widths[i], Color::White, 1);
                 if (i + 1 == _cursor)
                     cursorX = x + widths[i];
                 x += widths[i];
@@ -1054,37 +1188,38 @@ namespace CTRPluginFramework
             }
 
             // 今の候補が見えるようにする
-            if (_candIndex < _candScroll)
-                _candScroll = _candIndex;
+            const int cur = _CandIndex();
+            if (cur < _candScroll)
+                _candScroll = cur;
             while (true)
             {
                 int pos = kBoxX + 2;
                 bool visible = false;
-                for (int i = _candScroll; i < static_cast<int>(_cands.size()); i++)
+                for (int i = _candScroll; i < static_cast<int>(_Cands().size()); i++)
                 {
-                    int w = TextWidth(JpIme::Encode(_cands[i])) + 10;
+                    int w = _CandWidth(i);
                     if (pos + w > kBoxX + kBoxW)
                         break;
-                    if (i == _candIndex)
+                    if (i == cur)
                         visible = true;
                     pos += w + 2;
                 }
-                if (visible || _candScroll >= _candIndex)
+                if (visible || _candScroll >= cur)
                     break;
                 _candScroll++;
             }
 
             int pos = kBoxX + 2;
-            for (int i = _candScroll; i < static_cast<int>(_cands.size()); i++)
+            for (int i = _candScroll; i < static_cast<int>(_Cands().size()); i++)
             {
-                std::string s = JpIme::Encode(_cands[i]);
-                int w = TextWidth(s) + 10;
+                std::string s = JpIme::Encode(_Cands()[i]);
+                int w = _CandWidth(i);
                 if (pos + w > kBoxX + kBoxW)
                     break;
                 IntRect r(pos, kCandY + 3, w, kCandH - 6);
-                Renderer::DrawRect(r, i == _candIndex ? Color(96, 96, 96) : Color(32, 32, 32));
+                Renderer::DrawRect(r, i == cur ? Color(96, 96, 96) : Color(32, 32, 32));
                 int ty = kCandY + (kCandH - 16) / 2;
-                Renderer::DrawSysString(s.c_str(), pos + 5, ty, pos + w + 20, Color::White);
+                Renderer::DrawSysString(s.c_str(), pos + 5, ty, std::min(pos + w + 20, kBoxX + kBoxW - 14), Color::White);
                 pos += w + 2;
             }
         }
