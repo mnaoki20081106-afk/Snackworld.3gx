@@ -1,4 +1,4 @@
-@ 敵の持ち物と、回避で宝箱（docs の「宝箱を持つ敵・回避で宝箱」）
+@ 敵の持ち物と、回避で宝箱・アイテム（docs の「宝箱を持つ敵・回避で宝箱」）
 .arm
 .arch armv6k
 .fpu vfpv2
@@ -10,6 +10,10 @@ sw_carry_mode: .word 1          @ 0 = 鍵、1 = 宝箱、2 = 魔王宝箱
 sw_carry_kind: .word 1          @ 落とす宝箱。ON の間は sw_carry_mode と同じ、OFF の間は 1（ゲームの普通の動き）
 .global sw_dodge_type
 sw_dodge_type: .word 0          @ 宝箱の種類（ゲームの番号）
+.global sw_dodge_chest
+sw_dodge_chest: .word 0         @ 回避で宝箱生成
+.global sw_dodge_item
+sw_dodge_item: .word 0          @ 回避でアイテムドロップ
 
 @ 敵を出す要求ができた所 0x61A460（cmp r0,#0）の代わりに通る（中継 0x7923E8）。要求は呼び出し元の sp+0x10
 .section .text.chest,"ax",%progbits
@@ -68,41 +72,33 @@ chest_reward:
  moveq r2,#0
  bx lr
 
-@ 回避を出した所 0x6359A0（strb r1,[r4,#0x4D8]）の代わりに通る（中継 0x7923F8）。戦闘中だけ、自分の座標に宝箱を出す
-.global sw_dodge_chest
-sw_dodge_chest:
- strb r1,[r4,#0x4d8]
- push {r4,r5,r6,lr}
- sub sp,sp,#0x10
- ldr r12,=0x804ca8
- ldr r0,[r12]
- ldr r1,[r12,#0x10]             @ [0x804CB8] 地図の管理
+@ ダンジョンの操作 0x4CDA20 で、技の要求 0x4E610C が通ったか見る所 0x4D1280（cmp r0,#0）の代わりに通る（中継 0x7923F8）
+@ r9 = 枠（7 = 回避。B を短く押した時だけ）、r4 = 自分の記録、r5 = 戦闘。倒した時 0x42C4BC と同じ関数で落とす
+.global sw_dodge_drop
+sw_dodge_drop:
  cmp r0,#0
- cmpne r1,#0
- beq 9f
- ldr r5,[r0]
- cmp r5,#0
- beq 9f
- ldrb r0,[r5,#0xf]              @ 自分の枠
- cmp r0,#4
- bhs 9f
- mov r1,#0x2e0
- mla r0,r1,r0,r5
- add r0,r0,#0x33000
- add r0,r0,#0x7c0
- ldrsh r0,[r0,#4]               @ 自分の記録の番号
- cmp r0,#0x2a
- bhs 9f
- mov r1,#0xa70
- mla r4,r1,r0,r5
- add r4,r4,#0x18000
- add r4,r4,#0x160
- ldrsh r1,[r4]
- cmp r1,r0
- bne 9f
+ bxeq lr
+ cmp r9,#7
+ bne 8f
+ ldr r12,=0x804cb8              @ 地図の管理
+ ldr r12,[r12]
+ cmp r12,#0
+ beq 8f
+ push {r0,r6,r7,lr}
+ sub sp,sp,#0x60                @ +0 名前、+0x28 出す物、+0x50 座標
  add r3,r4,#0x44
- ldm r3,{r0-r2}
- stm sp,{r0-r2}
+ vldm r3,{s0-s2}
+ mov r1,#0
+ vmov s3,r1
+ mov r0,r4
+ ldr r12,=0x4ea934              @ 落とす場所
+ blx r12
+ add r3,sp,#0x50
+ vstm r3,{s0-s2}
+ ldr r0,=sw_dodge_chest
+ ldr r0,[r0]
+ cmp r0,#0
+ beq 1f
  ldr r2,=sw_dodge_type
  ldr r2,[r2]
  cmp r2,#2
@@ -111,10 +107,93 @@ sw_dodge_chest:
  vmov s0,r0
  ldr r0,=0xbf800000             @ -1 = すぐ出す
  vmov s1,r0
- mov r1,sp
+ add r1,sp,#0x50
  mov r0,r5
  ldr r12,=0x4b0590              @ 宝箱を出す（戦闘, 座標, 種類）
  blx r12
-9: add sp,sp,#0x10
- pop {r4,r5,r6,pc}
+1: ldr r0,=sw_dodge_item
+ ldr r0,[r0]
+ cmp r0,#0
+ blne drop_item
+ add sp,sp,#0x60
+ pop {r0,r6,r7,lr}
+8: cmp r0,#0
+ bx lr
+
+@ 壺を壊した時 0x42E8A0 と同じ: その場所の表から 1 つ選んで落とす。r5 = 戦闘、呼び出し元の sp = 上の入れ物
+drop_item:
+ push {r4,r8,r9,lr}
+ add r8,sp,#0x10
+ mov r4,#32
+2: ldr r12,=0x4f1430             @ アイテムを選ぶ（0 = 無し。その時は選び直す）
+ blx r12
+ movs r7,r0
+ bne 3f
+ subs r4,r4,#1
+ bne 2b
+ pop {r4,r8,r9,pc}
+3: ldr r12,=0x67a724             @ アイテムの行（無ければ武器・服など）
+ blx r12
+ mov r6,r0
+ add r9,r5,#0x83000
+ add r9,r9,#0x31c
+ mov r0,#0
+ mov r1,r8
+ mov r2,#9
+4: str r0,[r1],#4
+ subs r2,r2,#1
+ bne 4b
+ mov r0,r9
+ ldr r12,=0x489600              @ 通し番号
+ blx r12
+ mov r2,r0
+ ldr r1,=0x42eb2c               @ "breakItem_%u"
+ mov r0,r8
+ ldr r12,=0x100101              @ sprintf（Thumb）
+ blx r12
+ add r0,r8,#0x28
+ ldr r12,=0x5d47c4
+ blx r12
+ mov r0,r8
+ ldr r12,=0x13574c              @ 名前の crc32
+ blx r12
+ add r4,r8,#0x28
+ str r0,[r4]
+ str r7,[r4,#4]
+ add r3,r8,#0x50
+ ldm r3,{r0-r2}
+ add r3,r4,#0xc
+ stm r3,{r0-r2}
+ cmp r6,#0
+ movne r0,#1
+ moveq r0,#3
+ strb r0,[r4,#0x1d]
+ ldrb r7,[r4,#0x1f]
+ bic r7,r7,#5
+ orr r7,r7,#0x1a
+ beq 5f
+ ldr r0,[r6,#0x18]              @ 1 = お金（額を決める）
+ cmp r0,#1
+ bne 5f
+ mov r0,#10
+ ldr r12,=0x4ef0a8
+ blx r12
+ str r0,[r4,#8]
+ orr r7,r7,#0x20
+5: strb r7,[r4,#0x1f]
+ mov r2,#0
+ vmov s0,r2
+ ldr r0,=0xbf800000
+ vmov s1,r0
+ mov r1,r4
+ mov r0,r9
+ ldr r12,=0x489c9c              @ 出す
+ blx r12
+ cmp r0,#0
+ popeq {r4,r8,r9,pc}
+ ldr r1,[r4]
+ mov r0,r5
+ ldr r12,=0x4d8250              @ 地図の印
+ blx r12
+ pop {r4,r8,r9,pc}
  .ltorg

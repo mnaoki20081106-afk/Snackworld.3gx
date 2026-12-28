@@ -777,21 +777,21 @@ void RevealTraps(MenuEntry *entry)  { PatchToggle(entry, sTrapSet, sTrapOn); }
 
 // 宝箱（Sources/Chest.s）。中継 0x7923E8〜0x7923FF（斬撃 0x7923E7 の後、keep 0x792400 の手前）。中継は OFF でも残す
 //   敵の持ち物: 0x61A460 敵を出す要求に印を付ける → 鍵 / 宝箱のモデルはゲームが付ける。0x42D4E0 倒した時の宝箱の種類
-//   回避で宝箱: 0x6359A0 回避を出した所
+//   回避で宝箱・アイテム: 0x4D1280 ダンジョンで技・回避の要求が通ったか見る所
 extern "C" void sw_carry_spawn();
 extern "C" void sw_carry_drop();
-extern "C" void sw_dodge_chest();
-extern "C" u32  sw_carry_mode, sw_carry_kind, sw_dodge_type;
+extern "C" void sw_dodge_drop();
+extern "C" u32  sw_carry_mode, sw_carry_kind, sw_dodge_type, sw_dodge_chest, sw_dodge_item;
 static CodePatch sCarryRelay(0x007923E8, {0xE51FF004, reinterpret_cast<u32>(&sw_carry_spawn),
                                           0xE51FF004, reinterpret_cast<u32>(&sw_carry_drop)});
-static CodePatch sDodgeRelay(0x007923F8, {0xE51FF004, reinterpret_cast<u32>(&sw_dodge_chest)});
+static CodePatch sDodgeRelay(0x007923F8, {0xE51FF004, reinterpret_cast<u32>(&sw_dodge_drop)});
 static CodePatch sCarryHook1(0x0061A460, {MakeBL(0x0061A460, 0x007923E8)});
 static CodePatch sCarryHook2(0x0042D4E0, {MakeBL(0x0042D4E0, 0x007923F0)});
 static CodePatch sCarryModel(0x004B4E74, {0xE5901008}); // 背負うモデルの表 0x808090 の 5 番（敵の宝箱）→ 2 番（魔王宝箱）
-static CodePatch sDodgeHook(0x006359A0, {MakeBL(0x006359A0, 0x007923F8)});
+static CodePatch sDodgeHook(0x004D1280, {MakeBL(0x004D1280, 0x007923F8)});
 static PatchSet  sCarrySet{&sCarryHook1};
 static PatchSet  sDodgeSet{&sDodgeHook};
-static bool      sCarryOn = false, sDodgeOn = false;
+static bool      sCarryOn = false, sDodgeOn = false, sDodgeItemOn = false;
 void EnemyCarry(MenuEntry *entry) {
     if (!IsSupportedBuild())
         return;
@@ -812,15 +812,18 @@ void EnemyCarryMenu(MenuEntry *entry) {
     if (c < 0)
         return;
     sw_carry_mode = c;
-    SetEntrySuffix(entry, kNames[c]);
+    SetEntrySuffix(entry, Cyan(kNames[c]));
 }
-void DodgeChest(MenuEntry *entry) {
+static void DodgeToggle(MenuEntry *entry, bool &on, u32 &flag) {
     if (!IsSupportedBuild())
         return;
-    if (entry->IsActivated() && !sDodgeOn && !sDodgeRelay.Apply())
+    if (entry->IsActivated() && !on && !sDodgeRelay.Apply())
         return;
-    PatchToggle(entry, sDodgeSet, sDodgeOn);
+    PatchToggle(entry, sDodgeSet, on);
+    flag = on;
 }
+void DodgeChest(MenuEntry *entry) { DodgeToggle(entry, sDodgeOn, sw_dodge_chest); }
+void DodgeItem(MenuEntry *entry)  { DodgeToggle(entry, sDodgeItemOn, sw_dodge_item); }
 void DodgeChestMenu(MenuEntry *entry) {
     static const struct { const char *name; u32 type; } kTypes[] = {
         {"宝箱", 0}, {"ルーレット宝箱", 3}, {"スナックジャンボ宝箱", 1}, {"エスケープ宝箱", 4}, {"魔王宝箱", 2}};
@@ -829,7 +832,7 @@ void DodgeChestMenu(MenuEntry *entry) {
     if (c < 0)
         return;
     sw_dodge_type = kTypes[c].type;
-    SetEntrySuffix(entry, kTypes[c].name);
+    SetEntrySuffix(entry, Cyan(kTypes[c].name));
 }
 
 // タッチワープ → 中継 0x7924D8〜0x7924F7 → Sources/Warp.s。中継は OFF でも残す

@@ -1,4 +1,4 @@
-// シャッターチャンス確定 / ボス妖怪もシャッターチャンス
+// シャッターチャンス確定 / ボス妖怪もシャッターチャンス / シャッターチャンス即成功
 //
 // 仕組み（静的解析 2026-12-02）
 //  - 敵が出た時 0x4319F0: 0x6DDDA8 が OK なら 記録+0x63C = crc32("obtain_chara_%d" % 記録+2)（キー）。
@@ -138,6 +138,18 @@ void ShutterChanceBoss(MenuEntry *entry) {
             new CodePatch(0x006F0F10, {0xE5930008}),
         };
     }
+    Toggle(entry, p);
+}
+
+// シャッターチャンス中の毎フレーム 0x531258。[+0xD] = 0 次のピントを決める、1 撮影待ち、2 撮った（次のフレームに
+// ピント 0x6AE708(画面+0x180, 0xB) が 1 以上なら成功 0x531AF0、0 なら失敗 0x531C70）
+void ShutterChanceInstant(MenuEntry *entry) {
+    static Patches p;
+    if (p.set == nullptr)
+        p.set = new PatchSet{
+            new CodePatch(0x00531A3C, {0xE1A00000}),   // beq（ボタンを押していない）→ nop: 始まったら自動で撮る
+            new CodePatch(0x00531AEC, {0xE1A00000}),   // ble（ピントが合っていない）→ nop: 必ず成功
+        };
     Toggle(entry, p);
 }
 

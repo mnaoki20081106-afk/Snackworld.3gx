@@ -95,7 +95,6 @@ static void InitMenu(PluginMenu &menu) {
                          {0xE3A00000, 0xE92D4002, 0xE5961004, 0xE3510003, 0xB3A00001, 0xE8BD8002});
     *hp += new MenuEntry("攻撃効かない", NoDamageTaken, "すり抜けます");
     *hp += MakePatchEntry("敵味方攻撃不可能", 0x004B7FA4, {0xECC19A06});
-    *hp += new MenuEntry("全ての敵が向かって来る", AllEnemiesAggro);
     *hp += new MenuEntry("コロン残り数MAX", InfiniteColon, "常に最大数に書き戻す");
     *hp += new MenuEntry("ドリンク残り数MAX", InfiniteDrink, "常に最大数に書き戻す");
     *hp += MakePatchEntry("コロンとドリンク使っても減らない", 0x004A44EC, {0xE1A00000},
@@ -128,19 +127,6 @@ static void InitMenu(PluginMenu &menu) {
                             "「通常攻撃斬撃になる」も一緒にONにしてください。周りの敵を切り刻みます。");
     *battle += skill;
 
-    MenuFolder *bsnack = new MenuFolder("スナック");
-    *bsnack += MakePatchEntry("スナック呼び出し無限", 0x004BA538, {0xE3A0044F, 0xEE000A10}, "帰った後、待たずにまた呼べる。OFFで元に戻す");
-    *bsnack += MakePatchEntry("スナック呼び出し時間減らない", 0x004BA52C, {0x1A00002F}, "呼び出している間の残り時間が減らない。OFFで元に戻す");
-    *bsnack += MakePatchEntry("呼び出し中スペシャル技無限", 0x004BA608, {0xE3A0044F, 0xEE000A10},
-                              "呼び出したスナックのスペシャル技のゲージがいつも満タン。OFFで元に戻す");
-    *bsnack += new MenuEntry("シャッターチャンス確定", ShutterChanceSure,
-                             "倒した敵がシャッターチャンスの対象なら必ず出す。進み具合で対象外の敵も対象にする");
-    *bsnack += new MenuEntry("ボス妖怪もシャッターチャンス", ShutterChanceBoss,
-                             "ボスもシャッターチャンスの対象にする。確定と一緒に使う");
-    *bsnack += new MenuEntry("味方にしたボスが技で戦う", BossAlly,
-                             "ボスのスナックが、敵のボスと同じ技と動きで戦う。\nステージに入る前にONにする");
-    *battle += bsnack;
-
     MenuFolder *boss = new MenuFolder("ボス");
     *boss += WithHotkeys(new MenuEntry("ボス座標移動", BossMove,
                                        "Cスティックでボスを動かす。ボスがいなければ最大HPが一番大きい敵。\n"
@@ -152,6 +138,29 @@ static void InitMenu(PluginMenu &menu) {
                            "ボスがいなければ最大HPが一番大きい敵");
     *battle += boss;
 
+    MenuFolder *bsnack = new MenuFolder("スナック");
+    *bsnack += MakePatchEntry("スナック呼び出し無限", 0x004BA538, {0xE3A0044F, 0xEE000A10}, "帰った後、待たずにまた呼べる。OFFで元に戻す");
+    *bsnack += MakePatchEntry("スナック呼び出し時間減らない", 0x004BA52C, {0x1A00002F}, "呼び出している間の残り時間が減らない。OFFで元に戻す");
+    *bsnack += MakePatchEntry("呼び出し中スペシャル技無限", 0x004BA608, {0xE3A0044F, 0xEE000A10},
+                              "呼び出したスナックのスペシャル技のゲージがいつも満タン。OFFで元に戻す");
+    *bsnack += new MenuEntry("味方にしたボスが技で戦う", BossAlly,
+                             "ボスのスナックが、敵のボスと同じ技と動きで戦う。\nステージに入る前にONにする");
+    MenuFolder *shutter = new MenuFolder("シャッターチャンス関連");
+    *shutter += new MenuEntry("シャッターチャンス確定", ShutterChanceSure,
+                             "倒した敵がシャッターチャンスの対象なら必ず出す。進み具合で対象外の敵も対象にする");
+    *shutter += new MenuEntry("ボス妖怪もシャッターチャンス", ShutterChanceBoss,
+                             "ボスもシャッターチャンスの対象にする。確定と一緒に使う");
+    *shutter += new MenuEntry("シャッターチャンス即成功", ShutterChanceInstant, "シャッターチャンスが始まったら即成功になる");
+    *bsnack += shutter;
+    MenuFolder *enemy = new MenuFolder("敵関連");
+    *enemy += new MenuEntry("全ての敵が向かって来る", AllEnemiesAggro);
+    *enemy += WithOption(new MenuEntry("敵モンスター全員に持たせる", EnemyCarry, EnemyCarryMenu,
+                                          "敵が鍵か宝箱を背負って出てきて、倒すと落とす。物は歯車から。\n"
+                                          "ONにした後に出てくる敵から変わる"),
+                            Cyan("宝箱"));
+    *bsnack += enemy;
+    *battle += bsnack;
+
     MenuFolder *mission = new MenuFolder("ミッション");
     *mission += new MenuEntry("ミッション強制クリア", MissionClear, "一度だけ実行");
     *mission += new MenuEntry("ミッション強制失敗", MissionFail, "一度だけ実行");
@@ -162,18 +171,6 @@ static void InitMenu(PluginMenu &menu) {
                               "終わったら自分で日記を書いてセーブ。元に戻せないので注意");
     *battle += mission;
 
-    MenuFolder *treasure = new MenuFolder("お宝ハック");
-    *treasure += MakePatchEntry("お宝チラ見せ", 0x005EAB80, {0xE25A0001});
-    AddTreasureSlotEntries(treasure);
-    *treasure += WithOption(new MenuEntry("敵モンスター全員に持たせる", EnemyCarry, EnemyCarryMenu,
-                                          "敵が鍵か宝箱を背負って出てきて、倒すと落とす。物は歯車から。\n"
-                                          "ONにした後に出てくる敵から変わる"),
-                            "宝箱");
-    *treasure += WithOption(new MenuEntry("回避で宝箱生成", DodgeChest, DodgeChestMenu,
-                                          "ダンジョンで回避すると、その場所に宝箱が出る。種類は歯車から"),
-                            "宝箱");
-    *battle += treasure;
-
     MenuFolder *map = new MenuFolder("地図関連コード");
     *map += new MenuEntry("地図全部表示", RevealMap,
                           "ダンジョンの地図を最初から全部開く。宝箱や敵の印も一緒に見える。\n"
@@ -183,6 +180,18 @@ static void InitMenu(PluginMenu &menu) {
                           "OFFにしても、その階の間は残る");
     *map += new MenuEntry("罠全部表示", RevealTraps, "隠れている罠を全部見えるようにする。OFFで元に戻る");
     *battle += map;
+
+    MenuFolder *treasure = new MenuFolder("お宝ハック");
+    *treasure += MakePatchEntry("お宝チラ見せ", 0x005EAB80, {0xE25A0001});
+    AddTreasureSlotEntries(treasure);
+    *battle += treasure;
+
+    MenuFolder *drop = new MenuFolder("ドロップハック");
+    *drop += WithOption(new MenuEntry("回避で宝箱生成", DodgeChest, DodgeChestMenu,
+                                          "ダンジョンで回避すると、その場所に宝箱が出る。種類は歯車から"),
+                            Cyan("宝箱"));
+    *drop += new MenuEntry("回避でアイテムドロップ", DodgeItem);
+    *battle += drop;
 
     MenuFolder *other = new MenuFolder("その他のバトルコード");
     *other += new MenuEntry("グレイトポイントMAX", MaxGreatPoint, "深淵ダンジョンのみ有効");
