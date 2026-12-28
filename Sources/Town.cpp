@@ -34,13 +34,12 @@ CodePatch sLeaveRelay(kLeaveRelay, {0xE51FF004, reinterpret_cast<u32>(&LeaveFiel
 CodePatch sEnterRelay(kEnterRelay, {0xE51FF004, reinterpret_cast<u32>(&EnterDungeon)});
 CodePatch sLeave(kLeaveSite, {MakeBL(kLeaveSite, kLeaveRelay)});
 CodePatch sEnter(kEnterSite, {MakeBL(kEnterSite, kEnterRelay)});
-// 自分のキャラと移動の体を消す処理の入口（TownSpawn.s）
-constexpr u32 kCharaSite = 0x0065CE64, kCharaRelay = 0x007925F8, kBodySite = 0x00685168, kBodyRelay = 0x00792598;
+// キャラの空き番号を探す所（ldr r0, [r0, #4]）と、移動の体の番号を配る処理の入口（ldr r2, [r0]）。TownSpawn.s
+constexpr u32 kCharaSite = 0x0065D270, kCharaRelay = 0x007925F8, kBodySite = 0x00686214, kBodyRelay = 0x00792598;
 CodePatch sCharaRelay(kCharaRelay, {0xE51FF004, reinterpret_cast<u32>(&sw_town_chara)});   // 中継は OFF でも残す
 CodePatch sBodyRelay(kBodyRelay, {0xE51FF004, reinterpret_cast<u32>(&sw_town_body)});
 CodePatch sChara(kCharaSite, {MakeB(kCharaSite, kCharaRelay)});
 CodePatch sBody(kBodySite, {MakeB(kBodySite, kBodyRelay)});
-CodePatch sNoSteal(0x00426F9C, {0xE320F000});     // 街の動きの部品が、同じ番号のキャラ（自分など）の移動の体を書き換えない
 CodePatch sNoTables(0x004980E8, {0xE320F000});    // 置き場所の表が無いマップでも準備を進める（位置はマップの記録の +0x15C）
 CodePatch sNoEvent1(0x0064B704, {0xE3A00000});    // クエストの開始のイベント（0x2E、0x30、0x2F）を流さない
 CodePatch sNoEvent2(0x0064BBC0, {0xE3A00000});
@@ -48,7 +47,7 @@ CodePatch sNoEvent3(0x0054CE18, {0xE3A00000});
 CodePatch sNoTitle(0x0054CCC8, {0xE320F000});     // 開始の表示を出さない
 CodePatch sNoWait(0x0054CDD0, {0xE320F000});      // 開始の演出の終わりを待たずに操作できるようにする
 CodePatch *const kRelays[] = {&sRelay, &sLeaveRelay, &sEnterRelay, &sCharaRelay, &sBodyRelay};
-CodePatch *const kPatches[] = {&sSpawn, &sLeave, &sEnter, &sNoTables, &sNoEvent1, &sNoEvent2, &sNoEvent3, &sNoTitle, &sNoWait, &sChara, &sBody, &sNoSteal};
+CodePatch *const kPatches[] = {&sSpawn, &sLeave, &sEnter, &sNoTables, &sNoEvent1, &sNoEvent2, &sNoEvent3, &sNoTitle, &sNoWait, &sChara, &sBody};
 
 bool ApplyAll() {
     for (CodePatch *patch : kRelays)
@@ -71,7 +70,6 @@ volatile bool sResetQuest = false;     // 始まらなかったので、選ん�
 volatile bool sLeaving = false;        // 街の段階を、このフレームで終わらせる
 volatile bool sClearTown = false;      // 戦闘の場面を作る前に、街の人や物を片付ける
 volatile u32  sPoolCount = 0;
-volatile u32  sKept = 0, sShared = 0;  // 止めた消去の呼び出し元 / 自分と同じ物を使っている敵（番号 + 1。キャラなら + 0x100）。次に起きた時の手がかり
 MenuEntry    *sEntry = nullptr;
 u32           sFrames = 0, sGone = 0;
 
@@ -191,26 +189,12 @@ bool FindFloor(u32 map, const float *me, float *out) {
     return found;
 }
 
-// 戦闘中の自分の記録（+0x28 = キャラ、+0x30 = 移動の体）。終わりの片付けの間は 0
-u32 Me() {
+// 戦闘中の記録（0xA70 バイト × 42、+0x28 = キャラ、+0x30 = 移動の体。空きの記録は 0）。戦闘の外と終わりの片付けの間は 0
+u32 Records() {
     const u32 p = At<u32>(0x00804CA8), mgr = p ? At<u32>(p) : 0;
-    if ((sTown != T_STARTING && sTown != T_RUNNING) || mgr == 0 || At<u8>(mgr + 0x150) != 0 || (At<u8>(mgr + 0x28) & 0x40))
+    if (sTown < T_STARTING || mgr == 0 || At<u8>(mgr + 0x150) != 0 || (At<u8>(mgr + 0x28) & 0x40) || Call(0x004CA258, mgr) == 0)
         return 0;
-    return Call(0x004CA258, mgr);
-}
-
-// 自分と同じキャラか移動の体を使っている敵を探す
-void FindShared(u32 mgr) {
-    const u32 me = Me();
-    for (u32 i = 0; me != 0 && sShared == 0 && i < 42; i++) {
-        const u32 other = mgr + 0x18160 + i * 0xA70;
-        if (other == me || At<u16>(other) == 0xFFFF)
-            continue;
-        if (At<u32>(me + 0x28) != 0 && At<u32>(other + 0x28) == At<u32>(me + 0x28))
-            sShared = 0x101 + i;
-        else if (At<u32>(me + 0x30) != 0 && At<u32>(other + 0x30) == At<u32>(me + 0x30))
-            sShared = 1 + i;
-    }
+    return mgr + 0x18160;
 }
 
 u32 NextMonster() {
@@ -302,20 +286,32 @@ bool TownFieldStep(u32 args) {
     return false;
 }
 
-// ゲームのスレッド。TownSpawn.s から。1 = 消さない
-extern "C" u32 __attribute__((used)) TownKeepChara(const u32 *chara, u32 from) {
-    const u32 me = *chara != 0 ? Me() : 0;
-    if (me == 0 || At<u32>(me + 0x28) != *chara)
+// ゲームのスレッド。TownSpawn.s から。戦闘中の誰かが使っている番号を、ほかの敵に配らせない
+//   街ダンジョン化では、自分の移動の体が使用中なのに空き扱いになる事がある（実機で確認。空く理由は不明）。
+//   そのまま配ると、次に出た敵と自分が同じ体になり、敵の位置へ動かされて引っ張られる
+// 1 = 名前が空でも使用中とみなす
+extern "C" u32 __attribute__((used)) TownKeepChara(u32 name, u32 index, u32 empty) {
+    if (name != 0 && name != empty)
         return 0;
-    sKept = from;
-    return 1;
+    const u32 records = Records();
+    for (u32 i = 0; records != 0 && i < 42; i++)
+        if (At<u32>(records + i * 0xA70 + 0x28) == (0x10000 | index))
+            return 1;
+    return 0;
 }
-extern "C" u32 __attribute__((used)) TownKeepBody(u32 body, u32 from) {
-    const u32 me = body != 0 && from != 0x0049CDEC && from != 0x0049C9E0 ? Me() : 0;     // 戦闘が自分の記録ごと片付ける 2 か所は通す
-    if (me == 0 || At<u32>(me + 0x30) != body)
-        return 0;
-    sKept = from;
-    return 1;
+// 使っている体の印を立て直す。pool = 体の管理（+4 → +4 印、+8 個数、+0xC 使用中の数）
+extern "C" void __attribute__((used)) TownKeepBody(u32 pool) {
+    const u32 records = At<u32>(pool) != 0 ? Records() : 0, table = records != 0 ? At<u32>(pool + 4) : 0;
+    for (u32 i = 0; table != 0 && i < 42; i++) {
+        const u32 body = At<u32>(records + i * 0xA70 + 0x30), n = body & 0xFFFF;
+        if (body == 0 || n >= At<u32>(table + 8))
+            continue;
+        u8 &used = At<u8>(At<u32>(table + 4) + n / 8);
+        if (used >> (n % 8) & 1)
+            continue;
+        used |= 1 << (n % 8);
+        At<u32>(table + 0xC)++;
+    }
 }
 
 // ゲームのスレッド。戦闘の間、毎フレーム（TownSpawn.s から）
@@ -327,7 +323,6 @@ extern "C" void __attribute__((used)) TownBattleStep(u32 spawns) {
         Call(0x004D49E8, mgr);                                          // ゲームの「あきらめる」と同じ
     else if (sTown == T_RUNNING && At<u8>(spawns + 0x2258) != 0)
         AddMonster(spawns, mgr);
-    FindShared(mgr);
 }
 
 void TownDungeon(MenuEntry *entry) {
@@ -358,7 +353,7 @@ void TownDungeon(MenuEntry *entry) {
         return;
     }
     sFrames = sGone = sClock = 0;
-    sPoolCount = sKept = sShared = 0;
+    sPoolCount = 0;
     sRefused = false;
     sLeaving = false;
     sClearTown = false;
@@ -386,11 +381,6 @@ void TownDungeonTick(void) {
             sTown = T_RUNNING;
             OSD::Notify("Town dungeon: ON");
         }
-        static u32 shownKept, shownShared;
-        if (const u32 kept = sKept; kept != shownKept && (shownKept = kept) != 0)
-            OSD::Notify(Utils::Format("Town dungeon: protected %06X", kept));
-        if (const u32 shared = sShared; shared != shownShared && (shownShared = shared) != 0)
-            OSD::Notify(Utils::Format("Town dungeon: overlap %03X", shared));
         u8 ready = 0;
         if (sPoolCount == 0 && Process::Read8(GetBattleManager() + 0x8CB90 + 0x2258, ready) && ready != 0)
             MakePool();
