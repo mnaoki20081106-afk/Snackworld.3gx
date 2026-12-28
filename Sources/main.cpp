@@ -152,10 +152,10 @@ static void InitMenu(PluginMenu &menu) {
                              "ボスと討伐の目標の敵は変わらない。電源を切ると元に戻る");
     MenuFolder *shutter = new MenuFolder("シャッターチャンス関連");
     *shutter += new MenuEntry("シャッターチャンス確定", ShutterChanceSure,
-                             "倒した敵がシャッターチャンスの対象なら必ず出す。進み具合で対象外の敵も対象にする");
+                             "敵を倒すと必ずシャッターチャンスが出る。同時に出るのは8つまで");
     *shutter += new MenuEntry("ボス妖怪もシャッターチャンス", ShutterChanceBoss,
                              "ボスもシャッターチャンスの対象にする。確定と一緒に使う");
-    *shutter += new MenuEntry("シャッターチャンス即成功", ShutterChanceInstant, "シャッターチャンスが始まったら即成功になる");
+    *shutter += new MenuEntry("シャッターチャンス即成功", ShutterChanceInstant, "シャッターチャンスが始まった瞬間に成功になる。3・2・1も出ない");
     *bsnack += shutter;
     MenuFolder *enemy = new MenuFolder("敵関連");
     *enemy += new MenuEntry("全ての敵が向かって来る", AllEnemiesAggro);
