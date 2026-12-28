@@ -1,5 +1,6 @@
 // C++20 / Sources/CtrpfData.cpp / CTRPF 3gx (libctrpf 0.7.4) / Snack World
 #include "CtrpfData.hpp"
+#include "ThemeColors.hpp"
 
 #include <3ds.h>
 #include <CTRPluginFramework.hpp>
@@ -106,6 +107,7 @@ std::string BaseName(const std::string &n) {
 u32 HashFolder(u32 h, const std::vector<MenuFolder *> &folders, const std::vector<MenuEntry *> &entries) {
     for (MenuEntry *e : entries) h = Fnv(h, "E" + BaseName(e->Name()));
     for (MenuFolder *f : folders) {
+        if (f->Name() == kThemeFolder) continue;   // 一番最後に作るので、ほかのエントリの番号は動かない
         h = Fnv(h, "F" + f->Name());
         h = HashFolder(h, f->GetFolderList(), f->GetEntryList());
         h = Fnv(h, "/");

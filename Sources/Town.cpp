@@ -68,7 +68,7 @@ u32           sFrames = 0, sGone = 0;
 constexpr u32 kPool = 4, kAlive = 6, kEvery = 40, kSlots = 72;
 constexpr u32 kName = 0x7357A000;      // 足した枠の名前（+ 枠の番号）
 u32 sPool[kPool];
-u16 sWait[kSlots], sAge[kSlots];
+u16 sWait[kSlots];
 u32 sClock = 0;
 // 出現表が空の時：スライム、キノコ、スコーピオン、ゴーレム、ケサランパサラン、ゾンビクマ、ベビーナイト、フランケン
 constexpr u32 kCommon[] = {0x2E4B10B2, 0x32EDEEE4, 0x97351DE0, 0x9C695ADD, 0x24D53DB8, 0x35E44638, 0x2517578F, 0x37A2F861};
@@ -133,8 +133,10 @@ u32 LeaveField() {
 u32 EnterDungeon(u32 app, u32 scene) {
     if (sClearTown) {
         sClearTown = false;
+        // 街の動きの部品はキャラを番号で覚えている。戦闘はキャラの番号を配り直すので、残すと街の人の動きが自分や敵を動かす
+        if (const u32 motions = At<u32>(0x00804CC0); motions != 0)
+            Call(0x0054580C, motions, 1u);
         Call(0x00479D38, 1u);
-        Call(0x00660584, At<u32>(0x00804CB8));      // 普段の読み込みも、続けてキャラの番号の表を作り直す
     }
     return Call(0x006BB5F0, app, scene);
 }
@@ -207,7 +209,7 @@ void AddMonster(u32 spawns, u32 mgr) {
     if (id == 0 || Call(0x003DCE6C, id) == 0 || !FindFloor(map, &At<float>(me + 0x34), place))
         return;                                         // 次のフレームでもう一度
     sClock = 0;
-    sWait[empty] = sAge[empty] = 0;
+    sWait[empty] = 0;
     const u32 slot = spawns + 0x18 + empty * 0x58;
     // 前に使った敵の設定を残さない（ゲームの 0x61A9D0 と同じ値）。+0xA の 1 が残ると、指定した場所ではなく自分の位置に出る
     At<u8>(slot + 0xA) &= 0xC8;
@@ -223,58 +225,6 @@ void AddMonster(u32 spawns, u32 mgr) {
         At<float>(slot + 0x38 + i * 4) = place[i];
     At<u8>(slot + 8) = 3;                               // 次の更新で出す
     At<u32>(slot) = kName + empty;
-}
-
-// 足した敵が、自分のキャラ・移動の体・当たり判定を一緒に使っていたら、敵の方を別のものに替える。
-// 出てすぐ自分に重なっていたら、出すはずだった場所へ移す（書き方はゲームの瞬間移動 0x4C0FB4 と同じ）
-void KeepApart(u32 spawns, u32 mgr) {
-    const u32 map = At<u32>(0x00804CB8), me = Call(0x004CA258, mgr), units = mgr + 0x18160;
-    const u32 mine = map != 0 && me != 0 ? Call(0x0065E588, map, me + 0x28) : 0;
-    if (mine == 0)
-        return;
-    const u32 world = At<u32>(map + 0x4CF20), hits = map + 0x407C4 + 2;
-    for (u32 i = 0; i < kSlots; i++) {
-        const u32 slot = spawns + 0x18 + i * 0x58;
-        const s32 n = At<s16>(slot + 0x2C);
-        const u32 unit = units + n * 0xA70;
-        if (At<u32>(slot) != kName + i || At<u8>(slot + 8) != 4 || n < 0 || n >= 0x2A || At<s16>(unit) != n || unit == me)
-            continue;
-        if (At<u32>(unit + 0x28) != 0 && At<u32>(unit + 0x28) == At<u32>(me + 0x28)) {
-            const u32 body = Call(0x005B4600, mgr + 0x7EA5C, unit + 0x10);
-            At<u32>(unit + 0x28) = 0;
-            if (body != 0)
-                At<u32>(body + 8) = 0;                      // ゲームが次の更新で、敵のキャラを新しく作る
-            sAge[i] = 0;
-            continue;
-        }
-        const u32 enemy = Call(0x0065E588, map, unit + 0x28);
-        if (enemy == 0)
-            continue;                                       // 遠い間はキャラが無い
-        const float *want = &At<float>(slot + 0x38);
-        if (At<u32>(unit + 0x30) != 0 && At<u32>(unit + 0x30) == At<u32>(me + 0x30)) {
-            const u32 agent = world != 0 ? Call(0x00686214, world, 1u) : 0;
-            At<u32>(unit + 0x30) = At<u32>(enemy + 0x6E0) = agent;
-            if (agent != 0)
-                Call(0x00685670, world, agent, want);
-        }
-        u16 *const hit = &At<u16>(hits + At<u16>(unit + 0x28) * 0x200), *const own = &At<u16>(hits + At<u16>(me + 0x28) * 0x200);
-        if (hit[0] != 0 && hit[0] == own[0] && hit[1] == own[1]) {
-            hit[0] = hit[1] = 0;
-            At<u8>(enemy + 0x134) = At<u8>(enemy + 0x135) = 1;      // ゲームが作り直す
-        }
-        if (sAge[i] >= 60)
-            continue;
-        sAge[i]++;
-        const float *a = &At<float>(enemy + 0x1C), *b = &At<float>(mine + 0x1C);
-        const float dx = a[0] - b[0], dz = a[2] - b[2], wx = want[0] - b[0], wz = want[2] - b[2];
-        if (dx * dx + dz * dz >= 20.f * 20.f || wx * wx + wz * wz < 60.f * 60.f)
-            continue;
-        for (u32 k = 0; k < 3; k++)
-            At<float>(enemy + 0x1C + k * 4) = At<float>(unit + 0x44 + k * 4) = At<float>(unit + 0x34 + k * 4) = want[k];
-        At<u8>(enemy + 0x13C) |= 2;
-        if (world != 0 && At<u32>(unit + 0x30) != 0)
-            Call(0x00685670, world, At<u32>(unit + 0x30), want);
-    }
 }
 
 // 出る敵の種類を決める。このクエストの出現表から 4 種類まで、無ければよくいるモンスター
@@ -323,10 +273,8 @@ extern "C" void __attribute__((used)) TownBattleStep(u32 spawns) {
         return;
     if (sTown == T_ENDING)
         Call(0x004D49E8, mgr);                                          // ゲームの「あきらめる」と同じ
-    else if (sTown == T_RUNNING && At<u8>(spawns + 0x2258) != 0) {
-        KeepApart(spawns, mgr);
+    else if (sTown == T_RUNNING && At<u8>(spawns + 0x2258) != 0)
         AddMonster(spawns, mgr);
-    }
 }
 
 void TownDungeon(MenuEntry *entry) {

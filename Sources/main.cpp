@@ -4,6 +4,7 @@
 
 #include "Cheats.hpp"
 #include "CtrpfData.hpp"
+#include "ThemeColors.hpp"
 #include "Game.hpp"
 #include "Player.hpp"
 #include "Updater.hpp"
@@ -282,6 +283,7 @@ static void InitMenu(PluginMenu &menu) {
         "ON: 「あ」を2回タップすると「い」（1秒ほど待つと同じ文字を続けられる）");
     *settings += flickTap;
     JpFlickTapCycle = [] { return flickTap->IsActivated(); };
+    *settings += MakeThemeFolder();       // 必ず最後に作る（CtrpfData の「並びの指紋」に入れていないため）
     menu += settings;
     menu.Callback(BossKillTick);
     menu.Callback(StorySkipTick);
@@ -292,6 +294,7 @@ static void InitMenu(PluginMenu &menu) {
 int main(void) {
     CtrpfData::InstallAbortGuard();   // abort したら CTRPFData.bin の「前回 ON」を消して abort_log.txt を書く
     ApplyFolderIcon();                // フォルダアイコンを assets/folder_icon.png に
+    LoadThemeColors();
     PluginMenu *menu = new PluginMenu("Snack World", VerPart(PLUGIN_VERSION, 0), VerPart(PLUGIN_VERSION, 1), VerPart(PLUGIN_VERSION, 2),
                                       std::string("スナックワールド (JP) 更新データ v5 用\nバージョン: ") + PLUGIN_VERSION +
                                           "\nhttps://github.com/mnaoki20081106-afk/Snackworld.3gx");
