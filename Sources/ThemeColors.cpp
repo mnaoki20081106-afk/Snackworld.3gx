@@ -19,6 +19,8 @@ namespace {
 constexpr const char *kFile = "CTRPFColors.bin", *kFavoriteFile = "FavoriteColors.dat";
 constexpr u32 kMagic = 0x314C4F43, kColors = 25, kMaxFavorites = 1000;   // "COL1"
 constexpr int kColumns = 7, kPage = kColumns * 4;
+constexpr u32 kText = 17;     // メインテキスト、ウィンドウタイトル、選択項目、非選択項目の順
+MenuEntry *sGaming = nullptr;
 
 const Color kBasic[kPage] = {
     0x000000FF, 0xFFFFFFFF, 0xFF0000FF, 0x00FF00FF, 0x0000FFFF, 0xFFFF00FF, 0x00FFFFFF,
@@ -28,7 +30,8 @@ const Color kBasic[kPage] = {
 
 Color sFolder;
 
-Color &ColorAt(u32 i) {
+// 今使っている色。ゲーミングの間は決めた色（sColors）と違う
+Color &InUse(u32 i) {
     FwkSettings &s = FwkSettings::Get();
     auto &k = s.Keyboard;
     auto &c = s.CustomKeyboard;
@@ -40,6 +43,14 @@ Color &ColorAt(u32 i) {
         &s.BackgroundSecondaryColor, &s.BackgroundBorderColor,
         &sFolder};
     return *list[i];
+}
+
+Color sColors[kColors];     // 決めた色
+
+void UseColors() {
+    for (u32 i = 0; i < kColors; i++)
+        InUse(i) = sColors[i];
+    SetFolderColor(sFolder);
 }
 
 bool WriteWords(const char *path, const u32 *data, u32 count) {
@@ -55,7 +66,7 @@ bool WriteWords(const char *path, const u32 *data, u32 count) {
 void SaveColors() {
     u32 data[1 + kColors] = {kMagic};
     for (u32 i = 0; i < kColors; i++)
-        data[1 + i] = ColorAt(i).ToU32();
+        data[1 + i] = sColors[i].ToU32();
     if (!WriteWords(kFile, data, 1 + kColors))
         MessageBox("エラー", "色の保存に失敗しました。")();
 }
@@ -291,33 +302,62 @@ private:
 template <u32 I>
 void Change(MenuEntry *) {
     Color picked;
-    if (ColorPicker(ColorAt(I)).Run(picked)) {
-        ColorAt(I) = picked;
-        SetFolderColor(sFolder);
+    if (ColorPicker(sColors[I]).Run(picked)) {
+        sColors[I] = picked;
+        UseColors();
         SaveColors();
     }
+}
+void TakeDefaults() {
+    FwkSettings::SetThemeDefault();
+    sFolder = kFolderDefault;
+    for (u32 i = 0; i < kColors; i++)
+        sColors[i] = InUse(i);
+    SetFolderColor(sFolder);
 }
 void ResetAll(MenuEntry *) {
     if (!MessageBox("注意", "すべての色をリセットしますか？", DialogType::DialogYesNo)())
         return;
-    FwkSettings::SetThemeDefault();
-    SetFolderColor(sFolder = kFolderDefault);
+    TakeDefaults();
     SaveColors();
 }
 
 } // namespace
 
 void LoadThemeColors() {
-    sFolder = kFolderDefault;
+    TakeDefaults();
     File f;
     if (File::Open(f, kFile, File::READ) == 0) {
         u32 data[1 + kColors];
         if (f.GetSize() == sizeof(data) && f.Read(data, sizeof(data)) == 0 && data[0] == kMagic)
             for (u32 i = 0; i < kColors; i++)
-                ColorAt(i) = Color(data[1 + i] | 0xFF);
+                sColors[i] = Color(data[1 + i] | 0xFF);
         f.Close();
     }
-    SetFolderColor(sFolder);
+    UseColors();
+}
+
+// 赤・橙・黄・黄緑・水色・青・紫・ピンクを 4 秒で 1 周。隣どうしの色を混ぜてつなぐ
+Color Rainbow(int bright) {
+    static const u8 list[8][3] = {{255, 60, 60},  {255, 150, 40},  {255, 235, 50},  {150, 240, 60},
+                                  {70, 220, 255}, {80, 120, 255}, {175, 90, 255}, {255, 110, 200}};
+    const int at = svcGetSystemTick() % (SYSCLOCK_ARM11 * 4ull) * (8 * 256) / (SYSCLOCK_ARM11 * 4ull), mix = at % 256;
+    const u8 *a = list[at / 256], *b = list[(at / 256 + 1) % 8];
+    const auto part = [&](int i) { return u8((a[i] * (256 - mix) + b[i] * mix) / 256 * bright / 255); };
+    return Color(part(0), part(1), part(2));
+}
+
+void ThemeTick() {
+    static bool was = false;
+    const bool on = sGaming != nullptr && sGaming->IsActivated();
+    if (on) {
+        for (u32 i = kText; i < kText + 4; i++)
+            InUse(i) = Rainbow(i == kText + 3 ? 190 : 255);     // 選んでいない項目は少し暗く
+        SetFolderColor(sFolder = Rainbow(255));
+    } else if (was) {
+        UseColors();
+    }
+    was = on;
 }
 
 MenuFolder *MakeThemeFolder() {
@@ -355,6 +395,7 @@ MenuFolder *MakeThemeFolder() {
     add(all, "背景セカンダリ", Change<22>);
     add(all, "背景ボーダー", Change<23>);
     add(all, "フォルダ", Change<24>);
+    *all += sGaming = new MenuEntry("ゲーミング", [](MenuEntry *) {}, "ON の間、メニューの文字とフォルダが虹色に変わり続ける。\n決めた色は残り、OFF で戻る");
     add(all, "すべての色をリセット", ResetAll);
     return all;
 }

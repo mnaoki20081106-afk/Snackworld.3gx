@@ -820,5 +820,6 @@ v1.0.147 はクエストの開始（`0x534568`、方式 3 の移動）を行き�
 
 - 設定フォルダの最後。構成と色選択の操作は Mana.3gx と同じ。`CTRPFColors.bin` = "COL1" + 25 色（最後はフォルダ）、`FavoriteColors.dat` = 個数 + 色（Mana.3gx と同じ形）
 - フォルダのアイコン：`assets/folder_icon.svg` → `tools/folder_icon.py` → `Sources/FolderIcon.cpp`（形だけ）。色は `SetFolderColor`、初期値 #4778FF
+- ゲーミング：メニューの `OnNewFrame` で、文字 4 色とフォルダの色を回す（赤・橙・黄・黄緑・水色・青・紫・ピンク、4 秒で 1 周、間は混ぜる）。保存するのは決めた色だけ
 - 「背景メイン」と「背景セカンダリ」は 1 行おきに並ぶ
 - このフォルダは必ず最後に作る。並びの指紋（`CtrpfData`）に入れていないので、足しても ON・お気に入り・ホットキーは消えない
