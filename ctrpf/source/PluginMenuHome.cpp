@@ -17,6 +17,7 @@ namespace CTRPluginFramework
     // Snack World: Sources/MenuStyle.cpp で登録したエントリは歯車＋チェックで描く
     // 未設定なら true（⚙️ で描き、A で歯車を開く）。設定済み / ON ならふつうのチェックボックス
     bool IsGearCheckUnset(const MenuEntry *entry);
+    extern const Color *GamingColor;   // Sources/ThemeColors.cpp: ゲーミングの今の色。OFF なら nullptr
 
     static u32 g_textXpos[2] = { 0 };
 
@@ -499,7 +500,7 @@ namespace CTRPluginFramework
             mcuOk = R_SUCCEEDED(mcuHwcInit());
             ptmOk = R_SUCCEEDED(ptmuInit());
         }
-        const Color white(255, 255, 255), cyan(80, 220, 255), black(0, 0, 0);
+        const Color white = GamingColor ? *GamingColor : Color::White, cyan(80, 220, 255), black(0, 0, 0);
 
         // 上のバー
         Renderer::DrawRect(0, 0, 400, 19, black);
@@ -644,7 +645,7 @@ namespace CTRPluginFramework
 
     void PluginMenuHome::_RenderBottom(void)
     {
-        const Color& blank = Color::White;
+        const Color& blank = GamingColor ? *GamingColor : Color::White;
         static Clock creditClock;
         static bool framework = true;
 

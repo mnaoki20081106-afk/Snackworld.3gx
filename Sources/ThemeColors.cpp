@@ -12,6 +12,10 @@
 #include <algorithm>
 #include <vector>
 
+namespace CTRPluginFramework {
+const Color *GamingColor = nullptr;     // 下画面のボタンと情報バー（ctrpf/source）が見る
+}
+
 namespace SW {
 using namespace CTRPluginFramework;
 namespace {
@@ -20,6 +24,7 @@ constexpr const char *kFile = "CTRPFColors.bin", *kFavoriteFile = "FavoriteColor
 constexpr u32 kMagic = 0x314C4F43, kColors = 25, kMaxFavorites = 1000;   // "COL1"
 constexpr int kColumns = 7, kPage = kColumns * 4;
 constexpr u32 kText = 17;     // メインテキスト、ウィンドウタイトル、選択項目、非選択項目の順
+constexpr u32 kBorder = 23;
 MenuEntry *sGaming = nullptr;
 
 const Color kBasic[kPage] = {
@@ -353,8 +358,10 @@ void ThemeTick() {
     if (on) {
         for (u32 i = kText; i < kText + 4; i++)
             InUse(i) = Rainbow(i == kText + 3 ? 190 : 255);     // 選んでいない項目は少し暗く
-        SetFolderColor(sFolder = Rainbow(255));
+        SetFolderColor(sFolder = InUse(kBorder) = Rainbow(255));
+        GamingColor = &sFolder;
     } else if (was) {
+        GamingColor = nullptr;
         UseColors();
     }
     was = on;
@@ -395,7 +402,7 @@ MenuFolder *MakeThemeFolder() {
     add(all, "背景セカンダリ", Change<22>);
     add(all, "背景ボーダー", Change<23>);
     add(all, "フォルダ", Change<24>);
-    *all += sGaming = new MenuEntry("ゲーミング", [](MenuEntry *) {}, "ON の間、メニューの文字とフォルダが虹色に変わり続ける。\n決めた色は残り、OFF で戻る");
+    *all += sGaming = new MenuEntry("ゲーミング", [](MenuEntry *) {}, "ON の間、上下の画面の文字・フォルダ・枠線・ボタンが虹色に変わり続ける。\n決めた色は残り、OFF で戻る");
     add(all, "すべての色をリセット", ResetAll);
     return all;
 }
