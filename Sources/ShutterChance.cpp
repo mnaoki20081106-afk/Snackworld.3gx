@@ -19,65 +19,6 @@ namespace {
 
 template <typename T> inline T &At(u32 a) { return *reinterpret_cast<T *>(a); }
 
-// 種類表の 1 件（キーが 0 なら空き）
-struct Slot {
-    u32 key, object, pad0[2], effect, param, chara, time, timer;
-};
-static_assert(sizeof(Slot) == 0x24, "Slot");
-constexpr u32 kTable = 0x98F68, kSlots = 8, kActors = 42;
-
-inline Slot *Slots(u32 battle) { return reinterpret_cast<Slot *>(battle + kTable + 0x20); }
-Slot *FindSlot(u32 battle, u32 key) {
-    for (u32 i = 0; key != 0 && i < kSlots; i++)
-        if (Slots(battle)[i].key == key)
-            return &Slots(battle)[i];
-    return nullptr;
-}
-inline u32 GetChara(u32 battle, u32 rec) {
-    return reinterpret_cast<u32 (*)(u32, u32)>(Addr::FnGetChara)(battle + 0x35050, rec + 8);
-}
-
-// まだ倒していない敵が持っているキー。param が 0 以外ならその種類だけ。無ければ 0
-u32 LivingOwner(u32 battle, u32 dead, u32 param) {
-    for (u32 i = 0; i < kActors; i++) {
-        const u32   rec  = battle + 0x18160 + i * 0xA70;
-        const Slot *slot = rec != dead && At<s16>(rec) == (s16)i ? FindSlot(battle, At<u32>(rec + 0x63C)) : nullptr;
-        if (slot == nullptr || (param != 0 && slot->param != param))
-            continue;
-        const u32 chara = GetChara(battle, rec);
-        if (chara != 0 && At<s32>(chara + 0x196C) > 0)
-            return rec;
-    }
-    return 0;
-}
-
-// 出た時の 0x4336A8〜0x433778 と同じ: キーを作って種類表に登録し、スクリプトに用意させる
-bool Register(u32 battle, u32 rec, u32 chara) {
-    u32 key = 0;
-    for (u32 id = At<u16>(rec + 2);; id += 0x10000) { // 出た時のキーと重ならない番号を使う
-        // snprintf はゲームのスレッドでは使えない（スレッドごとの領域が無い）
-        char name[32] = "obtain_chara_", digits[12];
-        int  n = 0, at = 13;
-        u32  v = id;
-        do
-            digits[n++] = '0' + v % 10;
-        while ((v /= 10) != 0);
-        while (n > 0)
-            name[at++] = digits[--n];
-        key = reinterpret_cast<u32 (*)(const char *)>(0x0013574C)(name);
-        if (key != 0 && FindSlot(battle, key) == nullptr)
-            break;
-    }
-    if (reinterpret_cast<u32 (*)(u32, u32, u32)>(0x005D4804)(battle + kTable, key, At<u32>(chara + 0x28)) == 0)
-        return false;
-    At<u32>(rec + 0x63C) = key;
-    const u32  look   = At<u8>(rec + 0x681) & 0x20 ? 0x71842605 : At<u32>(chara + 0x20);
-    u32        args[2][2] = {{2, key}, {2, look}};
-    u32       *list[2]    = {args[0], args[1]};
-    reinterpret_cast<void (*)(u32, u32, u32, u32 **, u32)>(0x004E4D74)(battle, 0, 0x7BDCD904, list, 2); // ShutterChanceLoadExtObj
-    return true;
-}
-
 // ---------------------------------------------------------------------------
 // 入手: シャッターチャンス成功 0x531B34 で 0x3DEDE8(6, キャラ, …) がスナックを作り、
 // battle+0x98860（最大 0x40、数は +0x98960）に足す（リザルト 0x541480 がここを読む）。
@@ -125,38 +66,6 @@ u32 Relay(u32 function) {
 } // namespace
 
 extern "C" {
-void sw_shutter_defeat();
-void sw_shutter_mark();
-
-// 敵を倒した時。キーが無くて対象にできる敵なら、ここでキーを持たせる
-void sw_shutter_on_defeat(u32 rec, u32 chara) {
-    const u32 battle = At<u32>(Addr::BattlePtr) ? At<u32>(At<u32>(Addr::BattlePtr)) : 0;
-    if (battle == 0 || At<u32>(rec + 0x63C) != 0 || At<s32>(chara + 0x196C) > 0)
-        return;
-    const u32 flags = At<u32>(rec + 4), enemy = At<u32>(0x006DDDD0) & 0xFF; // 0x60、ボスも対象なら 0x70
-    if ((flags & 0x1000000) || !(flags & enemy) || !reinterpret_cast<u32 (*)(s32)>(0x004EB360)(At<s16>(rec)))
-        return;
-    // 同じ種類の生きている敵が持っていれば譲ってもらう（用意が済んでいる）→ 空き → 別の種類の敵から
-    u32 owner = LivingOwner(battle, rec, At<u32>(chara + 0x28));
-    if (owner == 0 && Register(battle, rec, chara))
-        return;
-    if (owner == 0)
-        owner = LivingOwner(battle, rec, 0);
-    if (owner == 0)
-        return;
-    At<u32>(rec + 0x63C)   = At<u32>(owner + 0x63C);
-    At<u32>(owner + 0x63C) = 0;
-}
-
-// 候補の印。種類表にある候補（倒した敵の物）は、スクリプトの判定に関係なく始められるようにする
-u32 sw_shutter_flags(u32 candidate, u32 battle) {
-    const u32 flags = At<u8>(candidate + 0x19);
-    if ((flags & 1) || FindSlot(battle, At<u32>(candidate)) == nullptr)
-        return flags;
-    const float *pos = reinterpret_cast<float *(*)(u32)>(0x006FECD4)(At<u32>(candidate + 4));
-    return pos[0] == 0 && pos[1] == 0 && pos[2] == 0 ? flags : flags | 1; // 置く前は待つ
-}
-
 // 始まりの 3・2・1 の終わり待ち 0x531600（bl 0x6AE708）の代わり。画面のスクリプトが動き出していたら待たない
 s32 sw_shutter_ready(u32 screen, u32 index) {
     sEndWait = 0;
@@ -177,13 +86,12 @@ void ShutterChanceSure(MenuEntry *entry) {
     if (p.set == nullptr) {
         if (!IsSupportedBuild())
             return;
-        const u32 defeat = Relay(reinterpret_cast<u32>(&sw_shutter_defeat));
-        const u32 mark   = Relay(reinterpret_cast<u32>(&sw_shutter_mark));
+        // 0x6DDDA8（敵が出た時に 1 回だけ呼ばれる「シャッターチャンスになるか」）の条件を外す。
+        // 1 を返せば、モデルの読み込みから倒した後の作成まで、ゲームが自分でやる
         p.set = new PatchSet{
-            new CodePatch(0x0042C580, {MakeBL(0x0042C580, defeat)}),
-            new CodePatch(0x004CB164, {MakeBL(0x004CB164, mark)}),
-            // 0x6DDF00 cmp r1,r0 → cmp r1,r1: 倒した数の条件を無くす
-            new CodePatch(0x006DDF00, {0xE1510001}),
+            new CodePatch(0x006DDDE8, {0xE3500008}),                        // 同時に 3 体まで → 表の大きさの 8 体まで
+            new CodePatch(0x006DDE84, {MakeB(0x006DDE84, 0x006DDED0)}),     // 同じ種類は 1 体だけ → 何体でも
+            new CodePatch(0x006DDF00, {0xE1510001}),                        // cmp r1,r1: 倒した数の条件を無くす
         };
     }
     Toggle(entry, p);
