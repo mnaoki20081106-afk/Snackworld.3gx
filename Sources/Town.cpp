@@ -40,6 +40,7 @@ CodePatch sCharaRelay(kCharaRelay, {0xE51FF004, reinterpret_cast<u32>(&sw_town_c
 CodePatch sBodyRelay(kBodyRelay, {0xE51FF004, reinterpret_cast<u32>(&sw_town_body)});
 CodePatch sChara(kCharaSite, {MakeB(kCharaSite, kCharaRelay)});
 CodePatch sBody(kBodySite, {MakeB(kBodySite, kBodyRelay)});
+CodePatch sNoSteal(0x00426F9C, {0xE320F000});     // 街の動きの部品が、同じ番号のキャラ（自分など）の移動の体を書き換えない
 CodePatch sNoTables(0x004980E8, {0xE320F000});    // 置き場所の表が無いマップでも準備を進める（位置はマップの記録の +0x15C）
 CodePatch sNoEvent1(0x0064B704, {0xE3A00000});    // クエストの開始のイベント（0x2E、0x30、0x2F）を流さない
 CodePatch sNoEvent2(0x0064BBC0, {0xE3A00000});
@@ -47,7 +48,7 @@ CodePatch sNoEvent3(0x0054CE18, {0xE3A00000});
 CodePatch sNoTitle(0x0054CCC8, {0xE320F000});     // 開始の表示を出さない
 CodePatch sNoWait(0x0054CDD0, {0xE320F000});      // 開始の演出の終わりを待たずに操作できるようにする
 CodePatch *const kRelays[] = {&sRelay, &sLeaveRelay, &sEnterRelay, &sCharaRelay, &sBodyRelay};
-CodePatch *const kPatches[] = {&sSpawn, &sLeave, &sEnter, &sNoTables, &sNoEvent1, &sNoEvent2, &sNoEvent3, &sNoTitle, &sNoWait, &sChara, &sBody};
+CodePatch *const kPatches[] = {&sSpawn, &sLeave, &sEnter, &sNoTables, &sNoEvent1, &sNoEvent2, &sNoEvent3, &sNoTitle, &sNoWait, &sChara, &sBody, &sNoSteal};
 
 bool ApplyAll() {
     for (CodePatch *patch : kRelays)
