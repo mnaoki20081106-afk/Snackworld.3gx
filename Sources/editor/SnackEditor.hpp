@@ -3,6 +3,7 @@
 
 #include "SwHook.hpp"
 #include <string>
+#include <vector>
 
 namespace sw {
 
@@ -16,6 +17,10 @@ bool PickCharaGrid(const std::string &title, u32 &param);
 
 // スナック入手用: スナック変更と同じ一覧から 1 体選ぶ。name = 表示名
 bool PickSnackForGet(u32 current, u32 &out, std::string &name);
+
+// 出現モンスター変更: 下画面 = スナックの一覧（選ぶと追加）、上画面 = 出現リスト（十字キー上で移り、A で消す）
+// 開けなければ false
+bool EditSpawnList(std::vector<u32> &list, size_t limit);
 
 // 全スナック一括: 種類（param id）/ きずな を所持スナック全部に書く
 enum class SnackBulk { Kind, Kizuna };

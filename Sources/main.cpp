@@ -146,6 +146,10 @@ static void InitMenu(PluginMenu &menu) {
                               "呼び出したスナックのスペシャル技のゲージがいつも満タン。OFFで元に戻す");
     *bsnack += new MenuEntry("味方にしたボスが技で戦う", BossAlly,
                              "ボスのスナックが、敵のボスと同じ技と動きで戦う。\nステージに入る前にONにする");
+    *bsnack += new MenuEntry("出現モンスター変更", nullptr, SpawnListMenu,
+                             "ダンジョンに湧くモンスターの一覧を作る。次に湧く敵から変わる。\n"
+                             "同じモンスターを何回も入れると出やすくなる。全部消すと元に戻る。\n"
+                             "ボスと討伐の目標の敵は変わらない。電源を切ると元に戻る");
     MenuFolder *shutter = new MenuFolder("シャッターチャンス関連");
     *shutter += new MenuEntry("シャッターチャンス確定", ShutterChanceSure,
                              "倒した敵がシャッターチャンスの対象なら必ず出す。進み具合で対象外の敵も対象にする");
@@ -167,6 +171,7 @@ static void InitMenu(PluginMenu &menu) {
     *mission += new MenuEntry("ミッション強制失敗", MissionFail, "一度だけ実行");
     *mission += MakeHookEntry("クエストクリア後即脱出", 0x004AB4B4, {0xE3A0C5F7, 0xE58DC008, 0xE12FFF1E});
     *mission += new MenuEntry("全ミッションクリア", AllMissionsClear, "一度だけ実行。セーブデータに残るので注意");
+    *mission += MakePatchEntry("ドレスコード無視", 0x0045D6A8, {0xE3B05000}, "装備の条件を満たしていなくても出発できる。OFFで元に戻る");
     *battle += mission;
 
     MenuFolder *map = new MenuFolder("地図関連コード");
@@ -193,7 +198,10 @@ static void InitMenu(PluginMenu &menu) {
 
     MenuFolder *other = new MenuFolder("その他のバトルコード");
     *other += new MenuEntry("グレイトポイントMAX", MaxGreatPoint, "深淵ダンジョンのみ有効");
-    *other += MakePatchEntry("ドレスコード無視", 0x0045D6A8, {0xE3B05000}, "装備の条件を満たしていなくても出発できる。OFFで元に戻る");
+    *other += new MenuEntry("街ダンジョン化", TownDungeon,
+                            "街でONにすると、その街がダンジョンになってモンスターが出る。\n"
+                            "OFFにするか、ゲームのメニューからリタイアすると街に戻る。\n"
+                            "使う前にセーブしておく。通信中は使えない");
     *battle += other;
     menu += battle;
 
@@ -277,6 +285,7 @@ static void InitMenu(PluginMenu &menu) {
     menu += settings;
     menu.Callback(BossKillTick);
     menu.Callback(StorySkipTick);
+    menu.Callback(TownDungeonTick);
     BossKeepInit(bossKeep);   // エントリの Enable は使わない（CTRPFData.bin の ON 保存に載せない）
 }
 

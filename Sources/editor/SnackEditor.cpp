@@ -452,6 +452,108 @@ void BulkSnack(SnackBulk what)
         MessageBox(item + " 一括変更: " + std::to_string(done) + " 体" + (failed ? "（失敗 " + std::to_string(failed) + " 体）" : std::string()))();
 }
 
+// ---------- 出現モンスター変更 ----------
+namespace {
+GridState g_spawnState{ 0, 1, "" };
+
+void PickSpawn(std::vector<u32> &list, size_t limit)
+{
+    std::vector<GridCell> cells;
+    for (const TableEntry &e : Assets().t.snack.All()) {
+        if (Group(&e) == 3) continue;                              // 図鑑外は敵として作れるか分からない
+        GridCell g;
+        g.id = e.id;
+        g.search = FoldForSearch(e.name + " " + ExtraStr(&e, col::SYomi) + " " + e.category + " "
+                                 + TribeName(ExtraInt(&e, col::STribe)) + " " + Hex8(e.id));
+        cells.push_back(g);
+    }
+    GridSpec sp = SnackGridSpec();
+    sp.title = "出現モンスター変更";
+    sp.unit = "体";
+    sp.subBar = true;
+    sp.fromName = "出現リスト";
+    sp.tabs = { "人物", "モンスター", "ボス" };
+    sp.third = "B閉じる";
+
+    constexpr int kCols = 10, kPitch = 37, kX = 16, kY = 34;
+    bool onTop = false;
+    int cur = 0;
+    std::string message;
+    GridHooks hk;
+    hk.drawCell = [](Canvas &c, const GridCell &g, int x, int y) { DrawFace(c, g.id, x + 1, y + 1); };
+    hk.less = [](const GridCell &a, const GridCell &b, int s) { return SnackLess(a.id, b.id, s); };
+    hk.inTab = [](const GridCell &g, int tab) {
+        const TableEntry *e = SE(g.id);
+        if (tab == 2) return IsBoss(e);
+        return !IsBoss(e) && Kind(e) == (tab == 0 ? 1 : 2);
+    };
+    hk.name = [](const GridCell &g) { return SnackName(g.id); };
+    hk.onPick = [&](const GridCell &g) {
+        onTop = false;
+        if (list.size() >= limit) { message = std::to_string(limit) + "体まで"; return; }
+        list.push_back(g.id);
+        cur = (int)list.size() - 1;
+        message = "追加: " + SnackName(g.id);
+    };
+    hk.away = [&]() { return onTop; };
+    hk.keys = [&](const Input &in, bool topRow) {
+        if (in.tap) onTop = false;
+        if (!onTop) {
+            if (!(in.pressed & Key::DPadUp) || !topRow || list.empty()) return false;
+            onTop = true;
+            message.clear();
+            return true;
+        }
+        const int n = (int)list.size();
+        if (in.pressed != 0) message.clear();
+        if (in.pressed & Key::A) {
+            message = "消した: " + SnackName(list[cur]);
+            list.erase(list.begin() + cur);
+            if (cur >= n - 1) cur = std::max(0, n - 2);
+            if (list.empty()) onTop = false;
+        } else if (in.pressed & Key::B) onTop = false;
+        else if (in.pressed & Key::DPadLeft) cur = (cur + n - 1) % n;
+        else if (in.pressed & Key::DPadRight) cur = (cur + 1) % n;
+        else if (in.pressed & Key::DPadUp) { if (cur >= kCols) cur -= kCols; }
+        else if (in.pressed & Key::DPadDown) {
+            if (cur / kCols == (n - 1) / kCols) onTop = false;
+            else cur = std::min(cur + kCols, n - 1);
+        }
+        return in.pressed != 0;
+    };
+    hk.drawTop = [&](Canvas &top, const GridCell *, int) {
+        const std::vector<u32> &v = list;
+        top.Text(kX, 8, "出現リスト", pal::Text);
+        top.TextR(384, 8, std::to_string(v.size()) + "体", pal::TextDim);
+        for (size_t i = 0; i < v.size() && i < limit; ++i) {
+            const Rect r{ kX + (int)(i % kCols) * kPitch, kY + (int)(i / kCols) * kPitch, 34, 34 };
+            top.Fill(r, pal::CellFill);
+            top.Box(r, pal::CellEdge);
+            DrawFace(top, v[i], r.x + 1, r.y + 1);
+            if (onTop && (int)i == cur) top.Box({ r.x - 2, r.y - 2, r.w + 4, r.h + 4 }, pal::Focus, 2);
+        }
+        if (v.empty()) top.TextC({ kX, kY, 368, 100 }, "空なので、元のモンスターが出ます", pal::TextDim);
+        const std::string line = !message.empty() ? message : onTop ? SnackName(list[cur]) : std::string();
+        top.Text(kX, 186, FitText(line, 368), { 232, 160, 30 });
+        top.Text(kX, 208, onTop ? "A: 消す　↓ か B: 下画面へ" : !list.empty() ? "A かタッチ: 追加　一番上の段で↑: 消す物を選ぶ　B: 閉じる"
+                                                             : "A かタッチ: 追加　B: 閉じる", pal::TextDim);
+    };
+    RunGrid(sp, hk, cells, g_spawnState, 0);
+}
+} // namespace
+
+bool EditSpawnList(std::vector<u32> &list, size_t limit)
+{
+    if (!EnsureEditorMemory()) return false;
+    Assets().Load();
+    if (!Assets().t.snack.Loaded()) { MessageBox("snack.csv が読めません: " + std::string(kDataDir))(); ReleaseEditorMemory(); return false; }
+    Process::Pause();
+    PickSpawn(list, limit);
+    Process::Play();
+    ReleaseEditorMemory();
+    return true;
+}
+
 bool PickSnackForGet(u32 current, u32 &out, std::string &name)
 {
     if (!EnsureEditorMemory()) return false;

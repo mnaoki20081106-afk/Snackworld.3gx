@@ -109,25 +109,29 @@ GridResult RunGrid(const GridSpec &sp, const GridHooks &hk, const std::vector<Gr
         };
 
         GridResult res;
-        if (in.pressed & Key::B) {
+        const bool used = hk.keys && hk.keys(in, view.empty() || cursor % per % sp.rows == 0);
+        const u32 pressed = used ? 0 : in.pressed;
+        if (used) rd.Mark();
+        if (pressed & Key::B) {
             if (!st.query.empty()) { st.query.clear(); rebuild(focusedId()); rd.Mark(); }
             else return res;
         }
-        if ((in.pressed & Key::A) && !view.empty()) { res.kind = GridResult::Picked; res.index = view[cursor]; res.id = focusedId(); return res; }
-        if (in.pressed & Key::Y) { nextSort(); rd.Mark(); }
-        if (in.pressed & Key::X) search();
-        if ((in.pressed & Key::Select) && sp.third == "ID入力" && idInput(res)) return res;
-        if (in.pressed & Key::L) { tab(-1); rd.Mark(); }
-        if (in.pressed & Key::R) { tab(+1); rd.Mark(); }
+        if ((pressed & Key::A) && !view.empty() && hk.onPick) { hk.onPick(cells[view[cursor]]); rd.Mark(); }
+        else if ((pressed & Key::A) && !view.empty()) { res.kind = GridResult::Picked; res.index = view[cursor]; res.id = focusedId(); return res; }
+        if (pressed & Key::Y) { nextSort(); rd.Mark(); }
+        if (pressed & Key::X) search();
+        if ((pressed & Key::Select) && sp.third == "ID入力" && idInput(res)) return res;
+        if (pressed & Key::L) { tab(-1); rd.Mark(); }
+        if (pressed & Key::R) { tab(+1); rd.Mark(); }
         if (!view.empty()) {
             const int inPage = cursor % per, col = inPage / sp.rows, row = inPage % sp.rows;
-            if (in.pressed & Key::DPadUp && row > 0) --cursor;
-            if (in.pressed & Key::DPadDown && row < sp.rows - 1 && cursor + 1 < (int)view.size()) ++cursor;
-            if (in.pressed & Key::DPadLeft) {
+            if (pressed & Key::DPadUp && row > 0) --cursor;
+            if (pressed & Key::DPadDown && row < sp.rows - 1 && cursor + 1 < (int)view.size()) ++cursor;
+            if (pressed & Key::DPadLeft) {
                 if (col > 0) cursor -= sp.rows;
                 else { cursor = ((page - 1 + pages) % pages) * per + (sp.cols - 1) * sp.rows + row; }
             }
-            if (in.pressed & Key::DPadRight) {
+            if (pressed & Key::DPadRight) {
                 if (col < sp.cols - 1 && cursor + sp.rows < (int)view.size()) cursor += sp.rows;
                 else if (col == sp.cols - 1 || cursor + sp.rows >= (int)view.size()) cursor = ((page + 1) % pages) * per + row;
             }
@@ -150,6 +154,7 @@ GridResult RunGrid(const GridSpec &sp, const GridHooks &hk, const std::vector<Gr
                 for (int s = 0; s < per; ++s) {
                     const int k = page * per + s;
                     if (k < (int)view.size() && cellRect(s).Hit(x, y)) {
+                        if (hk.onPick) { cursor = k; hk.onPick(cells[view[k]]); break; }
                         res.kind = GridResult::Picked; res.index = view[k]; res.id = cells[view[k]].id;
                         return res;
                     }
@@ -186,7 +191,8 @@ GridResult RunGrid(const GridSpec &sp, const GridHooks &hk, const std::vector<Gr
             if (hk.drawCell) hk.drawCell(bot, c, r.x, r.y);
             if (currentId && c.id == currentId) bot.Disc(r.R() - 5, r.y + 4, 3, pal::Green);
         }
-        if (!view.empty()) {
+        if (!view.empty() && hk.away && hk.away()) {
+        } else if (!view.empty()) {
             const Rect r = cellRect(cursor % per);
             bot.Box({ r.x - 2, r.y - 2, r.w + 4, r.h + 4 }, sp.cursor, 2);
         } else {

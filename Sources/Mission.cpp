@@ -233,6 +233,8 @@ extern "C" void __attribute__((naked)) StoryHook(void) {
 
 // ゲームのスレッド。フィールドを操作できる間、毎フレーム呼ばれる
 u32 FieldButton(u32 ctx) {
+    if (TownFieldStep())                // 街ダンジョン化（Town.cpp）
+        return 0;
     if (sStory == S_ASKED) {
         const u32 flags = Object(kFlagSlot), quests = Object(kQuestSlot);
         sSteps = sLastChapter = sLastNumber = 0;
@@ -258,9 +260,13 @@ bool InstallHook(u32 site, u32 orig, u32 relay, u32 target) {
 
 bool InstallStory(void) {
     return InstallHook(kStepSite, kStepOrig, kStepRelay, reinterpret_cast<u32>(&StoryHook)) &&
-           InstallHook(kFieldSite, kFieldOrig, kFieldRelay, reinterpret_cast<u32>(&FieldButton));
+           InstallFieldHook();
 }
 } // namespace
+
+bool InstallFieldHook(void) {
+    return InstallHook(kFieldSite, kFieldOrig, kFieldRelay, reinterpret_cast<u32>(&FieldButton));
+}
 
 // ゲームのクリア（0x4B9064）と、その後の時間切れ（0x4AED08）が書く値
 void MissionClear(MenuEntry *entry) {

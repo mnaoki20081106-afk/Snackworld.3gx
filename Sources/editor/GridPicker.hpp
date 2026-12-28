@@ -39,6 +39,10 @@ struct GridHooks {
     std::function<bool(const GridCell &, int tab)> inTab;
     std::function<std::string(const GridCell &)> name;                          // sub bar "→ name"
     std::function<void(Canvas &top, const GridCell *focused, int sort)> drawTop;
+    // 選んでも閉じずに続ける画面用（出現モンスター変更）。どちらも無ければ今まで通り
+    std::function<void(const GridCell &)> onPick;                               // 選んだ時。閉じない
+    std::function<bool(const Input &, bool topRow)> keys;                       // 先にボタンを受け取る。true = 使った
+    std::function<bool()> away;                                                 // true = カーソルは上画面にある
 };
 
 struct GridState {
