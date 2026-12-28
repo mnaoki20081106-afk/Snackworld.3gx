@@ -5,6 +5,7 @@
 #include "Cheats.hpp"
 #include "CtrpfData.hpp"
 #include "Game.hpp"
+#include "Player.hpp"
 #include "Updater.hpp"
 
 // PLUGIN_VERSION ("v1.0.129") の数字を最初の画面のバージョン表示に使う
@@ -234,6 +235,9 @@ static void InitMenu(PluginMenu &menu) {
     MenuFolder *item = new MenuFolder("アイテム");
     AddItemEntries(item);
     menu += item;
+
+    // ===== プレイヤー関連 =====
+    menu += CreatePlayerFolder();
 
     // ===== その他 =====
     MenuFolder *misc = new MenuFolder("その他");
