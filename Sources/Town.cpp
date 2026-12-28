@@ -1,5 +1,6 @@
 // C++20 / Town.cpp / CTRPF 3gx / Snack World (00040000001C1800) Update build — 街ダンジョン化
-//   クエストの開始（0x534568）を、行き先だけ今の街のマップにして呼ぶ。街のマップのまま、戦闘の処理が動く。
+//   街の段階（7 = 自由に動ける）から、ダンジョンの段階（0xC、始まり 0x64094C）へ直接移る。
+//   街の場面とマップは残ったまま、上に戦闘の場面が重なるので、移動・読み込み画面・暗転・出撃の演出を通らない。
 //   街には敵の置き場所が無いので、戦闘の毎フレームの処理（0x4E1BE8 の直前）で自分のまわりの床に敵を足す。
 //   詳しくは docs の「街ダンジョン化」
 #include "Cheats.hpp"
@@ -23,12 +24,43 @@ inline u32 Object(u32 slot) { const u32 p = At<u32>(slot); return p ? At<u32>(p 
 constexpr u32 kSpawnSite = 0x004E1BE8, kSpawnRelay = 0x00792FF0;
 CodePatch sRelay(kSpawnRelay, {0xE51FF004, reinterpret_cast<u32>(&sw_town_spawn)});   // OFF でも残す
 CodePatch sSpawn(kSpawnSite, {MakeBL(kSpawnSite, kSpawnRelay)});
-CodePatch sNoTables(0x004980E8, {0xE320F000});    // 置き場所の表が無いマップでも準備を進める（位置はマップの初期位置になる）
+// 段階 7 の毎フレームの処理の出口（mov r0, #0）と、段階 0xC の始まり（bl 0x6BB5F0）
+u32 LeaveField();
+u32 EnterDungeon(u32 app, u32 scene);
+constexpr u32 kLeaveSite = 0x0064026C, kLeaveRelay = 0x00792FF8, kEnterSite = 0x0064096C, kEnterRelay = 0x007925F0;
+CodePatch sLeaveRelay(kLeaveRelay, {0xE51FF004, reinterpret_cast<u32>(&LeaveField)});      // 中継は OFF でも残す
+CodePatch sEnterRelay(kEnterRelay, {0xE51FF004, reinterpret_cast<u32>(&EnterDungeon)});
+CodePatch sLeave(kLeaveSite, {MakeBL(kLeaveSite, kLeaveRelay)});
+CodePatch sEnter(kEnterSite, {MakeBL(kEnterSite, kEnterRelay)});
+CodePatch sNoTables(0x004980E8, {0xE320F000});    // 置き場所の表が無いマップでも準備を進める（位置はマップの記録の +0x15C）
+CodePatch sNoEvent1(0x0064B704, {0xE3A00000});    // クエストの開始のイベント（0x2E、0x30、0x2F）を流さない
+CodePatch sNoEvent2(0x0064BBC0, {0xE3A00000});
+CodePatch sNoEvent3(0x0054CE18, {0xE3A00000});
+CodePatch sNoTitle(0x0054CCC8, {0xE320F000});     // 開始の表示を出さない
+CodePatch sNoWait(0x0054CDD0, {0xE320F000});      // 開始の演出の終わりを待たずに操作できるようにする
+CodePatch *const kRelays[] = {&sRelay, &sLeaveRelay, &sEnterRelay};
+CodePatch *const kPatches[] = {&sSpawn, &sLeave, &sEnter, &sNoTables, &sNoEvent1, &sNoEvent2, &sNoEvent3, &sNoTitle, &sNoWait};
+
+bool ApplyAll() {
+    for (CodePatch *patch : kRelays)
+        if (!patch->IsApplied() && !patch->Apply())
+            return false;
+    for (CodePatch *patch : kPatches)
+        if (!patch->Apply())
+            return false;
+    return true;
+}
+void RestoreAll() {
+    for (CodePatch *patch : kPatches)
+        patch->Restore();
+}
 
 enum TownState : int { T_OFF = 0, T_ASKED, T_STARTING, T_RUNNING, T_ENDING };
 volatile int  sTown = T_OFF;
 volatile bool sRefused = false;        // ゲームのスレッドが始められなかった
 volatile bool sResetQuest = false;     // 始まらなかったので、選んだクエストを外す
+volatile bool sLeaving = false;        // 街の段階を、このフレームで終わらせる
+volatile bool sClearTown = false;      // 戦闘の場面を作る前に、街の人や物を片付ける
 volatile u32  sPoolCount = 0;
 MenuEntry    *sEntry = nullptr;
 u32           sFrames = 0, sGone = 0;
@@ -63,28 +95,47 @@ u32 PickQuest(u32 flags, u32 quests) {
     return best;
 }
 
-// ゲームのスレッド。街の中で、戦闘付きのマップ移動を頼む
-bool Start() {
+// ゲームのスレッド。街の中で、ダンジョンの段階へ移る用意をする。args = 0x63FBBC の引数（+8 = 段階の共通の値）
+bool Start(u32 args) {
     const u32 map = At<u32>(0x00804CB8), move = At<u32>(0x00804CB0), quest = Object(0x00804D30), quests = Object(0x00804FD8),
-              flags = Object(0x00804CF0), battle = At<u32>(0x00804CA8);
-    if (map == 0 || move == 0 || quest == 0 || quests == 0 || flags == 0 || battle == 0 || At<u32>(battle) != 0)
+              flags = Object(0x00804CF0), battle = At<u32>(0x00804CA8), phase = At<u32>(args + 8);
+    if (map == 0 || move == 0 || quest == 0 || quests == 0 || flags == 0 || battle == 0 || At<u32>(battle) != 0 || phase == 0)
         return false;
-    const u32 here = Call(0x006F50D0, map);
-    if (here == 0 || (At<u32>(move) != 0 && At<u32>(move) != 3) || Call(0x00473290, map) != 0 || Call(0x003F39A8) != 0 ||
+    if ((At<u32>(move) != 0 && At<u32>(move) != 3) || Call(0x00473290, map) != 0 || Call(0x003F39A8) != 0 ||
         (At<u32>(At<u32>(0x00804C7C) + 0x4E2C) >> 17 & 0xFF) != 0 || Call(0x003F04D0, 0x852EB369u) != 0)   // 最後 = 通信中
         return false;
-    const u32 row = PickQuest(flags, quests);
-    if (row == 0)
+    const u32 id = Call(0x004601D8, 0u);
+    const u32 me = Call(0x006F5118, map, &id), here = Call(0x0065CEF4, map, map + 0x390BC), row = PickQuest(flags, quests);
+    if (me == 0 || here == 0 || row == 0)
         return false;
-    const u32 dungeon = At<u32>(row + 4), goal = At<u32>(row + 0x24);
-    At<u32>(row + 4) = 0;              // 0 = ランダムのダンジョンではない（行き先はいつも +0x24 のマップ）
-    At<u32>(row + 0x24) = here;
+    // クエストの開始（0x534568）と、戦闘付きの読み込み（0x64250C）が書く値のうち、行き先に関係ないもの
     Call(0x00122328, quest, At<u32>(row));
-    u32 result[4] = {0, 0, 0, 0};
-    Call(0x00534568, result);
-    At<u32>(row + 4) = dungeon;
-    At<u32>(row + 0x24) = goal;
+    Call(0x004623F8, row);
+    Call(0x003F0620, 0xD477188Du, 1u, 1u);      // 1 階
+    Call(0x001306A0, 0x207F66E1u, 3u, 1u);      // 戦闘付き
+    Call(0x001306A0, 0x0BCB1ECBu, 3u, 1u);
+    for (u32 i = 0; i < 3; i++)                 // 今立っている場所から始める
+        At<u32>(here + 0x15C + i * 4) = At<u32>(me + 0x1C + i * 4);
+    At<u8>(phase + 9) = 0xC;                    // 次の段階
+    sClearTown = true;
+    sLeaving = true;
     return true;
+}
+
+// 0x64026C の代わり。1 = 段階を終わって、上で書いた次の段階へ
+u32 LeaveField() {
+    const bool leaving = sLeaving;
+    sLeaving = false;
+    return leaving;
+}
+
+// 0x64096C の代わり。戦闘の場面を作る直前。街の人や物は、普段は読み込みの中で片付けている
+u32 EnterDungeon(u32 app, u32 scene) {
+    if (sClearTown) {
+        sClearTown = false;
+        Call(0x00479D38, 1u);
+    }
+    return Call(0x006BB5F0, app, scene);
 }
 
 struct Line { u32 shape, group; float a[3], b[3]; u32 zero; };
@@ -184,8 +235,7 @@ void MakePool() {
 }
 
 void Finish(const char *text) {
-    sNoTables.Restore();
-    sSpawn.Restore();
+    RestoreAll();
     sTown = T_OFF;
     if (sEntry != nullptr && sEntry->IsActivated())
         sEntry->Disable();
@@ -194,7 +244,7 @@ void Finish(const char *text) {
 } // namespace
 
 // ゲームのスレッド。街を自由に動ける間、毎フレーム（Mission.cpp の FieldButton から）。true = このフレームの操作は終わり
-bool TownFieldStep(void) {
+bool TownFieldStep(u32 args) {
     if (sResetQuest) {
         sResetQuest = false;
         if (const u32 quest = Object(0x00804D30))
@@ -203,7 +253,7 @@ bool TownFieldStep(void) {
     if (sTown != T_ASKED)
         return false;
     sTown = T_STARTING;
-    if (Start())
+    if (Start(args))
         return true;
     sRefused = true;
     return false;
@@ -238,9 +288,8 @@ void TownDungeon(MenuEntry *entry) {
         error = "Town dungeon: still ending, wait";
     else if (GetBattleManager() != 0)
         error = "Town dungeon: use it in town";
-    else if (!InstallFieldHook() || (!sRelay.IsApplied() && !sRelay.Apply()) || !sSpawn.Apply() || !sNoTables.Apply()) {
-        sSpawn.Restore();
-        sNoTables.Restore();
+    else if (!InstallFieldHook() || !ApplyAll()) {
+        RestoreAll();
         error = "Town dungeon: the game code is different";
     }
     if (error != nullptr) {
@@ -248,8 +297,11 @@ void TownDungeon(MenuEntry *entry) {
         OSD::Notify(error);
         return;
     }
-    sFrames = sGone = sClock = sPoolCount = 0;
+    sFrames = sGone = sClock = 0;
+    sPoolCount = 0;
     sRefused = false;
+    sLeaving = false;
+    sClearTown = false;
     sTown = T_ASKED;
 }
 

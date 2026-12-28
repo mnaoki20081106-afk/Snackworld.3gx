@@ -199,7 +199,7 @@ static void InitMenu(PluginMenu &menu) {
     MenuFolder *other = new MenuFolder("その他のバトルコード");
     *other += new MenuEntry("グレイトポイントMAX", MaxGreatPoint, "深淵ダンジョンのみ有効");
     *other += new MenuEntry("街ダンジョン化", TownDungeon,
-                            "街でONにすると、その街がダンジョンになってモンスターが出る。\n"
+                            "街でONにすると、その場でダンジョンになってモンスターが出る。\n"
                             "OFFにするか、ゲームのメニューからリタイアすると街に戻る。\n"
                             "使う前にセーブしておく。通信中は使えない");
     *battle += other;

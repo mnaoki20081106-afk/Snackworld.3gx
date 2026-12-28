@@ -233,7 +233,7 @@ extern "C" void __attribute__((naked)) StoryHook(void) {
 
 // ゲームのスレッド。フィールドを操作できる間、毎フレーム呼ばれる
 u32 FieldButton(u32 ctx) {
-    if (TownFieldStep())                // 街ダンジョン化（Town.cpp）
+    if (TownFieldStep(ctx))             // 街ダンジョン化（Town.cpp）
         return 0;
     if (sStory == S_ASKED) {
         const u32 flags = Object(kFlagSlot), quests = Object(kQuestSlot);

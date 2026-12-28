@@ -81,7 +81,7 @@ void SpawnListMenu(MenuEntry *entry);   // 出現モンスター変更（Spawn.c
 std::vector<u32> CurrentSpawns();       // 今いるダンジョンの出現表の敵
 void TownDungeon(MenuEntry *entry);     // 街ダンジョン化（Town.cpp）
 void TownDungeonTick(void);             // 毎フレーム（メニューのコールバック）
-bool TownFieldStep(void);               // ゲームのスレッド。Mission.cpp の FieldButton から
+bool TownFieldStep(u32 args);           // ゲームのスレッド。Mission.cpp の FieldButton から
 bool InstallFieldHook(void);            // Mission.cpp
 void MaxCarbonara(MenuEntry *entry);
 void AutoRapid(MenuEntry *entry);
