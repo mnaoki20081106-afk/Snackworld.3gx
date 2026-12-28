@@ -163,6 +163,13 @@ static void InitMenu(PluginMenu &menu) {
     MenuFolder *treasure = new MenuFolder("お宝ハック");
     *treasure += MakePatchEntry("お宝チラ見せ", 0x005EAB80, {0xE25A0001});
     AddTreasureSlotEntries(treasure);
+    *treasure += WithOption(new MenuEntry("敵モンスター全員に持たせる", EnemyCarry, EnemyCarryMenu,
+                                          "敵が鍵か宝箱を背負って出てきて、倒すと落とす。物は歯車から。\n"
+                                          "ONにした後に出てくる敵から変わる"),
+                            "宝箱");
+    *treasure += WithOption(new MenuEntry("回避で宝箱生成", DodgeChest, DodgeChestMenu,
+                                          "ダンジョンで回避すると、その場所に宝箱が出る。種類は歯車から"),
+                            "宝箱");
     *battle += treasure;
 
     MenuFolder *map = new MenuFolder("地図関連コード");
