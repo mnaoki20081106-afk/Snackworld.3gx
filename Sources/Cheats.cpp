@@ -789,6 +789,10 @@ static CodePatch sCarryHook1(0x0061A460, {MakeBL(0x0061A460, 0x007923E8)});
 static CodePatch sCarryHook2(0x0042D4E0, {MakeBL(0x0042D4E0, 0x007923F0)});
 static CodePatch sCarryModel(0x004B4E74, {0xE5901008}); // 背負うモデルの表 0x808090 の 5 番（敵の宝箱）→ 2 番（魔王宝箱）
 static CodePatch sDodgeHook(0x004D1280, {MakeBL(0x004D1280, 0x007923F8)});
+// 魔王宝箱を開けた時の中身 0x4D69D8〜: ミッションの報酬 0x4ECD48() が 0 なら、普通の宝箱の選び方 0x4D6A5C へ（元は ID 0 のまま渡す）
+static CodePatch sMaouOpen(0x004D69D8, {MakeBL(0x004D69D8, 0x004ECD48), 0xE3500000 /* cmp r0,#0 */, 0x0A00001D /* beq 0x4D6A5C */,
+                                        0xE58D0048 /* str r0,[sp,#0x48] */, 0xE3A00001 /* mov r0,#1 */,
+                                        0xE5CD004D /* strb r0,[sp,#0x4d] */, 0xE5CD004C /* strb r0,[sp,#0x4c] */});
 static PatchSet  sCarrySet{&sCarryHook1};
 static PatchSet  sDodgeSet{&sDodgeHook};
 static bool      sCarryOn = false, sDodgeOn = false, sDodgeItemOn = false;
@@ -822,7 +826,12 @@ static void DodgeToggle(MenuEntry *entry, bool &on, u32 &flag) {
     PatchToggle(entry, sDodgeSet, on);
     flag = on;
 }
-void DodgeChest(MenuEntry *entry) { DodgeToggle(entry, sDodgeOn, sw_dodge_chest); }
+void DodgeChest(MenuEntry *entry) {
+    // OFF でも残す（ON の間に出した魔王宝箱を、後で開けた時のため）
+    if (IsSupportedBuild() && entry->IsActivated() && !sMaouOpen.IsApplied() && !sMaouOpen.Apply())
+        return;
+    DodgeToggle(entry, sDodgeOn, sw_dodge_chest);
+}
 void DodgeItem(MenuEntry *entry)  { DodgeToggle(entry, sDodgeItemOn, sw_dodge_item); }
 void DodgeChestMenu(MenuEntry *entry) {
     static const struct { const char *name; u32 type; } kTypes[] = {

@@ -99,10 +99,8 @@ sw_dodge_drop:
  ldr r0,[r0]
  cmp r0,#0
  beq 1f
- ldr r2,=sw_dodge_type
+ ldr r2,=sw_dodge_type          @ 魔王宝箱もゲーム（0x42D4DC）と同じくそのまま 2。報酬が無い時の中身は Cheats.cpp の sMaouOpen
  ldr r2,[r2]
- cmp r2,#2
- bleq chest_reward
  mov r0,#0
  vmov s0,r0
  ldr r0,=0xbf800000             @ -1 = すぐ出す
@@ -120,19 +118,79 @@ sw_dodge_drop:
 8: cmp r0,#0
  bx lr
 
+@ r0 = アイテム ID。落としてよい物なら ne。拾うだけの物（HP・JP の回復など。お金は残す）とドリンク・コロンは eq
+item_ok:
+ push {r4,lr}
+ mov r4,r0
+ ldr r12,=0x67a724              @ 拾うだけの物の行
+ blx r12
+ cmp r0,#0
+ beq 1f
+ ldr r0,[r0,#0x18]              @ 1 = お金
+ cmp r0,#1
+ moveq r0,#1
+ movne r0,#0
+ b 2f
+1: mov r0,r4
+ ldr r12,=0x679458              @ マスター
+ blx r12
+ cmp r0,#0
+ beq 2f
+ ldrb r0,[r0,#0xc]              @ 種類。0x32 = ドリンク・コロン
+ subs r0,r0,#0x32
+2: cmp r0,#0
+ pop {r4,pc}
+
+@ 普通の宝箱の中身 0x4D6A8C と同じ選び方。r8 = 作業場所（0x18 バイト）。戻り r0 = アイテム ID（0 = 無し）
+chest_item:
+ push {r4,lr}
+ sub sp,sp,#8
+ add r4,r8,#8
+ mov r1,#0
+ mov r0,r4
+ ldr r12,=0x6a7f50              @ 乱数のシード
+ blx r12
+ mov r0,#0
+ ldr r12,=0x1190a4
+ blx r12
+ mov r1,r0
+ mov r0,r4
+ ldr r12,=0x6a7f50
+ blx r12
+ mov r0,r4
+ ldr r12,=0x6a8054
+ blx r12
+ mov r3,#0
+ str r3,[r8]
+ str r3,[sp]
+ str r3,[sp,#4]
+ mov r2,#0
+ mov r1,r4
+ mov r0,r8
+ ldr r12,=0x4ed0f0
+ blx r12
+ ldr r0,[r8]
+ add sp,sp,#8
+ pop {r4,pc}
+
 @ 壺を壊した時 0x42E8A0 と同じ: その場所の表から 1 つ選んで落とす。r5 = 戦闘、呼び出し元の sp = 上の入れ物
+@ 落としてよい物（item_ok）が出るまで選び直す。32 回で出なければ、普通の宝箱の中身から選ぶ
 drop_item:
  push {r4,r8,r9,lr}
  add r8,sp,#0x10
- mov r4,#32
-2: ldr r12,=0x4f1430             @ アイテムを選ぶ（0 = 無し。その時は選び直す）
+ mov r4,#64
+2: cmp r4,#32
+ ldrhi r12,=0x4f1430            @ 場所の表から選ぶ（0 = 無し）
+ ldrls r12,=chest_item
  blx r12
  movs r7,r0
+ blne item_ok
  bne 3f
  subs r4,r4,#1
  bne 2b
  pop {r4,r8,r9,pc}
-3: ldr r12,=0x67a724             @ アイテムの行（無ければ武器・服など）
+3: mov r0,r7
+ ldr r12,=0x67a724             @ アイテムの行（無ければ武器・服など）
  blx r12
  mov r6,r0
  add r9,r5,#0x83000
