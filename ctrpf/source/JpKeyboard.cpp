@@ -36,6 +36,8 @@ namespace CTRPluginFramework
 
     // 同じキーを続けてタップすると次の文字にするか（あ→い→う）。本体が設定する。無ければフリックのみ
     bool (*JpFlickTapCycle)(void) = nullptr;
+    // 何ドット動かしたらフリックにするか。本体が設定する
+    int JpFlickDistance = 12;
 
     namespace
     {
@@ -475,7 +477,7 @@ namespace CTRPluginFramework
         void _MoveFlick(int x, int y)
         {
             const int dx = x - _flickX, dy = y - _flickY, ax = std::abs(dx), ay = std::abs(dy);
-            _flickDir = ax < 12 && ay < 12 ? 0 : ax >= ay ? (dx < 0 ? 1 : 3) : (dy < 0 ? 2 : 4);
+            _flickDir = ax < JpFlickDistance && ay < JpFlickDistance ? 0 : ax >= ay ? (dx < 0 ? 1 : 3) : (dy < 0 ? 2 : 4);
         }
 
         void _CancelFlick(void)

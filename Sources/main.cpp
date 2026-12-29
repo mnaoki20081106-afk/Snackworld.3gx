@@ -3,6 +3,7 @@
 #include <CTRPluginFramework.hpp>
 
 #include "Cheats.hpp"
+#include "KeyboardSettings.hpp"
 #include "CtrpfData.hpp"
 #include "ThemeColors.hpp"
 #include "Game.hpp"
@@ -25,7 +26,6 @@ static constexpr int VerPart(const char *v, int idx)
 
 namespace CTRPluginFramework {
 using namespace SW;
-extern bool (*JpFlickTapCycle)(void);   // ctrpf/source/JpKeyboard.cpp
 
 // This function is called before main and before the game starts
 void PatchProcess(FwkSettings &settings) {}
@@ -293,12 +293,7 @@ static void InitMenu(PluginMenu &menu) {
     *settings += bossKeep;
     *settings += new MenuEntry("3gxを更新", nullptr, Updater::Run,
                                std::string("GitHub から最新版（と変換辞書）を取得して差し替える\n今のバージョン: ") + PLUGIN_VERSION);
-    static MenuEntry *flickTap = new MenuEntry("フリック入力: タップでも切り替え", [](MenuEntry *) {},
-        "文字入力のかなのキーを、続けてタップしたときの動き。\n"
-        "OFF: 「あ」を2回タップすると「ああ」（フリックのみ）\n"
-        "ON: 「あ」を2回タップすると「い」（1秒ほど待つと同じ文字を続けられる）");
-    *settings += flickTap;
-    JpFlickTapCycle = [] { return flickTap->IsActivated(); };
+    *settings += MakeKeyboardFolder();
     *settings += MakeThemeFolder();       // 必ず最後に作る（CtrpfData の「並びの指紋」に入れていないため）
     menu += settings;
     menu.Callback(BossKillTick);
