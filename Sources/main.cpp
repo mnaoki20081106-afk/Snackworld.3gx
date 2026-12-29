@@ -205,9 +205,12 @@ static void InitMenu(PluginMenu &menu) {
     *battle += other;
     menu += battle;
 
-    // ===== ジャラ =====
+    // ===== アイテム・スナック =====
+    MenuFolder *bag = new MenuFolder("アイテム・スナック");
+    *bag += sw::CreateEditorEntry();
+
+    // ---- ジャラ ----
     MenuFolder *jara = new MenuFolder("ジャラ");
-    *jara += sw::CreateJaraEditorEntry();
     *jara += sw::CreateBulkJaraEntry("全ジャラ変更", 0);
     *jara += sw::CreateBulkJaraEntry("全ジャラレベル変更", 1);
     *jara += sw::CreateBulkJaraEntry("全ジャラ技変更", 2);
@@ -218,11 +221,10 @@ static void InitMenu(PluginMenu &menu) {
     *getJara += CreateGetJaraEntry();
     *getJara += CreateGetAllJaraEntry();
     *jara += getJara;
-    menu += jara;
+    *bag += jara;
 
-    // ===== スナック =====
+    // ---- スナック ----
     MenuFolder *snack = new MenuFolder("スナック");
-    *snack += sw::CreateSnackEditorEntry();
     *snack += new MenuEntry("全スナックステータス9999", nullptr, SnackStatusMenu, "0ー9999で入力");
     *snack += sw::CreateBulkSnackEntry("全スナック変更", 0);
     *snack += sw::CreateBulkSnackEntry("全スナックキズナ変更", 1);
@@ -234,22 +236,22 @@ static void InitMenu(PluginMenu &menu) {
     *getSnack += CreateGetSnackEntry();
     *getSnack += CreateGetAllSnackEntry();
     *snack += getSnack;
-    menu += snack;
+    *bag += snack;
 
-    // ===== ファッション =====
+    // ---- ファッション ----
     MenuFolder *wear = new MenuFolder("ファッション");
-    *wear += sw::CreateFashionEditorEntry();
     *wear += sw::CreateBulkFashionLevelEntry();
     MenuFolder *getWear = new MenuFolder("強制入手");
     *getWear += CreateGetFashionEntry();
     *getWear += CreateGetAllFashionEntry();
     *wear += getWear;
-    menu += wear;
+    *bag += wear;
 
-    // ===== アイテム =====
+    // ---- アイテム ----
     MenuFolder *item = new MenuFolder("アイテム");
     AddItemEntries(item);
-    menu += item;
+    *bag += item;
+    menu += bag;
 
     // ===== プレイヤー =====
     menu += CreatePlayerFolder();
@@ -307,7 +309,7 @@ int main(void) {
                                       std::string("スナックワールド (JP) 更新データ v5 用\nバージョン: ") + PLUGIN_VERSION +
                                           "\nhttps://github.com/mnaoki20081106-afk/Snackworld.3gx");
     menu->SynchronizeWithFrame(true);
-    menu->OnNewFrame = [](Time) { sw::SyncEditorHotkeys(); ThemeTick(); };   // メニューでホットキーを変えたら、もう片方のエディターも同じに
+    menu->OnNewFrame = [](Time) { ThemeTick(); };
     menu->ShowWelcomeMessage(false);
 
     if (!IsSupportedBuild())
