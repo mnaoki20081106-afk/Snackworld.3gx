@@ -113,6 +113,8 @@
 {12, kItem, 0x68670B99}, {12, kItem, 0xF6E42617}, {12, kItem, 0x52F4ADFF}, {12, kItem, 0xA9B40022},
 {12, kSnack, 0x490F6B81}, {12, kSnack, 0x52A03D0B}, {12, kSnack, 0xCACA46DE}, {12, kSnack, 0xC94E1ECB}, {12, kSnack, 0xE40F0BD6},
 {12, kSnack, 0x6C64345D},
+{12, kFlag, 0xB1602EAD},
+{12, kItem, 0x14D295EB},
 {13, kFlag, 0x8066BAF4}, {13, kFlag, 0xB250D876}, {13, kFlag, 0xE40A7FF0}, {13, kFlag, 0x83E26E9A}, {13, kFlag, 0xB1D40C18},
 {13, kFlag, 0x6B1A8006}, {13, kFlag, 0xE78EAB9E}, {13, kFlag, 0xD5B8C91C}, {13, kFlag, 0x90204727}, {13, kFlag, 0x7B65D5A2},
 {13, kFlag, 0x86AD781F}, {13, kFlag, 0x876F1228}, {13, kFlag, 0xFA18E66D}, {13, kFlag, 0x8EADCB4E}, {13, kFlag, 0x84EBC646},

@@ -281,24 +281,49 @@ void AllMissionsClear(MenuEntry *entry) {
     OSD::Notify(Utils::Format("Missions cleared: %u", done));
 }
 
-void StorySkip(MenuEntry *entry) {
-    if (!RunOnce(entry))
-        return;
+// 始められない時は理由。始められるなら nullptr（フックも入れる）
+const char *StoryNotReady(void) {
     const u32 phase = Object(kPhaseSlot);
     u16 chapter = 0;
-    if (Object(kFlagSlot) == 0 || Object(kQuestSlot) == 0 || phase == 0 || !Process::Read16(phase + 4, chapter) || chapter == 0) {
-        OSD::Notify("Story: load your save first");
-        return;
-    }
+    if (Object(kFlagSlot) == 0 || Object(kQuestSlot) == 0 || phase == 0 || !Process::Read16(phase + 4, chapter) || chapter == 0)
+        return "セーブを読み込んでから使ってください";
     if (sStory != S_IDLE)
-        return;
-    if (!InstallStory()) {
-        OSD::Notify("Story: the game code is different");
-        return;
-    }
-    sStory = S_ASKED;
-    OSD::Notify("Story skip: opening the save screen (use in town)");
+        return "もう実行中です。\nメニューを閉じて、町で待ってください";
+    return InstallStory() ? nullptr : "ゲームのコードが想定と違うので使えません";
 }
+
+static bool StoryHas(const StoryRow &r) {
+    return r.chapter <= kLastChapter ||
+           (reinterpret_cast<u32 (*)(void)>(0x003F0B84)() & (1u << (r.chapter - kLastChapter - 1))) != 0;
+}
+
+// 話でもらう物なら、もらう時の色の番号（仲間のほかは 0）。違えば -1
+int StoryVariant(u32 id) {
+    for (const StoryRow &r : kStoryTable)
+        if (r.op >= kItem && r.id == id && StoryHas(r))
+            return r.op > kSnack ? r.op - kSnack : 0;
+    return -1;
+}
+
+// 下の 2 つはメニューから（ゲームが止まっている間）呼ぶ。
+// 持ち物の上限（0x6E5268）を上げるフラグだけ、全部入手より先に立てる
+void StoryRaiseLimits(void) {
+    for (const StoryRow &r : kStoryTable)
+        if (r.op == kFlag && (r.id == 0xB1602EAD || r.id == 0x28697F17) && StoryHas(r))
+            SetFlag(r.id);
+}
+
+// 話でもらう物で、まだ無い物を渡す。渡せなかった数。
+// スナペディアより先: 入手の記録が付くと StoryGiveItem が渡さなくなる
+u32 StoryGiveAll(void) {
+    u32 left = 0;
+    for (const StoryRow &r : kStoryTable)
+        if (r.op >= kItem && StoryHas(r))
+            left += r.op == kItem ? !StoryGiveItem(r.id) : !StoryGiveSnack(r.id, r.op - kSnack);
+    return left;
+}
+
+void StoryStart(void) { sStory = S_ASKED; }
 
 void StorySkipTick(void) {
     if (sWritten) {

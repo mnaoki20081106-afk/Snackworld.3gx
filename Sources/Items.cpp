@@ -212,6 +212,24 @@ u32 AddMissing(u32 cat, u32 table, u32 stride, bool key, Add add) {
     return made;
 }
 
+// 全アイテム・全素材を count 個にする。made = 新しく作った種類（アイテム、素材）
+void MakeAllItems(u32 inv, u32 db, u32 count, u32 (&made)[2]) {
+    for (u32 k = 0; k < 2; ++k) {   // 0 = 消費（db+0x98）、1 = 素材（db+0xB4）
+        const u32 cat = inv + 4 + k * 0x2C;
+        made[k] = AddMissing(cat, db + 0x98 + k * 0x1C, 0x28, false, [&](u32 id) { return GameAdd(cat, id, 1) != 0; });
+        WriteCounts(k, count);
+    }
+}
+
+u32 MakeAllKeyItems(u32 inv, u32 db) {
+    const u32 cat = inv + 4 + 6 * 0x2C;
+    return AddMissing(cat, db + 0xD0, 0x24, true, [&](u32 id) {
+        for (u32 b : kUnusedKeyItems)
+            if (b == id) return false;
+        return GameAddCat(cat, 6, id, 1, 0) != 0;
+    });
+}
+
 void GetAllItems(MenuEntry *e) {
     if (!IsSupportedBuild()) return;
     static u32 sCount = item::CountMax;
@@ -220,11 +238,7 @@ void GetAllItems(MenuEntry *e) {
     if (!AskNumber("全アイテム・全素材をいくつにするか", item::CountMax, sCount)) return;
     if (sCount == 0) sCount = 1;
     u32 made[2];
-    for (u32 k = 0; k < 2; ++k) {   // 0 = 消費（db+0x98）、1 = 素材（db+0xB4）
-        const u32 cat = inv + 4 + k * 0x2C;
-        made[k] = AddMissing(cat, db + 0x98 + k * 0x1C, 0x28, false, [&](u32 id) { return GameAdd(cat, id, 1) != 0; });
-        WriteCounts(k, sCount);
-    }
+    MakeAllItems(inv, db, sCount, made);
     SetEntrySuffix(e, std::to_string(sCount) + "個");
     MessageBox(Utils::Format("新しく入手: アイテム %u 種類・素材 %u 種類\n全部 %u にしました",
                              (unsigned)made[0], (unsigned)made[1], (unsigned)sCount))();
@@ -234,12 +248,7 @@ void GetAllKeyItems(MenuEntry *) {
     if (!IsSupportedBuild()) return;
     u32 inv = 0, db = 0;
     if (!ReadBag(inv, db)) { MessageBox("セーブを読み込んでから使ってください")(); return; }
-    const u32 cat = inv + 4 + 6 * 0x2C;
-    const u32 made = AddMissing(cat, db + 0xD0, 0x24, true, [&](u32 id) {
-        for (u32 b : kUnusedKeyItems)
-            if (b == id) return false;
-        return GameAddCat(cat, 6, id, 1, 0) != 0;
-    });
+    const u32 made = MakeAllKeyItems(inv, db);
     MessageBox(Utils::Format("新しく入手: だいじなもの %u 種類", (unsigned)made))();
 }
 
@@ -436,6 +445,24 @@ void ReportAll(const std::string &what, u32 made, u32 total, u32 failed) {
     MessageBox(t + "\n\n日記を書いて、セーブしてください")();
 }
 
+// 1 つずつ渡してジャラレベルを level にする。made = 渡した数、failed = レベルを書けなかった数
+void MakeJara(sw::JaraAccess &acc, const std::vector<sw::GetItem> &ids, u32 level, u32 &made, u32 &failed) {
+    for (const sw::GetItem &g : ids) {
+        const u32 id = g.id;
+        if (!HeapFree()) break;
+        if (GameCanGet(id, 1) == 0) continue;
+        const u32 h = GameGetItem(id, 1);
+        if (h == 0) continue;
+        ++made;
+        sw::JaraSlot s;
+        if (!acc.Read(h & 0xFFF, s)) { ++failed; continue; }
+        const sw::JaraRecord base = s.rec;
+        s.rec.SetLevel(level);
+        if (s.rec.Limit() < sw::LimitNeededFor(level)) s.rec.SetLimit(sw::LimitNeededFor(level));
+        if (!acc.Write(s, base)) ++failed;
+    }
+}
+
 void RunAllJara() {
     u32 inv = 0, db = 0;
     sw::JaraAccess acc;
@@ -447,22 +474,31 @@ void RunAllJara() {
     const u32 limit = GameLimit(inv, sw::inv::CatJara);
     if (!AskGet("全ジャラ入手", "ジャラ", ids, {{"", (u32)ids.size(), limit > owned ? limit - owned : 0}}, "jara_icons.bin", 44)) return;
     u32 made = 0, failed = 0;
+    MakeJara(acc, ids, sGetLevel, made, failed);
+    if (made == 0) { MessageBox("入手できませんでした。\nもう一度実行してください")(); return; }
+    ReportAll("ジャラ", made, ids.size(), failed);
+}
+
+// 1 体ずつ渡してきずなを hearts（ハート半分 = 1）にする。story = 話でもらう仲間は、その時と同じ色にする
+void MakeSnack(sw::SnackAccess &acc, u32 party, const std::vector<sw::GetItem> &ids, u32 hearts, u32 &made, u32 &failed, bool story = false) {
+    const u32 points = hearts * sw::snack::PointsPerHalfHeart;
+    u32 stage = 0;
+    while (stage < 2 && sw::KizunaCapFor(stage) < points) ++stage;     // このきずなに要る限界突破
     for (const sw::GetItem &g : ids) {
         const u32 id = g.id;
         if (!HeapFree()) break;
-        if (GameCanGet(id, 1) == 0) continue;
-        const u32 h = GameGetItem(id, 1);
+        SnackOpt opt;
+        if (story) opt.variant = std::max(0, StoryVariant(id));
+        if (GameGroupFull(party + 0xEC, opt.group, 0, 0, 0) != 0) break;
+        const u32 h = GameCanBe(id, SnackCat) != 0 ? GameGetSnack(SnackCat, id, &opt) : GetBossSnack(id, &opt);
         if (h == 0) continue;
         ++made;
-        sw::JaraSlot s;
+        sw::SnackSlot s;
         if (!acc.Read(h & 0xFFF, s)) { ++failed; continue; }
-        const sw::JaraRecord base = s.rec;
-        s.rec.SetLevel(sGetLevel);
-        if (s.rec.Limit() < sw::LimitNeededFor(sGetLevel)) s.rec.SetLimit(sw::LimitNeededFor(sGetLevel));
-        if (!acc.Write(s, base)) ++failed;
+        if (s.rec.Limit() < stage) s.rec.SetLimit(stage);
+        s.rec.SetKizuna(points);
+        if (!acc.Write(s)) ++failed;
     }
-    if (made == 0) { MessageBox("入手できませんでした。\nもう一度実行してください")(); return; }
-    ReportAll("ジャラ", made, ids.size(), failed);
 }
 
 void RunAllSnack() {
@@ -488,23 +524,8 @@ void RunAllSnack() {
     u32 room = 0;
     while (room < 400 && GameGroupFull(party + 0xEC, 1, room, 0, 0) == 0) ++room;   // 一覧は 319 枠
     if (!AskGet("全スナック入手", "スナック", ids, {{"", (u32)ids.size(), room}}, "snack_faces.bin", 32)) return;
-    const u32 points = sGetHearts * sw::snack::PointsPerHalfHeart;
-    u32 stage = 0, made = 0, failed = 0;
-    while (stage < 2 && sw::KizunaCapFor(stage) < points) ++stage;     // このきずなに要る限界突破
-    for (const sw::GetItem &g : ids) {
-        const u32 id = g.id;
-        if (!HeapFree()) break;
-        SnackOpt opt;
-        if (GameGroupFull(party + 0xEC, opt.group, 0, 0, 0) != 0) break;
-        const u32 h = GameCanBe(id, SnackCat) != 0 ? GameGetSnack(SnackCat, id, &opt) : GetBossSnack(id, &opt);
-        if (h == 0) continue;
-        ++made;
-        sw::SnackSlot s;
-        if (!acc.Read(h & 0xFFF, s)) { ++failed; continue; }
-        if (s.rec.Limit() < stage) s.rec.SetLimit(stage);
-        s.rec.SetKizuna(points);
-        if (!acc.Write(s)) ++failed;
-    }
+    u32 made = 0, failed = 0;
+    MakeSnack(acc, party, ids, sGetHearts, made, failed);
     if (made == 0) { MessageBox("入手できませんでした。\nもう一度実行してください")(); return; }
     ReportAll("スナック", made, ids.size(), failed);
 }
@@ -554,42 +575,32 @@ void GetFashion(MenuEntry *) {
     }
 }
 
-void RunAllFashion() {
+// 持っていない防具。空きは部位ごとに別
+bool ListMissingFashion(const sw::FashionAccess &acc, u32 inv, std::vector<sw::GetItem> &ids, std::vector<sw::GetRoom> &rooms) {
     namespace fa = sw::fashion;
     static const char *const kParts[] = {"あたま", "からだ", "アクセサリー"};
-    u32 inv = 0, db = 0;
-    sw::FashionAccess acc;
-    if (!ReadBag(inv, db) || !acc.Refresh()) { MessageBox("セーブを読み込んでから使ってください")(); return; }
-
-    // 空きは部位ごとに別
-    std::vector<sw::GetItem> ids;
-    std::vector<sw::GetRoom> rooms;
-    {
-        sw::Table t;
-        std::vector<sw::MasterRec> master;
-        std::vector<sw::FashionSlot> owned;
-        if (!t.Load(std::string(kTableDir) + "fashion.csv") || !acc.ListMaster(master) || !acc.ListOwned(owned)) {
-            MessageBox("防具を読めません\n「3gxを更新」で入れ直してください")();
-            return;
+    sw::Table t;
+    std::vector<sw::MasterRec> master;
+    std::vector<sw::FashionSlot> owned;
+    if (!t.Load(std::string(kTableDir) + "fashion.csv") || !acc.ListMaster(master) || !acc.ListOwned(owned)) return false;
+    std::vector<u32> have;
+    for (const sw::FashionSlot &s : owned) have.push_back(s.id);
+    for (u32 cat = fa::CatFirst; cat <= fa::CatLast; ++cat) {
+        const size_t first = ids.size();
+        for (const sw::MasterRec &m : master) {
+            const sw::TableEntry *e = t.Find(m.id);
+            if (fa::CatOfType(m.type) == cat && e != nullptr && !Has(have, m.id)) ids.push_back({m.id, sw::ExtraInt(e, 0), e->name});
         }
-        std::vector<u32> have;
-        for (const sw::FashionSlot &s : owned) have.push_back(s.id);
-        for (u32 cat = fa::CatFirst; cat <= fa::CatLast; ++cat) {
-            const size_t first = ids.size();
-            for (const sw::MasterRec &m : master) {
-                const sw::TableEntry *e = t.Find(m.id);
-                if (fa::CatOfType(m.type) == cat && e != nullptr && !Has(have, m.id)) ids.push_back({m.id, sw::ExtraInt(e, 0), e->name});
-            }
-            u32 used = 0;
-            Process::Read32(inv + 4 + cat * 0x2C + 0xC, used);
-            const u32 limit = GameLimit(inv, cat);
-            if (ids.size() > first) rooms.push_back({kParts[cat - fa::CatFirst], (u32)(ids.size() - first), limit > used ? limit - used : 0});
-        }
+        u32 used = 0;
+        Process::Read32(inv + 4 + cat * 0x2C + 0xC, used);
+        const u32 limit = GameLimit(inv, cat);
+        if (ids.size() > first) rooms.push_back({kParts[cat - fa::CatFirst], (u32)(ids.size() - first), limit > used ? limit - used : 0});
     }
     sw::SortByRare(ids);
-    if (!AskGet("全装備入手", "防具", ids, rooms, "fashion_icons.bin", 44)) return;
+    return true;
+}
 
-    u32 made = 0, failed = 0;
+void MakeFashion(sw::FashionAccess &acc, const std::vector<sw::GetItem> &ids, u32 level, u32 &made, u32 &failed) {
     for (const sw::GetItem &g : ids) {
         const u32 id = g.id;
         if (!HeapFree()) break;
@@ -600,9 +611,23 @@ void RunAllFashion() {
         sw::FashionSlot s;
         if (!acc.ReadHandle(h, s)) { ++failed; continue; }
         const sw::FashionSlot base = s;
-        s.SetLevel(sFashionLevel);
+        s.SetLevel(level);
         if (!acc.Write(s, base)) ++failed;
     }
+}
+
+void RunAllFashion() {
+    u32 inv = 0, db = 0;
+    sw::FashionAccess acc;
+    if (!ReadBag(inv, db) || !acc.Refresh()) { MessageBox("セーブを読み込んでから使ってください")(); return; }
+
+    std::vector<sw::GetItem> ids;
+    std::vector<sw::GetRoom> rooms;
+    if (!ListMissingFashion(acc, inv, ids, rooms)) { MessageBox("防具を読めません\n「3gxを更新」で入れ直してください")(); return; }
+    if (!AskGet("全装備入手", "防具", ids, rooms, "fashion_icons.bin", 44)) return;
+
+    u32 made = 0, failed = 0;
+    MakeFashion(acc, ids, sFashionLevel, made, failed);
     if (made == 0) { MessageBox("入手できませんでした。\nもう一度実行してください")(); return; }
     ReportAll("防具", made, ids.size(), failed);
 }
@@ -776,6 +801,50 @@ void AddItemEntries(CTRPluginFramework::MenuFolder *f) {
     *get += new MenuEntry("全アイテム・全素材入手", nullptr, GetAllItems, "持っていない物も全部入手する。いくつにするかは実行するときに入力");
     *get += new MenuEntry("だいじなもの全部入手", nullptr, GetAllKeyItems, "持っていない物を1つずつ入手する。没データは入れない");
     *f += get;
+}
+
+// ---- ストーリースキップの画面（StoryMenu.cpp）から。確認は出さない ----
+bool BagReady() {
+    u32 inv = 0, db = 0;
+    return ReadBag(inv, db) && ReadObj(SnackGlobal) && ReadObj(PartyGlobal) && ReadObj(CharaGlobal) && HeapFree();
+}
+
+GiveResult GiveAll(GiveKind kind, u32 value) {
+    GiveResult r;
+    u32 inv = 0, db = 0;
+    if (!ReadBag(inv, db)) return r;
+    if (kind == GiveKind::Item) {
+        u32 made[2];
+        MakeAllItems(inv, db, value, made);
+        r.made = r.total = made[0] + made[1] + MakeAllKeyItems(inv, db);
+        r.ok = true;
+        return r;
+    }
+    std::vector<sw::GetItem> ids;
+    // 空きが足りない時に話の物が漏れないよう、先に渡す
+    const auto storyFirst = [&ids] { std::stable_partition(ids.begin(), ids.end(), [](const sw::GetItem &g) { return StoryVariant(g.id) >= 0; }); };
+    if (kind == GiveKind::Jara) {
+        sw::JaraAccess acc;
+        if (!acc.Refresh() || !ListMissingJara(acc, ids)) return r;
+        storyFirst();
+        MakeJara(acc, ids, value, r.made, r.failed);
+    } else if (kind == GiveKind::Snack) {
+        sw::SnackAccess acc;
+        std::vector<u32> bosses;
+        if (!acc.Refresh() || !ListMissingSnack(acc, ids, bosses)) return r;
+        ids.erase(std::remove_if(ids.begin(), ids.end(), [&](const sw::GetItem &g) { return Has(bosses, g.id); }), ids.end());   // ボスは入れない
+        storyFirst();
+        MakeSnack(acc, ReadObj(PartyGlobal), ids, value, r.made, r.failed, true);
+    } else {
+        sw::FashionAccess acc;
+        std::vector<sw::GetRoom> rooms;
+        if (!acc.Refresh() || !ListMissingFashion(acc, inv, ids, rooms)) return r;
+        storyFirst();
+        MakeFashion(acc, ids, value, r.made, r.failed);
+    }
+    r.ok = true;
+    r.total = ids.size();
+    return r;
 }
 
 // 「ジャラ」「スナック」フォルダの歯車（⚙️）の項目

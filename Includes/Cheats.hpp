@@ -67,7 +67,16 @@ void SnackStatusMenu(MenuEntry *entry);
 void BossScaleFix(MenuEntry *entry);
 bool RunOnce(MenuEntry *entry);   // 一度だけ実行する項目。押された時に true
 void AllMissionsClear(MenuEntry *entry);
-void StorySkip(MenuEntry *entry);
+void StorySkipMenu(MenuEntry *entry);   // 画面（StoryMenu.cpp）
+const char *StoryNotReady(void);        // Mission.cpp。nullptr = 始められる
+int StoryVariant(u32 id);
+void StoryRaiseLimits(void);
+u32 StoryGiveAll(void);
+void StoryStart(void);
+enum class GiveKind { Item, Snack, Jara, Fashion };
+struct GiveResult { bool ok = false; u32 total = 0, made = 0, failed = 0; };
+bool BagReady(void);                    // Items.cpp
+GiveResult GiveAll(GiveKind kind, u32 value);   // 持っていない物を全部。value = 個数 / きずな（ハート半分 = 1）/ レベル
 void StorySkipTick(void);  // 毎フレーム（メニューのコールバック）
 bool StoryGiveItem(u32 id);     // ストーリースキップ用（Items.cpp）。持っていなければ渡す。ゲームのスレッドで
 bool StoryGiveSnack(u32 id, u32 variant);

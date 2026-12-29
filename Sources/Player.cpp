@@ -132,63 +132,83 @@ void CommentMenu(MenuEntry *) {
 }
 
 // ---- レベル ----
+bool SetLevel(u32 lv) {
+    const u32 o = PlayerObj();
+    if (!o || !Obj(PageGlobal) || !Obj(HumanGlobal)) return false;
+    Process::Write32(o + 0x1C, 0);                 // 今のレベルの中の経験値。残すと新しいレベルの必要量を超えることがある
+    Call<void>(0x003DA5B8, o, lv);                 // HP などの計算と、編成の写しまでやる
+    Call<void>(0x00462728);                        // なかよしブックの写し
+    return R8(o + 0x0E) == lv;
+}
+
 void LevelMenu(MenuEntry *e) {
     static u32 sLv = 200;
-    u32 o = PlayerObj();
-    if (!o) return Say(kNoSave);
+    if (!PlayerObj()) return Say(kNoSave);
     if (GetBattleManager()) return Say("ダンジョンの外で使ってください");
     if (!Obj(PageGlobal) || !Obj(HumanGlobal) || !HeapFree()) return Say("ゲームが処理中でした。もう一度実行してください");
     if (!Ask("プレイヤーLv", 1, 200, sLv)) return;
-    Process::Write32(o + 0x1C, 0);                 // 今のレベルの中の経験値。残すと新しいレベルの必要量を超えることがある
-    Call<void>(0x003DA5B8, o, sLv);                // HP などの計算と、編成の写しまでやる
-    Call<void>(0x00462728);                        // なかよしブックの写し
-    if (R8(o + 0x0E) != sLv) return Say("変更できませんでした");
+    if (!SetLevel(sLv)) return Say("変更できませんでした");
     SetEntrySuffix(e, Cyan(std::to_string(sLv)));
     Say("プレイヤーLvを " + std::to_string(sLv) + " にしました");
 }
 
 // ---- Tランク ----
-void TRankMenu(MenuEntry *e) {
-    static u32 sRank = 999;
+bool SetTRank(u32 rank) {
     const u32 r = Page();
-    if (!r) return Say(kNoSave);
-    if (GetBattleManager()) return Say("ダンジョンの外で使ってください");
-    if (!Ask("Tランク", 0, 999, sRank)) return;
+    if (!r) return false;
     Process::Write16(r + 0x20DA, 0);               // ランクの中のポイント
     Process::Write8(r + 0x47, 0);                  // ゲージ
-    Call<void>(0x0045F700, sRank);
-    if (R16(r + 0x3E) != sRank) return Say("変更できませんでした");
+    Call<void>(0x0045F700, rank);
+    return R16(r + 0x3E) == rank;
+}
+
+void TRankMenu(MenuEntry *e) {
+    static u32 sRank = 999;
+    if (!Page()) return Say(kNoSave);
+    if (GetBattleManager()) return Say("ダンジョンの外で使ってください");
+    if (!Ask("Tランク", 0, 999, sRank)) return;
+    if (!SetTRank(sRank)) return Say("変更できませんでした");
     SetEntrySuffix(e, Cyan(std::to_string(sRank)));
     Say("Tランクを " + std::to_string(sRank) + " にしました");
 }
 
 // ---- 人間性（7 項目とも同じレベルにする） ----
-void HumanityMenu(MenuEntry *e) {
-    static u32 sLv = 5;
+// 変わった項目の数（7 = 全部）。表が想定と違えば -1 で、何も変えない
+int SetHumanity(u32 lv) {
     const u32 o = PlayerObj(), p = Obj(HumanGlobal);
-    if (!o || !p) return Say(kNoSave);
-    if (GetBattleManager()) return Say("ダンジョンの外で使ってください");
-    if (!HeapFree()) return Say("ゲームが処理中でした。もう一度実行してください");
-    if (!Ask("全人間性レベル", 0, 5, sLv)) return;
+    if (!o || !p) return -1;
     // レベル L に要るポイント = 表の 0〜L 行目の +1 の合計
     const u32 rows = R16(p + 0x8C), t = R32(p + 0x90), cap = R8(p + 0x94);
     u32 pts = 0;
-    if (HeapPtr(t) && rows > sLv)
-        for (u32 i = 0; i <= sLv; ++i) pts += R8(t + i * 0x20 + 1);
-    if (!HeapPtr(t) || rows <= sLv || pts > cap) return Say("人間性の表が想定と違うので、何も変えていません");
+    if (HeapPtr(t) && rows > lv)
+        for (u32 i = 0; i <= lv; ++i) pts += R8(t + i * 0x20 + 1);
+    if (!HeapPtr(t) || rows <= lv || pts > cap) return -1;
     for (u32 i = 0; i < 7; ++i) Call<void>(0x003D9FF4, o, i, pts);
-    u32 used = 0, ok = 0;
+    u32 used = 0;
+    int ok = 0;
     for (u32 i = 0; i < 6; ++i) used += R8(o + 0x14 + i);   // 残りポイントの上限には先頭の 6 項目だけが入る
     const u32 room = cap * 6 > used ? cap * 6 - used : 0;
     if (R16(o + 0x24) > room) Process::Write16(o + 0x24, static_cast<u16>(room));
     const u32 h = Call<u32>(0x00166A20);
-    for (u32 i = 0; i < 7; ++i) ok += (Call<u32>(0x003DBADC, h, i) & 0xFF) == sLv;
+    for (u32 i = 0; i < 7; ++i) ok += (Call<u32>(0x003DBADC, h, i) & 0xFF) == lv;
+    return ok;
+}
+
+void HumanityMenu(MenuEntry *e) {
+    static u32 sLv = 5;
+    if (!PlayerObj() || !Obj(HumanGlobal)) return Say(kNoSave);
+    if (GetBattleManager()) return Say("ダンジョンの外で使ってください");
+    if (!HeapFree()) return Say("ゲームが処理中でした。もう一度実行してください");
+    if (!Ask("全人間性レベル", 0, 5, sLv)) return;
+    const int ok = SetHumanity(sLv);
+    if (ok < 0) return Say("人間性の表が想定と違うので、何も変えていません");
     SetEntrySuffix(e, Cyan(std::to_string(sLv)));
     Say(ok == 7 ? "7項目の人間性レベルを " + std::to_string(sLv) + " にしました"
                 : Utils::Format("7項目のうち %u 項目を変更しました", (unsigned)ok));
 }
 
 // ---- なかよしブックの数（ON の間、書き続ける） ----
+constexpr u32 kPassed = 0x54, kCleared = 0x40, kLiked = 0x42;
 struct CountArg {
     u32 off;            // ページ管理からの位置（u16）
     u32 value;
@@ -278,7 +298,9 @@ template <class F> bool EachItem(u32 im, F fn) {
     return true;
 }
 
-std::string RegisterSnapedia() {
+// 出す文を返す。done = 全部登録できた
+std::string RegisterSnapedia(bool &done) {
+    done = false;
     const u32 r = Page(), fm = Obj(FlagGlobal), cb = Obj(CharaGlobal), im = Obj(ItemGlobal);
     if (!r || !fm || !cb || !im || !Obj(TitleGlobal) || !Obj(FlagNames)) return kNoSave;
     // 書く前に、数えた件数がゲームの作った合計と同じか確かめる
@@ -306,22 +328,26 @@ std::string RegisterSnapedia() {
     Process::Write16(r + 0x4A, static_cast<u16>(want[2]));
     Process::Write32(r + 0x4C, (want[1] & 0x3FF) | (want[0] & 0x7FF) << 10 | (want[3] & 0x7FF) << 21);
     Call<void>(0x004671D0);
+    done = true;
     return Utils::Format("スナペディアを全部登録しました（%u%%）\nモンスター%u 人物%u ジャラ%u ファッション%u", (unsigned)R8(r + 0x49),
                          (unsigned)want[0], (unsigned)want[1], (unsigned)want[2], (unsigned)want[3]);
 }
 
 void Snapedia(MenuEntry *e) {
     if (!RunOnce(e)) return;
-    const std::string s = RegisterSnapedia();
+    bool done;
+    const std::string s = RegisterSnapedia(done);
     Say(s);
 }
 
 // ---- 称号 ----
-void TitlesMenu(MenuEntry *) {
+// 出す文を返す。done = 全部解放できた
+std::string OpenTitles(bool &done) {
+    done = false;
     const u32 tr = Obj(TitleGlobal);
-    if (!Page() || !tr || !Obj(FlagGlobal) || !Obj(FlagNames)) return Say(kNoSave);
+    if (!Page() || !tr || !Obj(FlagGlobal) || !Obj(FlagNames)) return kNoSave;
     const u32 n = R16(tr + 0x1A), t = R32(tr + 0xC);
-    if (n == 0 || n > 128 || !HeapPtr(t)) return Say("称号の表が想定と違うので、何も変えていません");
+    if (n == 0 || n > 128 || !HeapPtr(t)) return "称号の表が想定と違うので、何も変えていません";
     const u32 mask = Call<u32>(0x003F0B84);        // 一覧に出る称号だけ（ゲームの一覧と同じ条件）
     u32 made = 0, have = 0, all = 0;
     for (u32 i = 0; i < n; ++i) {
@@ -335,10 +361,40 @@ void TitlesMenu(MenuEntry *) {
         }
         have += Call<u32>(0x003F1C84, id) != 0;
     }
-    Say(Utils::Format("称号を %u 個解放しました（%u / %u）", (unsigned)made, (unsigned)have, (unsigned)all));
+    done = have == all;
+    return Utils::Format("称号を %u 個解放しました（%u / %u）", (unsigned)made, (unsigned)have, (unsigned)all);
+}
+
+void TitlesMenu(MenuEntry *) {
+    bool done;
+    const std::string s = OpenTitles(done);
+    Say(s);
 }
 
 } // namespace
+
+// ---- ストーリースキップの画面（StoryMenu.cpp）から ----
+bool PlayerReady() { return Page() && Obj(HumanGlobal) && Obj(TitleGlobal) && Obj(FlagNames) && HeapFree(); }
+
+std::string SetPlayerExtras(const PlayerExtras &x) {
+    std::string bad;
+    const auto need = [&bad](bool ok, const char *name) { if (!ok) bad += std::string(bad.empty() ? "" : "・") + name; };
+    if (x.level >= 0) need(SetLevel(x.level), "プレイヤーLv");
+    if (x.tRank >= 0) need(SetTRank(x.tRank), "Tランク");
+    if (x.humanity >= 0) need(SetHumanity(x.humanity) == 7, "人間性");
+    const u32 r = Page();
+    const auto count = [r](u32 off, int v) { if (r && v >= 0) Process::Write16(r + off, static_cast<u16>(v)); };
+    count(kPassed, x.passed);
+    count(kCleared, x.cleared);
+    count(kLiked, x.liked);
+    bool done = true;
+    if (x.titles) OpenTitles(done);
+    need(done, "称号");
+    done = true;
+    if (x.snapedia) RegisterSnapedia(done);
+    need(done, "スナペディア");
+    return bad;
+}
 
 MenuFolder *CreatePlayerFolder() {
     auto gear = [](const std::string &name, void (*menu)(MenuEntry *), const std::string &value = "", const std::string &note = "") {
@@ -354,9 +410,9 @@ MenuFolder *CreatePlayerFolder() {
     MenuFolder *book = new MenuFolder("なかよしブック関連");
     *book += gear("ひとことコメント変更", CommentMenu);
     *book += gear("遊んだ時間変更", PlayTimeMenu);
-    *book += MakeCount("すれ違った回数変更", "すれ違った回数", 0x54);
-    *book += MakeCount("クエストクリア数変更", "クエストクリア数", 0x40);
-    *book += MakeCount("「いいよね」された回数変更", "「いいよね」された回数", 0x42);
+    *book += MakeCount("すれ違った回数変更", "すれ違った回数", kPassed);
+    *book += MakeCount("クエストクリア数変更", "クエストクリア数", kCleared);
+    *book += MakeCount("「いいよね」された回数変更", "「いいよね」された回数", kLiked);
     *book += new MenuEntry("スナペディア収集率100パーセント", Snapedia);
     *player += book;
 
@@ -364,12 +420,11 @@ MenuFolder *CreatePlayerFolder() {
     *my += gear("全人間性レベル変更", HumanityMenu, "5");
     *my += gear("称号全部解放", TitlesMenu);
     *player += my;
-    *player += new MenuEntry("ストーリースキップ", StorySkip,
-                             "町で使う。すぐセーブ画面が開き、本編・第11章・\n"
-                             "DLCの2つの話と、町の人から頼まれるクエストが\n"
-                             "全部終わった状態になる。\n"
-                             "「はい」でセーブ。元に戻せない。\n"
-                             "やめる時は「いいえ」を選び、ゲームを終了する");
+    *player += gear("ストーリースキップ", StorySkipMenu, "",
+                    "町で使う。話と町の人の依頼を全部終わらせる。\n"
+                    "レベルなどの最大化と、アイテム・ジャラなどの\n"
+                    "全部入手も一緒にできる（画面で選ぶ）。\n"
+                    "実行するとセーブ画面が開く。元に戻せない");
     return player;
 }
 } // namespace SW
