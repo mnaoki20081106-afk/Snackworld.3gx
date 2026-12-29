@@ -10,6 +10,7 @@
 #include "CTRPluginFrameworkImpl/Graphics/Renderer.hpp"
 #include "CTRPluginFrameworkImpl/Graphics/Window.hpp"
 #include <algorithm>
+#include <cstring>
 #include <vector>
 
 namespace CTRPluginFramework {
@@ -20,12 +21,15 @@ namespace SW {
 using namespace CTRPluginFramework;
 namespace {
 
+constexpr const char *kSpeedFile = "GamingSpeed.bin";   // 虹色の速さ 2 つ（float。GamingUse の順）
 constexpr const char *kFile = "CTRPFColors.bin", *kFavoriteFile = "FavoriteColors.dat";
 constexpr u32 kMagic = 0x314C4F43, kColors = 25, kMaxFavorites = 1000;   // "COL1"
 constexpr int kColumns = 7, kPage = kColumns * 4;
 constexpr u32 kText = 17;     // メインテキスト、ウィンドウタイトル、選択項目、非選択項目の順
 constexpr u32 kBorder = 23;
 MenuEntry *sGaming = nullptr;
+float sSpeed[2] = {1.0f, 1.0f};
+constexpr float kSlow = 0.1f, kFast = 10.0f;
 
 const Color kBasic[kPage] = {
     0x000000FF, 0xFFFFFFFF, 0xFF0000FF, 0x00FF00FF, 0x0000FFFF, 0xFFFF00FF, 0x00FFFFFF,
@@ -329,6 +333,17 @@ void ResetAll(MenuEntry *) {
 
 } // namespace
 
+void GamingSpeedMenu(GamingUse use) {
+    float &speed = sSpeed[static_cast<int>(use)], v = speed;
+    if (Keyboard("虹色が変わる速さの倍率（0.1〜10）\n大きいほど速い（通常 1.0）").Open(v, speed) < 0)
+        return;
+    speed = v >= kSlow ? std::min(v, kFast) : kSlow;
+    u32 raw[2];
+    std::memcpy(raw, sSpeed, sizeof(raw));
+    if (!WriteWords(kSpeedFile, raw, 2))
+        MessageBox("エラー", "速さの保存に失敗しました。")();
+}
+
 bool PickColor(Color &color) { return ColorPicker(color).Run(color); }
 
 void LoadThemeColors() {
@@ -342,15 +357,30 @@ void LoadThemeColors() {
         f.Close();
     }
     UseColors();
+    File s;
+    if (File::Open(s, kSpeedFile, File::READ) == 0) {
+        float v[2];
+        if (s.GetSize() == sizeof(v) && s.Read(v, sizeof(v)) == 0)
+            for (int i = 0; i < 2; i++)
+                if (v[i] >= kSlow && v[i] <= kFast) sSpeed[i] = v[i];
+        s.Close();
+    }
 }
 
-// 赤・橙・黄・黄緑・水色・青・紫・ピンクを 4 秒で 1 周。隣どうしの色を混ぜてつなぐ
-Color Rainbow(int bright) {
-    static const u8 list[8][3] = {{255, 60, 60},  {255, 150, 40},  {255, 235, 50},  {150, 240, 60},
-                                  {70, 220, 255}, {80, 120, 255}, {175, 90, 255}, {255, 110, 200}};
-    const int at = svcGetSystemTick() % (SYSCLOCK_ARM11 * 4ull) * (8 * 256) / (SYSCLOCK_ARM11 * 4ull), mix = at % 256;
-    const u8 *a = list[at / 256], *b = list[(at / 256 + 1) % 8];
-    const auto part = [&](int i) { return u8((a[i] * (256 - mix) + b[i] * mix) / 256 * bright / 255); };
+// 変わり続ける虹色。4 秒 ÷ 速さで 1 周し、隣どうしの色を混ぜてつなぐ
+Color Rainbow(GamingUse use) {
+    // メニュー: 色相環の順の 12 色。隣との見た目の差がそろうように選んである
+    static const u8 menu[][3] = {{255, 70, 94},  {255, 123, 46}, {255, 187, 44}, {253, 246, 51}, {148, 240, 61}, {75, 229, 163},
+                                 {70, 232, 250}, {74, 180, 255}, {80, 124, 255}, {122, 86, 255}, {202, 97, 248}, {254, 110, 203}};
+    static const u8 entity[][3] = {{255, 60, 60},  {255, 150, 40},  {255, 235, 50},  {150, 240, 60},
+                                   {70, 220, 255}, {80, 120, 255}, {175, 90, 255}, {255, 110, 200}};
+    const bool isMenu = use == GamingUse::Menu;
+    const u8 (*list)[3] = isMenu ? menu : entity;
+    const u32 count = isMenu ? 12 : 8;
+    const u64 lap = static_cast<u64>(SYSCLOCK_ARM11 * 4.0f / sSpeed[static_cast<int>(use)]);
+    const u32 at = svcGetSystemTick() % lap * (count * 256) / lap, mix = at % 256;
+    const u8 *a = list[at / 256], *b = list[(at / 256 + 1) % count];
+    const auto part = [&](int i) { return u8((a[i] * (256 - mix) + b[i] * mix) / 256); };
     return Color(part(0), part(1), part(2));
 }
 
@@ -358,9 +388,11 @@ void ThemeTick() {
     static bool was = false;
     const bool on = sGaming != nullptr && sGaming->IsActivated();
     if (on) {
-        for (u32 i = kText; i < kText + 4; i++)
-            InUse(i) = Rainbow(i == kText + 3 ? 190 : 255);     // 選んでいない項目は少し暗く
-        SetFolderColor(sFolder = InUse(kBorder) = Rainbow(255));
+        const Color c = Rainbow(GamingUse::Menu);
+        for (u32 i = kText; i < kText + 3; i++)
+            InUse(i) = c;
+        InUse(kText + 3) = Color(c.r * 3 / 4, c.g * 3 / 4, c.b * 3 / 4);     // 選んでいない項目は少し暗く
+        SetFolderColor(sFolder = InUse(kBorder) = c);
         GamingColor = &sFolder;
     } else if (was) {
         GamingColor = nullptr;
@@ -404,7 +436,7 @@ MenuFolder *MakeThemeFolder() {
     add(all, "背景セカンダリ", Change<22>);
     add(all, "背景ボーダー", Change<23>);
     add(all, "フォルダ", Change<24>);
-    *all += sGaming = new MenuEntry("ゲーミング", [](MenuEntry *) {}, "ON の間、上下の画面の文字・フォルダ・枠線・ボタンが虹色に変わり続ける。\n決めた色は残り、OFF で戻る");
+    *all += sGaming = new MenuEntry("ゲーミング", [](MenuEntry *) {}, [](MenuEntry *) { GamingSpeedMenu(GamingUse::Menu); }, "ON の間、上下の画面の文字・フォルダ・枠線・ボタンが虹色に変わり続ける。\n決めた色は残り、OFF で戻る。速さは設定から");
     add(all, "すべての色をリセット", ResetAll);
     return all;
 }

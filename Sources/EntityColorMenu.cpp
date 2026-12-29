@@ -45,7 +45,7 @@ void Run(MenuEntry *e, const Color &c) {
 }
 
 void DyeFunc(MenuEntry *e) { Run(e, reinterpret_cast<const Dye *>(e->GetArg())->color); }
-void GamingFunc(MenuEntry *e) { Run(e, Rainbow(255)); }
+void GamingFunc(MenuEntry *e) { Run(e, Rainbow(GamingUse::Entity)); }
 void PickedFunc(MenuEntry *e) { Run(e, sPicked); }
 void PickedMenu(MenuEntry *e) {
     if (!PickColor(sPicked))
@@ -75,7 +75,8 @@ MenuFolder *MakeEntityColorFolder() {
         *f += e;
         sDyes.push_back(e);
     }
-    MenuEntry *gaming = new MenuEntry("ゲーミング", GamingFunc, "色が虹色に変わり続ける");
+    MenuEntry *gaming = new MenuEntry("ゲーミング", GamingFunc, [](MenuEntry *) { GamingSpeedMenu(GamingUse::Entity); },
+                                      "色が虹色に変わり続ける。速さは設定から");
     *f += gaming;
     MenuEntry *picked = AsGearCheck(new MenuEntry(Colored(sPicked, "手入力"), PickedFunc, PickedMenu, "歯車で好きな色を決めてから、ON にする"));
     *f += picked;
