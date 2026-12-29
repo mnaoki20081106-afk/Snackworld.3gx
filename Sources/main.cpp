@@ -236,6 +236,16 @@ static void InitMenu(PluginMenu &menu) {
     *snack += getSnack;
     menu += snack;
 
+    // ===== ファッション =====
+    MenuFolder *wear = new MenuFolder("ファッション");
+    *wear += sw::CreateFashionEditorEntry();
+    *wear += sw::CreateBulkFashionLevelEntry();
+    MenuFolder *getWear = new MenuFolder("強制入手");
+    *getWear += CreateGetFashionEntry();
+    *getWear += CreateGetAllFashionEntry();
+    *wear += getWear;
+    menu += wear;
+
     // ===== アイテム =====
     MenuFolder *item = new MenuFolder("アイテム");
     AddItemEntries(item);

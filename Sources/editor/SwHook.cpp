@@ -2,6 +2,7 @@
 #include "SwHook.hpp"
 #include "JaraData.hpp"
 #include "SnackData.hpp"
+#include "FashionData.hpp"
 #include "SwGame.hpp"
 #include <CTRPluginFramework.hpp>
 #include <algorithm>
@@ -15,6 +16,8 @@ extern "C" {
     void sw_stub_member();
     void sw_stub_dtor();
     void sw_stub_party();
+    volatile SwHeaderRecord g_swHeader = { 0, 0 };
+    void sw_stub_header();
 }
 
 namespace sw {
@@ -74,6 +77,18 @@ void RemoveCursorHooks()
 }
 
 bool CursorHooksInstalled() { return g_installed; }
+
+bool InstallHeaderHook()
+{
+    static bool done = false;
+    if (done) return true;
+    constexpr u32 kSite = 0x0061F924, kOrig0 = 0xE1A01009, kOrig1 = 0xEB0316B4;   // mov r1,r9 / bl 0x6E5400
+    u32 a = 0, b = 0;
+    if (!IsSupportedBuild() || !Process::Read32(kSite, a) || !Process::Read32(kSite + 4, b) || a != kOrig0 || b != kOrig1) return false;
+    Process::Patch(kSite + 4, (u32)(uintptr_t)sw_stub_header);
+    Process::Patch(kSite, kLdrPcPc4);
+    return done = true;
+}
 
 static bool ReadCursorTargetHook(CursorTarget &out);
 
@@ -363,6 +378,7 @@ namespace {
 u32 sFrame = 0;
 u32 sLastHits = 0xFFFFFFFF, sLastHolder = 0xFFFFFFFF, sLastHolderCur = 0xFFFFFFFF, sLastParty = 0xFFFFFFFF;
 u32 sStamp[3] = { 0, 0, 0 };   // 0 hook, 1 holder, 2 party
+u32 sHeaderStamp = 0, sSnackStamp = 0, sLastHeader = 0, sLastSnack = 0;   // 説明欄 / スナックの一覧
 }
 
 void PollCursorSources()
@@ -370,6 +386,9 @@ void PollCursorSources()
     ++sFrame;
     const u32 hits = g_swCursor.hitsItem + g_swCursor.hitsMember + g_swCursor.hitsParty;
     if (hits != sLastHits) { if (sLastHits != 0xFFFFFFFF) sStamp[0] = sFrame; sLastHits = hits; }
+    const u32 header = g_swHeader.hits, snackHits = g_swCursor.hitsMember + g_swCursor.hitsParty;
+    if (header != sLastHeader) { sHeaderStamp = sFrame; sLastHeader = header; }
+    if (snackHits != sLastSnack) { sSnackStamp = sFrame; sLastSnack = snackHits; }
     u32 h = 0, c = 0;
     Process::Read32(sHolderBase + 0x2C, h);
     Process::Read32(sHolderBase + 4, c);
@@ -380,6 +399,20 @@ void PollCursorSources()
     u32 p = 0;
     Process::Read32(sPartyBase + 12, p);
     if (p != sLastParty) { if (sLastParty != 0xFFFFFFFF) sStamp[2] = sFrame; sLastParty = p; }
+}
+
+bool ReadFashionTarget(CursorTarget &out)
+{
+    const u32 h = g_swHeader.handle;
+    if (!fashion::IsCat(fashion::CatOf(h)) || sSnackStamp > sHeaderStamp) return false;
+    CursorTarget party;
+    if (sStamp[2] > sHeaderStamp && ReadPartyTarget(party, false)) return false;
+    FashionAccess acc;
+    FashionSlot s;
+    if (!acc.Refresh() || !acc.ReadHandle(h, s)) return false;
+    out.kind = CursorKind::ItemList;
+    out.handle = h;
+    return true;
 }
 
 bool ItemListIsLatest()

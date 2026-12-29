@@ -1,6 +1,7 @@
 // C++ / Editor.cpp / CTRPF 3gx / Snack World Update build
 #include "Editor.hpp"
 #include "JaraData.hpp"
+#include "FashionEditor.hpp"
 #include "JaraEditor.hpp"
 #include "SnackEditor.hpp"
 #include "SwGame.hpp"
@@ -50,6 +51,9 @@ MenuEntry *CreateEditorEntry()
 namespace {
 MenuEntry *sJaraEntry  = nullptr;
 MenuEntry *sSnackEntry = nullptr;
+MenuEntry *sFashionEntry = nullptr;
+
+bool IsOn(MenuEntry *e) { return e != nullptr && e->IsActivated(); }
 
 u32 sSharedKeys = 0;   // 最後に合わせた共通ホットキー
 
@@ -62,6 +66,9 @@ void SplitEntry(MenuEntry *entry, bool forJara)
     if (forJara || !otherOn) PollCursorSources();          // 両方 ON のときはジャラ側だけが数える（1 フレーム 1 回）
     if (!entry->Hotkeys[0].IsPressed()) return;
     if (!IsSupportedBuild()) { MessageBox("非対応のバージョンです (Update版 code.bin 専用)")(); return; }
+
+    CursorTarget wear;
+    if (IsOn(sFashionEntry) && ReadFashionTarget(wear)) return;   // カーソルは防具: Fashion Editor に任せる
 
     // 最後に動いた所（一覧のフック / ホルダー / おとも）から順に試す。開けなければ次へ
     const std::vector<CursorTarget> targets = ReadCursorTargets();
@@ -76,11 +83,17 @@ void SplitEntry(MenuEntry *entry, bool forJara)
     OSD::Notify("Cursor not found: " + CursorDebugLine());   // OSD は日本語が化けるので英字。報告用の値
     if (!g_openWhy.empty()) { OSD::Notify("Open refused: " + g_openWhy); g_openWhy.clear(); }
     bool jara = forJara;
-    if (otherOn) {   // 両方 ON: どちらの一覧か選ぶ
-        Keyboard kb("カーソルの物が分かりませんでした。\n所持一覧から選びます。", { "ジャラ", "スナック" });
+    const bool fashionOn = IsOn(sFashionEntry);
+    if (otherOn || fashionOn) {   // 2 つ以上 ON: どの一覧か選ぶ
+        std::vector<std::string> names;
+        if (forJara || otherOn) names.push_back("ジャラ");
+        if (!forJara || otherOn) names.push_back("スナック");
+        if (fashionOn) names.push_back("ファッション");
+        Keyboard kb("カーソルの物が分かりませんでした。\n所持一覧から選びます。", names);
         const int r = kb.Open();
         if (r < 0) return;
-        jara = r == 0;
+        if (names[r] == "ファッション") { OpenFashionEditorFromList(); return; }
+        jara = names[r] == "ジャラ";
     }
     if (jara) OpenJaraEditorFromList();
     else OpenSnackEditorFromList();
@@ -89,20 +102,36 @@ void SplitEntry(MenuEntry *entry, bool forJara)
 void JaraEditorEntry(MenuEntry *entry)  { SplitEntry(entry, true); }
 
 void SnackEditorEntry(MenuEntry *entry) { SplitEntry(entry, false); }
+
+void FashionEditorEntry(MenuEntry *entry)
+{
+    SyncEditorHotkeys();
+    if (!CursorHooksInstalled()) InstallCursorHooks();
+    InstallHeaderHook();
+    const bool others = IsOn(sJaraEntry) || IsOn(sSnackEntry);
+    if (!others) PollCursorSources();                       // ほかが ON なら、そちらが数えている
+    if (!entry->Hotkeys[0].IsPressed()) return;
+    if (!IsSupportedBuild()) { MessageBox("非対応のバージョンです (Update版 code.bin 専用)")(); return; }
+    CursorTarget ct;
+    if (ReadFashionTarget(ct) && OpenFashionEditorAt(ct)) return;
+    if (others) return;                                     // 防具でなければ、ジャラ / スナック側が担当
+    OpenFashionEditorFromList();
+}
 } // namespace
 
-// ジャラ / スナックエディターのホットキーは 1 つの設定: 片方を変えたらもう片方も同じキーにする。
+// ジャラ / スナック / Fashion Editor のホットキーは 1 つの設定: どれかを変えたらほかも同じキーにする。
 // どちらが開くかは、カーソルが合っている物（＝表示中の画面）で決まる
 void SyncEditorHotkeys()
 {
-    if (sJaraEntry == nullptr || sSnackEntry == nullptr) return;
-    Hotkey &j = sJaraEntry->Hotkeys[0];
-    Hotkey &k = sSnackEntry->Hotkeys[0];
-    const u32 jk = j.GetKeys(), kk = k.GetKeys();
-    if (jk == kk) { sSharedKeys = jk; return; }
-    const u32 now = jk != sSharedKeys ? jk : kk;   // 変わった方に合わせる
-    j = now;
-    k = now;
+    MenuEntry *const all[] = { sJaraEntry, sSnackEntry, sFashionEntry };
+    u32 now = sSharedKeys;
+    for (MenuEntry *e : all) {
+        if (e == nullptr) return;
+        const u32 k = e->Hotkeys[0].GetKeys();
+        if (now == sSharedKeys && k != sSharedKeys) now = k;   // 変わった方に合わせる
+    }
+    for (MenuEntry *e : all)
+        if (e->Hotkeys[0].GetKeys() != now) e->Hotkeys[0] = now;
     sSharedKeys = now;
 }
 
@@ -115,6 +144,18 @@ MenuEntry *CreateJaraEditorEntry()
         "表データ: /luma/plugins/00040000001C1800/jara/（「3gxを更新」で取得）");
     sJaraEntry->Hotkeys += Hotkey(Key::L | Key::Y, "エディターを開く（ジャラ / スナック共通）");
     return sJaraEntry;
+}
+
+MenuEntry *CreateFashionEditorEntry()
+{
+    sFashionEntry = new MenuEntry("Fashion Editor", FashionEditorEntry,
+        "ON にして、L + Y でカーソルが合っている\nあたま・からだ・アクセサリーを開きます。\n"
+        "種類・レベル・テーマカラーを変えます。\n"
+        "ホットキーはほかのエディターと共通。\n"
+        "・アイテム一覧\n・ファッションの画面\n"
+        "データは「3gxを更新」で入ります。");
+    sFashionEntry->Hotkeys += Hotkey(Key::L | Key::Y, "エディターを開く（ジャラ / スナックと共通）");
+    return sFashionEntry;
 }
 
 MenuEntry *CreateSnackEditorEntry()
@@ -152,7 +193,20 @@ void BulkSnackMenu(MenuEntry *e)
     BulkSnack(static_cast<SnackBulk>(reinterpret_cast<uintptr_t>(e->GetArg())));
     RestoreMenuScreens();
 }
+void BulkFashionMenu(MenuEntry *)
+{
+    if (!IsSupportedBuild()) { MessageBox("非対応のバージョンです (Update版 code.bin 専用)")(); return; }
+    BulkFashionLevel();
+}
 } // namespace
+
+MenuEntry *CreateBulkFashionLevelEntry()
+{
+    return new MenuEntry("全ぼうぐレベル変更", nullptr, BulkFashionMenu,
+        "持っている防具全部のレベルを\n1〜5で選んで変えます。\n"
+        "あたま・からだ・アクセサリーが対象です。\n"
+        "下げた時、使えなくなる色は\n最初の色に戻ります。");
+}
 
 void RestoreEditorMenuScreens() { RestoreMenuScreens(); }
 

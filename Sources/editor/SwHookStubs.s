@@ -55,6 +55,22 @@ sw_stub_party:                         @ 0x5C2B68: r0 = cursor, r5 = screen (lis
     ldr     r5, [r0, #0xCD8]           @ E5905CD8
     ldr     pc, =0x005C2B70
 
+    .global sw_stub_header
+sw_stub_header:                        @ 0x61F924 (script command 15158): r9 = handle, r10 = sub command, r0 = container
+    cmp     r10, #9                    @ 9 = only the info header asks this, once per cursor move
+    bne     1f
+    push    {r1, r2}
+    ldr     r1, =g_swHeader
+    str     r9, [r1, #0]
+    ldr     r2, [r1, #4]               @ hits++
+    add     r2, r2, #1
+    str     r2, [r1, #4]
+    pop     {r1, r2}
+1:
+    mov     r1, r9                     @ E1A01009
+    ldr     lr, =0x0061F92C            @ EB0316B4: bl 0x6E5400
+    ldr     pc, =0x006E5400
+
     .global sw_stub_dtor
 sw_stub_dtor:                          @ 0x40F944 (common screen destructor entry): r0 = this
     ldr     r12, =g_swCursor           @ r12 / flags are free at function entry (AAPCS)

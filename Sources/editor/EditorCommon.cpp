@@ -43,11 +43,11 @@ bool HeapRoom(size_t bytes)
     return true;
 }
 
-bool EnsureEditorMemory()
+bool EnsureEditorMemory(size_t firstNeed)
 {
     // first open: tables (jara editor ~430 KB) + bottom screen buffer (150 KB) + picture cache (~200 KB) + working memory;
     // later opens (assets still loaded): picture cache + working memory
-    const size_t need = Assets().tried ? 400u * 1024 : 1300u * 1024;   // v1.0.100 と同じ（表は開いた時に全部読む）
+    const size_t need = Assets().tried ? 400u * 1024 : firstNeed;   // v1.0.100 と同じ（表は開いた時に全部読む）
     const size_t freeB = FreeHeapBytes();
     if (freeB >= need) return true;
     MessageBox(Utils::Format("メモリが足りないので開けません\n空き %u KB / 必要 約 %u KB\n"
@@ -67,8 +67,20 @@ void EditorAssets::Load()
     cards.Open(d + "snack_cards.bin");
 }
 
+void EditorAssets::LoadFashion()
+{
+    if (tried) return;
+    tried = true;
+    const std::string d = kDataDir;
+    fashion.Load(d + "fashion.csv");
+    fashionIcons.Open(d + "fashion_icons.bin");
+    parts.Open(d + "ui_parts.bin");
+}
+
 void EditorAssets::Unload()
 {
+    fashion = Table();
+    fashionIcons.Close();
     t = JaraTables();
     jaraIcons.Close(); parts.Close(); faces.Close(); cards.Close();
     tried = false;

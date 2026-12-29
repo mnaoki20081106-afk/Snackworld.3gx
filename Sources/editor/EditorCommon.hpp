@@ -18,8 +18,11 @@ struct EditorAssets {
     SpritePack parts{ 48 };               // ui_parts.bin    tags, hearts, orbs, beans, technic icons
     SpritePack faces{ 32 };               // snack_faces.bin 32x32 per param id
     SpritePack cards{ 2 };                // snack_cards.bin 92x64 per param id
+    Table fashion;                        // fashion.csv（ファッションの画面だけが読む）
+    SpritePack fashionIcons{ 32 };        // fashion_icons.bin 44x44 per item id
     bool tried = false;
     void Load();                          // once; missing files only disable their pictures
+    void LoadFashion();                   // ファッションの画面用: fashion.csv と絵だけ
     void Unload();                        // frees tables and picture caches (Load reads them again)
     std::string MissingList() const;
 };
@@ -30,7 +33,7 @@ EditorAssets &Assets();
 // has none: it is only text), picture cache up to ~0.2 MB (RGB565 + alpha), and working memory.
 size_t FreeHeapBytes();
 // false = not enough memory: shows a message with the numbers instead of letting an allocation abort the plugin
-bool EnsureEditorMemory();
+bool EnsureEditorMemory(size_t firstNeed = 1300u * 1024);
 // After an editor closes (game playing again): give tables, pictures and screen buffers back to the heap,
 // so the rest of the plugin (updater, keyboard, CTRPF tools) has the memory again.
 void ReleaseEditorMemory();

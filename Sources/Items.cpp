@@ -6,6 +6,8 @@
 #include "Editor.hpp"
 #include "JaraEditor.hpp"
 #include "SnackEditor.hpp"
+#include "FashionData.hpp"
+#include "FashionEditor.hpp"
 #include "JaraData.hpp"
 #include "JaraTables.hpp"
 #include "SnackData.hpp"
@@ -466,6 +468,80 @@ void GetAllSnack(MenuEntry *e) {
     }
 }
 
+// ---- 防具（あたま / からだ / アクセサリー） ----
+u32 sFashionLevel = 5;   // ぼうぐレベル 1〜5
+
+void AllFashionName(MenuEntry *e) { e->Name() = "全装備入手（" + Cyan(std::to_string(sFashionLevel)) + "）"; }
+
+void GetFashion(MenuEntry *) {
+    if (!IsSupportedBuild()) return;
+    static u32 last = 0;
+    std::string name;
+    for (;;) {
+        const bool ok = sw::PickFashionForGet(last, last, name);
+        sw::RestoreEditorMenuScreens();
+        if (!ok) return;
+        MessageBox(GiveJara(last, name))();   // 渡し方はジャラと同じ（0x679FF8 / 0x67C53C）
+    }
+}
+
+void RunAllFashion() {
+    namespace fa = sw::fashion;
+    static const char *const kParts[] = {"あたま", "からだ", "アクセサリー"};
+    u32 inv = 0, db = 0;
+    sw::FashionAccess acc;
+    std::vector<sw::MasterRec> master;
+    sw::Table t;
+    if (!ReadBag(inv, db) || !acc.Refresh() || !acc.ListMaster(master)) { MessageBox("セーブを読み込んでから使ってください")(); return; }
+    if (!t.Load(std::string(kTableDir) + "fashion.csv")) { MessageBox("fashion.csv が読めません\n「3gxを更新」で入れ直してください")(); return; }
+
+    // 空きは部位ごとに別
+    std::vector<u32> ids;
+    std::string room;
+    bool shortOf = false, any = false;
+    for (u32 cat = fa::CatFirst; cat <= fa::CatLast; ++cat) {
+        u32 need = 0, owned = 0;
+        for (const sw::MasterRec &m : master)
+            if (fa::CatOfType(m.type) == cat && t.Find(m.id) != nullptr) { ids.push_back(m.id); ++need; }
+        Process::Read32(inv + 4 + cat * 0x2C + 0xC, owned);
+        const u32 limit = GameLimit(inv, cat), free = limit > owned ? limit - owned : 0;
+        room += Utils::Format("\n%s: 必要 %u　空き %u", kParts[cat - fa::CatFirst], (unsigned)need, (unsigned)free);
+        if (free < need) shortOf = true;
+        if (free > 0) any = true;
+    }
+    if (!any) { MessageBox("空きがありません。\n防具を減らしてから実行してください")(); return; }
+    if (shortOf && !MessageBox("空きが足りません。" + room + "\n入りきらない分は入手できません。\n実行しますか？", DialogType::DialogYesNo)()) return;
+
+    u32 made = 0, failed = 0;
+    for (u32 id : ids) {
+        if (!HeapFree()) break;
+        if (GameCanGet(id, 1) == 0) continue;
+        const u32 h = GameGetItem(id, 1);
+        if (h == 0) continue;
+        ++made;
+        sw::FashionSlot s;
+        if (!acc.ReadHandle(h, s)) { ++failed; continue; }
+        const sw::FashionSlot base = s;
+        s.SetLevel(sFashionLevel);
+        if (!acc.Write(s, base)) ++failed;
+    }
+    if (made == 0) { MessageBox("入手できませんでした。\nもう一度実行してください")(); return; }
+    ReportAll("防具", made, ids.size(), failed);
+}
+
+void GetAllFashion(MenuEntry *e) {
+    if (!IsSupportedBuild()) return;
+    for (;;) {
+        const int r = Keyboard("全装備入手", {"実行する", "ぼうぐレベルを変える（今 " + std::to_string(sFashionLevel) + "）"}).Open();
+        if (r == 0) RunAllFashion();
+        if (r != 1) return;
+        const int v = sw::AskFashionLevel("入手する防具のぼうぐレベル");
+        if (v == 0) continue;
+        sFashionLevel = v;
+        AllFashionName(e);
+    }
+}
+
 // ---- 全部MAX ----
 void AllMax(MenuEntry *e) {
     if (!IsSupportedBuild() || !e->IsActivated()) return;
@@ -640,6 +716,20 @@ MenuEntry *CreateGetAllJaraEntry() {
     MenuEntry *e = new MenuEntry("全ジャラ入手", nullptr, GetAllJara,
                                  Utils::Format("全てのジャラを1個ずつ入手します。\n%u個の空きを空けておいてください", (unsigned)kJaraTotal));
     AllJaraName(e);
+    return e;
+}
+
+MenuEntry *CreateGetFashionEntry() {
+    return new MenuEntry("指定服入手", nullptr, GetFashion,
+                         "一覧から選んだ服を1つ入手します。\nBで閉じるまで続けて選べます。");
+}
+
+MenuEntry *CreateGetAllFashionEntry() {
+    MenuEntry *e = new MenuEntry("全装備入手", nullptr, GetAllFashion,
+                                 "あたま・からだ・アクセサリーを\n全て1つずつ入手します。\n"
+                                 "数字はぼうぐレベル（1〜5）です。\n"
+                                 "空けておく枠: あたま57、からだ169、\nアクセサリー76");
+    AllFashionName(e);
     return e;
 }
 

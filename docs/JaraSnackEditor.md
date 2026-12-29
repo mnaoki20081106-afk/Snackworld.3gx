@@ -19,6 +19,7 @@
 | snack.csv | スナック 242 体（param_id,group,name,flags,base_id,snap,tribe,rare,yomi,kind） | `sw_snack.py` |
 | jara_icons.bin | ジャラ丸アイコン 44×44（レア度の円＋アイコン） | `sw_icons.py` |
 | snack_faces.bin / snack_cards.bin | 顔 32×32 / カード 92×64 | `sw_snack.py` |
+| fashion.csv / fashion_icons.bin | 防具 302 種（id,部位,名前,印,レア度,よみ,図鑑No,ブランドNo,ブランド,アイコン,種類,系統）と丸アイコン | `sw_fashion.py` |
 | ui_parts.bin | 色タグ（大・小）、♡、ドラゴンハートオーブ、ビーンズ、技アイコンと台座 | `sw_parts.py` |
 
 画像はすべて ROM から等倍で切り出し（拡大縮小なし）。`.bin` は SWPK 形式（`tools/swpk.py` に仕様）。
@@ -32,6 +33,7 @@ python3 tools/sw_items.py  sd/items.csv dlc/data/gamedata/item/item_config_3.00.
 python3 tools/sw_icons.py  sd/jara.csv sd/jara_icons.bin dlc rom
 python3 tools/sw_snack.py  dlc rom sd
 python3 tools/sw_parts.py  dlc rom sd/ui_parts.bin
+python3 tools/editor/sw_fashion.py dlc rom sd
 ```
 
 検索の文字入力は `sw::SetTextInput(自作キーボード関数)` で差し替える（既定は CTRPF の Keyboard）。

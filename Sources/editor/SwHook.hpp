@@ -8,6 +8,8 @@
 extern "C" {
     struct SwCursorRecord { u32 screen, index, kind, hitsItem, hitsMember, clears, hitsParty; };   // hits/clears: debug counters
     extern volatile SwCursorRecord g_swCursor;
+    struct SwHeaderRecord { u32 handle, hits; };
+    extern volatile SwHeaderRecord g_swHeader;   // 説明欄に出ている所持品のハンドル（空き枠 = 0）
 }
 
 namespace sw {
@@ -26,6 +28,12 @@ struct CursorTarget {
 int  InstallCursorHooks();
 void RemoveCursorHooks();
 bool CursorHooksInstalled();
+
+// 防具用: 説明欄の見出し（メニュースクリプト MenuStatus_ItemInfoHeaderUpdate_Ex → 命令 15158(ハンドル, 9)、ネイティブ 0x61F8D8）。
+// アイテム一覧でも着替え画面でも、カーソルが動くたびに 1 回呼ばれる
+bool InstallHeaderHook();
+// 今カーソルが合っている防具（分類 3 / 4 / 5）。スナックの画面の方が新しければ false
+bool ReadFashionTarget(CursorTarget &out);
 
 // Reads the screen recorded by the hooks, else the jara holder's script variables (hook::Holder*): vtable must match the kind, index < +0xCD4,
 // handle = *(u32 *)items[index]. False when nothing usable is recorded.
