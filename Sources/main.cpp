@@ -59,7 +59,7 @@ static void InitMenu(PluginMenu &menu) {
     MenuFolder *move = new MenuFolder("移動・映像");
     *move += WithHotkeys(WithOption(new MenuEntry("座標移動＆ムーンジャンプ", CoordinateMove, CoordinateMoveMenu, "移動量は0.1〜100、小数も可"),
                                     "12.0・カメラ固定"),
-                         {Hotkey(Key::B, "水平移動の修飾キー（＋十字キー）"), Hotkey(Key::ZR, "上昇"),
+                         {Hotkey(Key::B, "水平移動の修飾キー（＋\uE006）"), Hotkey(Key::ZR, "上昇"),
                           Hotkey(Key::ZL, "下降")});
     *move += new MenuEntry("タッチワープ", TouchWarp, "ダンジョンの中だけ。下画面の地図をタッチ");
     *move += WithOption(new MenuEntry("移動速度変更", MoveSpeed, MoveSpeedMenu, "0.1〜10、小数も可"), "×2.0");
@@ -123,7 +123,7 @@ static void InitMenu(PluginMenu &menu) {
     *battle += skill;
 
     MenuFolder *boss = new MenuFolder("ボス");
-    *boss += WithHotkeys(new MenuEntry("ボス座標移動", BossMove, "Cスティックで動かす"),
+    *boss += WithHotkeys(new MenuEntry("ボス座標移動", BossMove),
                          {Hotkey(Key::CStickUp, "奥へ動かす"), Hotkey(Key::CStickDown, "手前へ動かす"),
                           Hotkey(Key::CStickLeft, "左へ動かす"), Hotkey(Key::CStickRight, "右へ動かす")});
     *boss += new MenuEntry("ボス即死亡", nullptr, BossKill);
