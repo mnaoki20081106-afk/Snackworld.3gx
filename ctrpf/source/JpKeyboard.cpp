@@ -4,6 +4,7 @@
 //   タッチ        : キーを押したまま上下左右にずらして離すと、その文字が入る。入力欄をタッチでカーソル移動、
 //                   候補の欄をタッチで変換・候補選び。空白キーは左右フリックでカーソル移動
 //   十字キー左右  : カーソル移動。A を押しながらだと範囲選択。変換中は前 / 次の文節へ
+//   かなを打つと  : 候補の欄に変換の候補が並ぶ。タッチで選ぶ
 //   X             : 変換。選んだ範囲、無ければ打ったばかりのかな（下線）、それも無ければカーソルの前のかなを
 //                   文節に分けて変換する。押すたびに次の候補へ
 //   L / R         : 変換中は文節を短く / 長くする、それ以外は面の切り替え（かな → カナ → 英字 → 記号 → 数字）
@@ -222,7 +223,7 @@ namespace CTRPluginFramework
                 }
                 return len;
             }
-            bool IsOk(void) const { return _ok; }
+            bool IsOk(void) const { return _ok && _readErrors == 0; }
             const std::string &Status(void) const { return _status; }
 
         private:
@@ -338,6 +339,10 @@ namespace CTRPluginFramework
         JpIme::Dict         _ime;
         // 打ったばかりで、まだ変換も確定もしていないかな（_compStart から _compEnd の前まで。同じなら無し）
         size_t              _compStart{0}, _compEnd{0};
+        // 打っている間に出す候補。_liveText = 調べたかな、_liveSegs = その文節（まだなら空）
+        U32                 _liveText;
+        std::vector<JpIme::Segment> _liveSegs;
+        Clock               _liveClock;
 
         // ------------------------------------------------------------------
         // キーの組み立て
@@ -623,8 +628,39 @@ namespace CTRPluginFramework
             return std::all_of(s.begin(), s.end(), [](char32_t c) { return fontGlyphIndexFromCodePoint(nullptr, c) != 0xFFFF; });
         }
 
-        const std::vector<U32> &_Cands(void) const { return _segs[_seg].cands; }
-        int _CandIndex(void) const { return _segs[_seg].index; }
+        // 打っている間は最初の文節の候補（まだ選んでいないので番号は -1）
+        const std::vector<U32> &_Cands(void) const { return _converting ? _segs[_seg].cands : _liveSegs[0].cands; }
+        int _CandIndex(void) const { return _converting ? _segs[_seg].index : -1; }
+
+        U32 _CompText(void) const { return _HasComp() && !_HasSelection() ? _text.substr(_compStart, _compEnd - _compStart) : U32(); }
+        bool _HasLive(void) const { return !_converting && !_liveSegs.empty() && _CompText() == _liveText; }
+
+        std::vector<JpIme::Segment> _Segments(const U32 &reading)
+        {
+            _ime.SetReader(_dict.Open() ? &_dict : nullptr);
+            std::vector<JpIme::Segment> v = JpIme::Split(_ime, reading);
+            for (JpIme::Segment &g : v)
+                _FillSegment(g);
+            return v;
+        }
+
+        // 打つ手が止まったら候補を調べる（SD カードを読むので、続けて打っている間は調べない）
+        void _UpdateLive(void)
+        {
+            const size_t kMaxLive = 24;
+            if (_converting || _flicking)
+                return;
+            const U32 now = _CompText();
+            if (now != _liveText)
+            {
+                _liveText = now;
+                _liveSegs.clear();
+                _candScroll = 0;
+                _liveClock.Restart();
+            }
+            else if (!now.empty() && now.size() <= kMaxLive && _liveSegs.empty() && _dict.IsOk() && _liveClock.HasTimePassed(Milliseconds(80)))
+                _liveSegs = _Segments(now);
+        }
 
         // 文節の今の候補を並べて、入力欄に書く
         void _WriteSegments(void)
@@ -702,10 +738,7 @@ namespace CTRPluginFramework
                 return;
 
             _convReading = _text.substr(s, e - s);
-            _ime.SetReader(_dict.Open() ? &_dict : nullptr);
-            _segs = JpIme::Split(_ime, _convReading);
-            for (JpIme::Segment &g : _segs)
-                _FillSegment(g);
+            _segs = _HasLive() && _convReading == _liveText ? _liveSegs : _Segments(_convReading);
             if (_segs.empty())
                 return;
             _convStart = s;
@@ -802,7 +835,7 @@ namespace CTRPluginFramework
 
         void _TouchCandidate(int x)
         {
-            if (!_converting)
+            if (!_converting && !_HasLive())
             {
                 _StartConvert();
                 return;
@@ -813,6 +846,10 @@ namespace CTRPluginFramework
                 int w = _CandWidth(i);
                 if (x >= pos && x < pos + w)
                 {
+                    const int scroll = _candScroll;
+                    if (!_converting)
+                        _StartConvert();
+                    _candScroll = scroll;
                     _ApplyCandidate(i);
                     return;
                 }
@@ -966,6 +1003,7 @@ namespace CTRPluginFramework
                     _blink.Restart();
                 }
             }
+            _UpdateLive();
             // 削除キーの押しっぱなし
             if (_pressedKey >= 0 && _pressedKey < static_cast<int>(_keys.size())
                 && _keys[_pressedKey].action == A_BACKSPACE && Touch::IsDown())
@@ -1181,14 +1219,17 @@ namespace CTRPluginFramework
             Renderer::DrawRect(box, Color::Black);
             Renderer::DrawRect(box, Color::Gray, false);
             int y = kCandY + (kCandH - 16) / 2;
-            if (!_converting)
+            if (!_converting && !_HasLive())
             {
-                Renderer::DrawSysString("X か ここをタッチで変換", kBoxX + 5, y, kBoxX + kBoxW, Color::Gray);
+                if (!_dict.IsOk())
+                    Renderer::DrawSysString("辞書が無い：「3gxを更新」で入れる", kBoxX + 5, y, kBoxX + kBoxW, Color::Orange);
+                else
+                    Renderer::DrawSysString("X か ここをタッチで変換", kBoxX + 5, y, kBoxX + kBoxW, Color::Gray);
                 return;
             }
 
             // 今の候補が見えるようにする
-            const int cur = _CandIndex();
+            const int cur = std::max(0, _CandIndex());
             if (cur < _candScroll)
                 _candScroll = cur;
             while (true)
@@ -1217,7 +1258,7 @@ namespace CTRPluginFramework
                 if (pos + w > kBoxX + kBoxW)
                     break;
                 IntRect r(pos, kCandY + 3, w, kCandH - 6);
-                Renderer::DrawRect(r, i == cur ? Color(96, 96, 96) : Color(32, 32, 32));
+                Renderer::DrawRect(r, i == _CandIndex() ? Color(96, 96, 96) : Color(32, 32, 32));
                 int ty = kCandY + (kCandH - 16) / 2;
                 Renderer::DrawSysString(s.c_str(), pos + 5, ty, std::min(pos + w + 20, kBoxX + kBoxW - 14), Color::White);
                 pos += w + 2;
