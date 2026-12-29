@@ -365,8 +365,10 @@ MenuFolder *CreatePlayerFolder() {
     *my += gear("称号全部解放", TitlesMenu);
     *player += my;
     *player += new MenuEntry("ストーリースキップ", StorySkip,
-                             "一度だけ実行。町で使うと第11章の最初まで順番に進む。\n"
-                             "終わったら自分で日記を書いてセーブ。元に戻せないので注意");
+                             "町で使う。すぐセーブ画面が開き、本編・第11章・\n"
+                             "DLCの2つの話が全部終わった状態になる。\n"
+                             "「はい」でセーブ。元に戻せない。\n"
+                             "やめる時は「いいえ」を選び、ゲームを終了する");
     return player;
 }
 } // namespace SW

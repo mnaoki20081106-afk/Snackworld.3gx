@@ -32,50 +32,31 @@ u32 RunningMission(void) {
     return 0;
 }
 
-// ストーリースキップ。今の段階から第11章の最初まで、ゲームの段階の切り替え（0x644F40）の中で 1 段階ずつ順に進める。
-//   段階ごとのスクリプト（PhCmd_<章>_<番号>）は全部ゲーム自身が実行する。前は第11章へ一気に飛ばしていたので動かなかった
-//   1) 0x63FBBC（bl 0x3F8EAC、フィールドのボタンの処理）→ FieldButton：頼まれていたら、今の段階を終わらせて「次」を書く
-//   2) 0x6451D4（bl 0x4678A8、PhCmd の直後）→ StoryHook → StoryStep：今の段階を終わらせて「次」を書き、切り替えをやり直させる
-//   段階 = 章 * 10000 + 番号。今 = +4 / +6、次 = +8 / +0xA（u16 が 2 つ）
+// ストーリースキップ。話が全部終わった状態（第11章の最後と、DLC の話 2 つ）を 1 回で書き、すぐセーブの画面を開く。
+//   段階を 1 つずつ進める方式は、途中のイベントやムービーが流れるのでやめた。段階のスクリプト（PhCmd_*）がセーブに残すのは
+//   フラグだけ（ほかは立ち位置と地図の移動）なので、イベントのスクリプトの分と一緒に StoryTable.inc にある
+//   1) 0x63FBBC（bl 0x3F8EAC、フィールドのボタンの処理）→ FieldButton：全部書いて、画面 0x840 を開く
+//      （ゲームの SaveRun = 章の終わりのセーブと同じ画面。開き方は命令 13630 = 0x5102F0 と同じ）
+//   2) 画面が閉じてフィールドに戻ったら、今の段階だけ前の値にする → ゲームが切り替え（0x644F40）で第11章のファイルを読む
+//   3) 0x6451D4（bl 0x4678A8、PhCmd の直後）→ StoryHook：町へ移動させる
+//   段階 = 章 * 10000 + 番号。今 = +4 / +6、次 = +8 / +0xA（u16 が 2 つ）。DLC は段階ではなく、進み具合の番号で進む
 constexpr u32 kFieldSite = 0x0063FBBC, kFieldOrig = MakeBL(0x0063FBBC, 0x003F8EAC), kFieldRelay = 0x00792E5C;
 constexpr u32 kStepSite = 0x006451D4, kStepOrig = MakeBL(0x006451D4, 0x004678A8), kStepRelay = 0x00792FE0;
-constexpr u32 kPhaseSlot = 0x00804CE8, kPhaseTableSlot = 0x00804DE8;
-constexpr u32 kGameClear = 0x176F56BB;  // フラグ「ストーリーをクリア済み」
-constexpr u32 kAfterStory = 11;         // 第10章がビネガー・カーン、第11章はその後の話
-constexpr u32 kMaxSteps = 2000;
-constexpr u32 kLogSize = 0x10000;
-constexpr const char *kLogFile = "story_log.txt";
+constexpr u32 kPhaseSlot = 0x00804CE8, kScreenSlot = 0x00804CB0;
+constexpr u32 kGameClear = 0x176F56BB;                      // フラグ「ストーリーをクリア済み」
+constexpr u32 kLastChapter = 11, kLastPhase = 11 | 100 << 16;   // 11-100 = 話の最後の段階（ここから先へは進まない）
+constexpr u32 kSaveScreen = 0x840;
+// 話で必ずやるクエストの数（quCCNN00 の NN = 1〜）。第1章〜第13章。残りはサブクエストなので触らない
+constexpr u8 kStoryQuests[] = {3, 3, 3, 3, 3, 5, 3, 3, 4, 3, 5, 4, 5};
 
-enum StoryState : int { S_IDLE = 0, S_ASKED, S_RUNNING, S_DONE, S_FAILED };
+enum StoryState : int { S_IDLE = 0, S_ASKED, S_OPEN, S_SAVING, S_MOVING, S_DONE, S_FAILED };
 volatile int sStory = S_IDLE;
-u32   sSteps = 0, sLastChapter = 0, sLastNumber = 0;
-bool  sReturning = false;               // 章が無かったので、最後の段階へ戻している
-char *sLog = nullptr;                   // うまくいかなかった時に調べるための記録（SD カードに書く）
-u32   sLogLen = 0;
-
-void Log(const char *s) {
-    while (sLog != nullptr && *s && sLogLen < kLogSize - 1)
-        sLog[sLogLen++] = *s++;
-}
-
-void LogHex(u32 v, u32 digits) {
-    char t[2] = {0, 0};
-    while (digits-- > 0) {
-        t[0] = "0123456789ABCDEF"[(v >> (digits * 4)) & 0xF];
-        Log(t);
-    }
-}
-
-void LogNumber(u32 v) {
-    char t[12];
-    u32 n = sizeof(t);
-    t[--n] = 0;
-    do t[--n] = '0' + v % 10; while ((v /= 10) != 0);
-    Log(t + n);
-}
+volatile bool sWritten = false;         // 書き終わった（知らせる用）
+u32 sOldPhase = 0;                      // 始める前の段階
+u32 sDlc = 0;                           // 入れた DLC（bit0 = 1 つ目、bit1 = 2 つ目）
+u32 sNotGiven = 0;                      // いっぱいで渡せなかった数
 
 inline u32 Crc(const char *s) { return reinterpret_cast<u32 (*)(const char *)>(0x0013574C)(s); }
-inline bool Eval(u32 expr) { return reinterpret_cast<u32 (*)(u32)>(0x0045AA6C)(expr) != 0; }
 
 // クエストをクリア済み・開放済み・発生済みにする
 bool ClearQuest(u32 flags, u32 quests, u32 crc) {
@@ -88,147 +69,112 @@ bool ClearQuest(u32 flags, u32 quests, u32 crc) {
     return true;
 }
 
-// 第1章〜第10章の話のクエスト（quCCNN00）
-void ClearStoryQuests(u32 flags, u32 quests) {
+// 第 chapter 章の最初の count 個のクエスト（quCCNN00）
+void ClearChapterQuests(u32 flags, u32 quests, u32 chapter, u32 count) {
     char name[] = "qu000000";
-    for (u32 chapter = 1; chapter < kAfterStory; chapter++)
-        for (u32 n = 1; n <= 30; n++) {
-            name[2] = '0' + chapter / 10;
-            name[3] = '0' + chapter % 10;
-            name[4] = '0' + n / 10;
-            name[5] = '0' + n % 10;
-            ClearQuest(flags, quests, Crc(name));
-        }
-}
-
-inline u32 BE16(const u8 *p) { return p[0] << 8 | p[1]; }
-inline u32 BE32(const u8 *p) { return BE16(p) << 16 | BE16(p + 2); }
-
-// 段階が終わる条件（ゲームの式）に出てくるフラグとクエストを、条件に合うように立てる
-//   式：00、長さ（LE u16）、中身 + 1 の長さ（BE u16）、語数、命令…。0x32 = 定数、0x35 = 関数（名前の CRC、引数の長さ、語数、引数…）
-void Satisfy(u32 flags, u32 quests, u32 expr) {
-    const u8 *p = reinterpret_cast<const u8 *>(expr);
-    if (p[0] != 0 || BE16(p + 3) < 1)
-        return;
-    const u8 *const end = p + 5 + BE16(p + 3);
-    for (p += 6; p < end;) {
-        const u8 op = *p;
-        if (op == 0x28) {
-            const u32 len = BE16(p + 1);
-            p += len == 0 || p[3] == 0 ? 4 : len + 3;
-        } else if (op == 0x35) {
-            const u32 func = BE32(p + 1), len = p + 7 < end ? BE16(p + 5) : 0;
-            const u8 *const arg = p + 8;
-            p = p + 5 >= end ? end : len == 0 || p[7] == 0 ? p + 8 : p + 7 + len;
-            if (p < arg + 5 || (arg[0] != 0x32 && arg[0] != 0x34))
-                continue;
-            u32 want = 1;           // 「== 0」などなら立てない
-            if (p + 5 < end && (p[0] == 0x32 || p[0] == 0x34)) {
-                const u32 v = BE32(p + 1);
-                switch (p[5]) {
-                case 0x78: want = v; break;
-                case 0x79: want = v == 0; break;
-                case 0x6E: case 0x6F: want = 0; break;
-                case 0x71: want = v; break;
-                default: break;
-                }
-            }
-            if (want == 0)
-                continue;
-            const u32 id = BE32(arg + 1);
-            if (func == 0x2A3D4543)       // GetGlobalBitFlag
-                reinterpret_cast<void (*)(u32, u32, u32)>(0x003F0804)(id, 3, 1);
-            else if (func == 0x44638AD8)  // GetGlobalQuestClearFlagCRC
-                ClearQuest(flags, quests, id);
-        } else
-            p += op == 0x32 || op == 0x33 || op == 0x34 ? 5 : 1;
+    name[2] = '0' + chapter / 10;
+    name[3] = '0' + chapter % 10;
+    for (u32 n = 1; n <= count; n++) {
+        name[4] = '0' + n / 10;
+        name[5] = '0' + n % 10;
+        ClearQuest(flags, quests, Crc(name));
     }
 }
 
-// 今の段階を終わらせて「次」を書く。今の段階が一覧に無ければ false
-bool NextPhase(void) {
-    const u32 flags = Object(kFlagSlot), quests = Object(kQuestSlot), phase = Object(kPhaseSlot), table = Object(kPhaseTableSlot);
-    if (flags == 0 || quests == 0 || phase == 0 || table == 0)
+enum StoryOp : u8 { kFlag, kFlag6, kItem, kSnack };
+struct StoryRow { u8 chapter, op; u32 id; };
+const StoryRow kStoryTable[] = {
+#include "StoryTable.inc"
+};
+
+inline void SetFlag(u32 id) { reinterpret_cast<void (*)(u32, u32, u32)>(0x003F0804)(id, 3, 1); }
+inline void SetByteFlag(u32 id, u32 v) { reinterpret_cast<void (*)(u32, u32, u32)>(0x003F0C94)(id, 1, v); }
+
+// 話が全部終わった状態を書く。もう入っている物はそのまま。ゲームのスレッド
+bool ApplyStory(void) {
+    const u32 flags = Object(kFlagSlot), quests = Object(kQuestSlot), phase = Object(kPhaseSlot);
+    if (flags == 0 || quests == 0 || phase == 0)
         return false;
-    const u32 chapter = At<u16>(phase + 4), number = At<u16>(phase + 6), rows = At<u32>(table + 0xC);
-    const s32 count = At<s16>(table + 0x1A);
-    for (s32 i = 0; rows != 0 && i < count; i++) {
-        const u32 row = rows + i * 0x10;
-        if (At<u16>(row) != chapter || At<u16>(row + 2) != number)
+    sDlc = reinterpret_cast<u32 (*)(void)>(0x003F0B84)();   // 持っている DLC
+    sNotGiven = 0;
+    const auto have = [](u32 chapter) { return chapter <= kLastChapter || (sDlc & (1u << (chapter - kLastChapter - 1))) != 0; };
+    for (const StoryRow &r : kStoryTable) {
+        if (!have(r.chapter))
             continue;
-        LogNumber(chapter);
-        Log("-");
-        LogNumber(number);
-        const u32 expr = At<u32>(row + 8);
-        if (expr == 0)
-            Log(" none");
-        else {
-            const bool before = Eval(expr);
-            if (!before)
-                Satisfy(flags, quests, expr);
-            Log(before ? " ok" : Eval(expr) ? " set" : " forced");
-            Log(" ");
-            const u8 *p = reinterpret_cast<const u8 *>(expr);
-            for (u32 k = 0, n = 5 + BE16(p + 3); k < n && k < 96; k++)
-                LogHex(p[k], 2);
+        switch (r.op) {
+        case kFlag:  SetFlag(r.id); break;
+        case kFlag6: reinterpret_cast<void (*)(u32, u32, u32)>(0x003F0DAC)(r.id, 3, 1); break;
+        case kItem:  sNotGiven += !StoryGiveItem(r.id); break;
+        default:     sNotGiven += !StoryGiveSnack(r.id); break;
         }
-        Log("\n");
-        if (i + 1 < count) {
-            At<u16>(phase + 8) = At<u16>(row + 0x10);
-            At<u16>(phase + 0xA) = At<u16>(row + 0x12);
-        } else {
-            At<u16>(phase + 8) = chapter + 1;
-            At<u16>(phase + 0xA) = 0;
-        }
-        sLastChapter = chapter;
-        sLastNumber = number;
-        if (At<u16>(phase + 8) >= kAfterStory)
-            reinterpret_cast<void (*)(u32, u32, u32)>(0x003F0804)(kGameClear, 3, 1);
-        return true;
     }
-    return false;
+    SetFlag(kGameClear);
+    reinterpret_cast<void (*)(u32, u32, u32)>(0x003F0804)(0x5D22A722, 3, 0);
+    for (u32 c = 1; c <= sizeof(kStoryQuests); c++)
+        if (have(c))
+            ClearChapterQuests(flags, quests, c, kStoryQuests[c - 1]);
+    if (sDlc & 1) {
+        SetByteFlag(0x9DF9D322, 4);
+        reinterpret_cast<u32 (*)(u32)>(0x0045ECCC)(1);   // スクリプトの 15227
+    }
+    if (sDlc & 2) {
+        SetByteFlag(0x406F0AA7, 7);
+        reinterpret_cast<u32 (*)(u32)>(0x0045ECCC)(2);
+    }
+    sOldPhase = At<u32>(phase + 4);
+    At<u32>(phase + 4) = At<u32>(phase + 8) = kLastPhase;
+    reinterpret_cast<void (*)(void)>(0x00466218)();      // 条件に合うクエストの開放
+    reinterpret_cast<void (*)(void)>(0x00466878)();      // と発生
+    return true;
 }
 
-// ゲームのスレッド。今 = 次 になって PhCmd が終わった直後。true = 切り替えをもう一度（state+4 = 0 章を読む / 2 同じ章）
-extern "C" bool __attribute__((used)) StoryStep(u32 state) {
+// DLC 2 の最後のイベントの 13609('m101i01', 0, -2, -40, 0, 1) と同じ移動の要求
+void JumpToTown(void) {
+    u32 info[0x12];
+    for (volatile u32 *p = info; p != info + 0x12; p++)   // memset（libc）を使わない
+        *p = 0;
+    info[0] = reinterpret_cast<u32 (*)(u32)>(0x0045B0C8)(Crc("m101i01"));
+    info[3] = 0xC0000000;       // y = -2
+    info[4] = 0xC2200000;       // z = -40
+    info[7] = 0xFFFFFFFF;
+    const u32 obj = At<u32>(kScreenSlot);
+    if (info[0] != 0 && obj != 0)
+        reinterpret_cast<u32 (*)(u32, u32 *, u32, u32)>(0x00473FF0)(obj, info, 1, 0);
+}
+
+// ゲームのスレッド。段階の切り替えで PhCmd が終わった直後
+void StoryHook(void) {
     reinterpret_cast<void (*)(void)>(0x004678A8)();
-    if (sStory != S_RUNNING)
-        return false;
-    const u32 phase = Object(kPhaseSlot);
-    const u32 chapter = At<u16>(phase + 4);
-    bool more = false;
-    if (!sReturning && ++sSteps < kMaxSteps) {
-        if (At<u16>(phase + 6) == 0) {       // 番号が一覧の先頭に直っていない = その章は無い。最後にあった段階へ戻す
-            Log("no chapter\n");
-            At<u16>(phase + 8) = sLastChapter;
-            At<u16>(phase + 0xA) = sLastNumber;
-            sReturning = more = true;
-        } else if (chapter < kAfterStory)
-            more = NextPhase();
-    }
-    if (more) {
-        At<u8>(state + 4) = At<u16>(phase + 8) == chapter ? 2 : 0;
-        return true;
-    }
-    reinterpret_cast<void (*)(void)>(0x00466218)();   // 条件に合うクエストを開放する
-    Log("end ");
-    LogNumber(chapter);
-    Log("-");
-    LogNumber(At<u16>(phase + 6));
-    Log("\n");
-    sStory = !sReturning && chapter >= kAfterStory ? S_DONE : S_FAILED;
-    return false;
+    if (sStory != S_MOVING)
+        return;
+    JumpToTown();
+    sStory = S_DONE;
 }
 
-extern "C" void __attribute__((naked)) StoryHook(void) {
-    __asm__ volatile("push  {r4, lr}\n"
-                     "mov   r0, r4\n"
-                     "bl    StoryStep\n"
-                     "pop   {r4, lr}\n"
-                     "cmp   r0, #0\n"
-                     "bxeq  lr\n"
-                     "ldr   pc, =0x00645284\n"   // このフレームは終わり。次のフレームで state+4 から続く
-                     ".ltorg\n");
+// 画面を頼む。前の頼みが残っていたら false（次のフレームでもう一度）
+bool OpenSave(u32 ctx) {
+    const u32 screen = At<u32>(kScreenSlot);
+    u32 params[12];
+    for (volatile u32 *p = params; p != params + 12; p++)
+        *p = 0;
+    params[0] = kSaveScreen;
+    if (screen == 0 || reinterpret_cast<u32 (*)(u32, u32 *)>(0x00474850)(screen, params) == 0)
+        return false;
+    const u32 flags = At<u32>(At<u32>(ctx + 0xC));      // 0x3F8EAC がメニューを開く時と同じ
+    if (flags != 0)
+        At<u32>(flags) |= 0x40;
+    return true;
+}
+
+// 画面が閉じてフィールドに戻った。今 ≠ 次 にすると、ゲームが次のフレームで切り替える
+void ReturnToField(void) {
+    const u32 phase = Object(kPhaseSlot);
+    if (phase == 0 || At<u32>(phase + 4) != kLastPhase || At<u32>(phase + 8) != kLastPhase) {
+        sStory = S_DONE;        // 別のデータになっている。触らない
+        return;
+    }
+    At<u32>(phase + 4) = sOldPhase != kLastPhase ? sOldPhase : (11 | 90 << 16);
+    sStory = S_MOVING;
 }
 
 // ゲームのスレッド。フィールドを操作できる間、毎フレーム呼ばれる
@@ -236,14 +182,21 @@ u32 FieldButton(u32 ctx) {
     if (TownFieldStep(ctx))             // 街ダンジョン化（Town.cpp）
         return 0;
     if (sStory == S_ASKED) {
-        const u32 flags = Object(kFlagSlot), quests = Object(kQuestSlot);
-        sSteps = sLastChapter = sLastNumber = 0;
-        sReturning = false;
-        if (flags != 0 && quests != 0) {
-            ClearStoryQuests(flags, quests);
-            sStory = NextPhase() ? S_RUNNING : S_FAILED;
+        if (ApplyStory()) {
+            sWritten = true;
+            sStory = S_OPEN;
         } else
             sStory = S_FAILED;
+    }
+    if (sStory == S_OPEN) {
+        if (OpenSave(ctx)) {
+            sStory = S_SAVING;
+            return 0;
+        }
+    } else if (sStory == S_SAVING) {
+        const u32 screen = At<u32>(kScreenSlot), asked = screen ? At<u32>(screen + 0x58) : 0;
+        if (asked != 1 && asked != 2)
+            ReturnToField();
     }
     return reinterpret_cast<u32 (*)(u32)>(0x003F8EAC)(ctx);
 }
@@ -336,35 +289,28 @@ void StorySkip(MenuEntry *entry) {
         OSD::Notify("Story: load your save first");
         return;
     }
-    if (chapter >= kAfterStory) {
-        OSD::Notify(Utils::Format("Story: already in chapter %u", (unsigned)chapter));
+    if (sStory != S_IDLE)
         return;
-    }
     if (!InstallStory()) {
         OSD::Notify("Story: the game code is different");
         return;
     }
-    if (sStory != S_IDLE)
-        return;
-    if (sLog == nullptr)
-        sLog = new char[kLogSize];
-    sLogLen = 0;
     sStory = S_ASKED;
-    OSD::Notify("Story skip: wait in town, do not touch");
+    OSD::Notify("Story skip: opening the save screen (use in town)");
 }
 
 void StorySkipTick(void) {
-    if (sStory != S_DONE && sStory != S_FAILED)
-        return;
-    const bool ok = sStory == S_DONE;
-    if (sLog != nullptr) {
-        File f;
-        if (File::Open(f, kLogFile, File::RWC | File::TRUNCATE) == 0)
-            f.Write(sLog, sLogLen);
-        delete[] sLog;
-        sLog = nullptr;
+    if (sWritten) {
+        sWritten = false;
+        OSD::Notify("Story skipped: choose Yes to save");
+        if (sDlc != 3)
+            OSD::Notify(sDlc == 0 ? "DLC stories: 0/2 (DLC not found)" : "DLC stories: 1/2 (other DLC not found)");
+        if (sNotGiven != 0)
+            OSD::Notify(Utils::Format("Bag full: %u items not given", (unsigned)sNotGiven));
     }
-    sStory = S_IDLE;
-    OSD::Notify(ok ? "Story skipped: write your diary to save" : "Story skip stopped: see story_log.txt");
+    if (sStory == S_FAILED)
+        OSD::Notify("Story skip: load your save first");
+    if (sStory == S_DONE || sStory == S_FAILED)
+        sStory = S_IDLE;
 }
 } // namespace SW

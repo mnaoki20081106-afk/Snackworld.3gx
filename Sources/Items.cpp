@@ -284,6 +284,40 @@ bool HeapFree() {
     return Process::Read32(0x0080474C, heap) && heap != 0 && Process::Read32(heap + 0x58, lock) && static_cast<s32>(lock) > 0;
 }
 
+} // namespace
+
+// ストーリースキップ用。ゲームのスレッドで呼ぶ（libc は使わない）。渡せない時だけ false
+static u32 StoryObj(u32 slot) {
+    const u32 p = *reinterpret_cast<u32 *>(slot);
+    return p != 0 ? *reinterpret_cast<u32 *>(p + 0x10) : 0;
+}
+
+bool StoryGiveItem(u32 id) {
+    const u32 db = StoryObj(0x00804D98);
+    const u32 rec = db ? reinterpret_cast<u32 (*)(u32, u32, u32)>(0x006D96D0)(db, id, 0) : 0;
+    if (rec == 0) return false;
+    if (*reinterpret_cast<u8 *>(rec + 0xC) == 100) {   // ライセンス: 記録を立てるだけ（もうあれば何もしない）
+        GameGetItem(id, 1);
+        return true;
+    }
+    if (reinterpret_cast<u32 (*)(u32)>(0x003F13B8)(*reinterpret_cast<u16 *>(rec + 0xE)) != 0) return true;   // 前に入手した
+    return GameCanGet(id, 1) != 0 && GameGetItem(id, 1) != 0;
+}
+
+bool StoryGiveSnack(u32 id) {
+    const u32 box = StoryObj(SnackGlobal), party = StoryObj(PartyGlobal);
+    if (box == 0 || party == 0) return false;
+    const u32 pool = box + 0x10C, base = *reinterpret_cast<u32 *>(pool + 4), used = *reinterpret_cast<u32 *>(pool + 0x18);
+    const u32 cap = *reinterpret_cast<u16 *>(pool + 0x14);
+    for (u32 i = 0; base != 0 && used != 0 && i < cap; i++)
+        if ((*reinterpret_cast<u32 *>(used + i / 32 * 4) >> (i % 32) & 1) && *reinterpret_cast<u32 *>(base + i * 0x60 + 8) == id)
+            return true;
+    SnackOpt opt;
+    if (GameCharaRec(id) == 0 || GameGroupFull(party + 0xEC, opt.group, 0, 0, 0) != 0) return false;
+    return GameGetSnack(SnackCat, id, &opt) != 0;
+}
+
+namespace {
 // 1 件渡す。出す文を返す
 std::string GiveJara(u32 id, const std::string &name) {
     u32 inv = 0, db = 0;
