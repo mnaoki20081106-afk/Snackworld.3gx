@@ -173,7 +173,7 @@ static void InitMenu(PluginMenu &menu) {
 
     MenuFolder *other = new MenuFolder("その他のバトルコード");
     *other += new MenuEntry("グレイトポイントMAX", MaxGreatPoint, "深淵ダンジョンだけ");
-    *other += new MenuEntry("街ダンジョン化", TownDungeon, "先にセーブしておく。通信中は使えない");
+    *other += new MenuEntry("街ダンジョン化", TownDungeon, "通信中は使えない");
     *battle += other;
     menu += battle;
 
