@@ -386,9 +386,9 @@ bool ListMissingSnack(const sw::SnackAccess &acc, std::vector<sw::GetItem> &out)
 
 // 一覧を出して確認する。入手する物が無ければ知らせて false
 bool AskGet(const std::string &title, const std::string &what, const std::vector<sw::GetItem> &items,
-            const std::vector<sw::GetRoom> &rooms) {
+            const std::vector<sw::GetRoom> &rooms, const char *pack, int size) {
     if (items.empty()) { MessageBox(what + "は全部持っています")(); return false; }
-    const bool ok = sw::ConfirmGet(title, what, items, rooms);
+    const bool ok = sw::ConfirmGet(title, what, items, rooms, pack, size);
     sw::RestoreEditorMenuScreens();
     return ok;
 }
@@ -408,7 +408,7 @@ void RunAllJara() {
     u32 owned = 0;
     Process::Read32(inv + 4 + sw::inv::CatJara * 0x2C + 0xC, owned);
     const u32 limit = GameLimit(inv, sw::inv::CatJara);
-    if (!AskGet("全ジャラ入手", "ジャラ", ids, {{"", (u32)ids.size(), limit > owned ? limit - owned : 0}})) return;
+    if (!AskGet("全ジャラ入手", "ジャラ", ids, {{"", (u32)ids.size(), limit > owned ? limit - owned : 0}}, "jara_icons.bin", 44)) return;
     u32 made = 0, failed = 0;
     for (const sw::GetItem &g : ids) {
         const u32 id = g.id;
@@ -440,7 +440,7 @@ void RunAllSnack() {
     if (!ListMissingSnack(acc, ids)) { MessageBox("スナックを読めません\n「3gxを更新」で入れ直してください")(); return; }
     u32 room = 0;
     while (room < 400 && GameGroupFull(party + 0xEC, 1, room, 0, 0) == 0) ++room;   // 一覧は 319 枠
-    if (!AskGet("全スナック入手", "スナック", ids, {{"", (u32)ids.size(), room}})) return;
+    if (!AskGet("全スナック入手", "スナック", ids, {{"", (u32)ids.size(), room}}, "snack_faces.bin", 32)) return;
     const u32 points = sGetHearts * sw::snack::PointsPerHalfHeart;
     u32 stage = 0, made = 0, failed = 0;
     while (stage < 2 && sw::KizunaCapFor(stage) < points) ++stage;     // このきずなに要る限界突破
@@ -540,7 +540,7 @@ void RunAllFashion() {
         }
     }
     sw::SortByRare(ids);
-    if (!AskGet("全装備入手", "防具", ids, rooms)) return;
+    if (!AskGet("全装備入手", "防具", ids, rooms, "fashion_icons.bin", 44)) return;
 
     u32 made = 0, failed = 0;
     for (const sw::GetItem &g : ids) {

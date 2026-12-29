@@ -8,7 +8,7 @@ using namespace CTRPluginFramework;
 
 namespace sw {
 namespace {
-constexpr int kCols = 3, kRows = 12, kPerPage = kCols * kRows;
+constexpr int kCols = 3, kRows = 12;
 constexpr Rgb kWarn{ 255, 90, 80 };
 
 Rgb ListColor(int rare)
@@ -17,23 +17,50 @@ Rgb ListColor(int rare)
     return k[std::max(0, std::min(rare, 4))];
 }
 
+struct View {                     // 1 ページの並べ方
+    int w, h, cols, rows;
+    int PerPage() const { return cols * rows; }
+};
+const View kNames{ 132, 18, kCols, kRows };
+View IconView(int size) { return size <= 32 ? View{ 40, 40, 10, 6 } : View{ 50, 48, 8, 5 }; }
+bool sNames = false;              // 前に見た方で開く
+
 std::string Num(u32 n) { return std::to_string(n); }
+
+void DrawIcons(Canvas &top, const std::vector<GetItem> &items, int page, const View &v, SpritePack &icons, int size)
+{
+    top.Clear(pal::Black);
+    for (int i = 0; i < v.PerPage(); ++i) {
+        const size_t at = (size_t)page * v.PerPage() + i;
+        if (at >= items.size()) break;
+        const Rect r{ v.w * (i % v.cols) + 1, v.h * (i / v.cols) + 1, v.w - 2, v.h - 2 };
+        top.Fill(r, pal::CellFill);
+        if (const Sprite *s = icons.Get(Hex8(items[at].id))) top.Blit(s, r.x + (r.w - size) / 2, r.y + (r.h - size) / 2);
+        else top.TextC(r, "?", pal::Text);
+        top.Box(r, ListColor(items[at].rare), 2);              // 枠 = レア度の色
+    }
+}
 
 void DrawNames(Canvas &top, const std::vector<GetItem> &items, int page)
 {
     top.Clear(pal::Black);
-    for (int i = 0; i < kPerPage; ++i) {
-        const size_t at = (size_t)page * kPerPage + i;
+    for (int i = 0; i < kNames.PerPage(); ++i) {
+        const size_t at = (size_t)page * kNames.PerPage() + i;
         if (at >= items.size()) break;
         top.Text(6 + 132 * (i / kRows), 12 + 18 * (i % kRows), FitText(items[at].name, 128), ListColor(items[at].rare));
     }
 }
 
-bool Ask(const std::string &title, const std::string &what, const std::vector<GetItem> &items, const std::vector<GetRoom> &rooms)
+bool Ask(const std::string &title, const std::string &what, const std::vector<GetItem> &items, const std::vector<GetRoom> &rooms,
+         SpritePack &icons, int size)
 {
-    enum { No, Yes, Prev, Next, Count };
-    static const Rect R[Count] = { { 12, 211, 145, 21 }, { 163, 211, 147, 21 }, { 92, 186, 24, 20 }, { 204, 186, 24, 20 } };
-    const int pages = std::max(1, (int)((items.size() + kPerPage - 1) / kPerPage));
+    enum { No, Yes, Prev, Next, Mode, Count };
+    static const Rect R[Count] = { { 12, 211, 145, 21 }, { 163, 211, 147, 21 }, { 92, 186, 24, 20 }, { 204, 186, 24, 20 }, { 236, 186, 74, 20 } };
+    const bool canIcon = icons.Loaded();
+    bool names = sNames || !canIcon, drawTop = true;
+    View v = names ? kNames : IconView(size);
+    auto pageCount = [&]() { return std::max(1, (int)((items.size() + v.PerPage() - 1) / v.PerPage())); };
+    int pages = pageCount();
     u32 byRare[5] = {}, over = 0, room = 0;
     for (const GetItem &g : items) ++byRare[std::max(0, std::min(g.rare, 4))];
     for (const GetRoom &g : rooms) {
@@ -52,9 +79,19 @@ bool Ask(const std::string &title, const std::string &what, const std::vector<Ge
         if (in.pressed & Key::A) act = focus;
         if (in.pressed & Key::B) act = No;
         if (in.tap) for (int i = 0; i < Count; ++i) if (R[i].Hit(in.tx, in.ty)) act = i;
+        if (in.pressed & Key::Y) act = Mode;
+        if (act == Mode && canIcon) {
+            const int first = page * v.PerPage();              // 今見ている物があるページのまま
+            sNames = names = !names;
+            v = names ? kNames : IconView(size);
+            pages = pageCount();
+            page = first / v.PerPage();
+            drawTop = true;
+            rd.Mark();
+        }
         if (act == Prev) turn = -1;
         if (act == Next) turn = 1;
-        if (turn) { page = (page + turn + pages) % pages; rd.Mark(); }
+        if (turn) { page = (page + turn + pages) % pages; drawTop = true; rd.Mark(); }
         if (act == No) return false;
         if (act == Yes) {
             if (over == 0) return true;
@@ -64,7 +101,11 @@ bool Ask(const std::string &title, const std::string &what, const std::vector<Ge
             rd.Mark();
         }
         if (rd.Need()) {
-            DrawNames(top, items, page);
+            if (drawTop) {                                     // 絵は SD から読むので、ページが変わった時だけ描く
+                if (names) DrawNames(top, items, page);
+                else DrawIcons(top, items, page, v, icons, size);
+                drawTop = false;
+            }
             top.Present(OSD::GetTopScreen());
             bot.Clear(pal::Black);
             DrawWindow(bot);
@@ -89,6 +130,7 @@ bool Ask(const std::string &title, const std::string &what, const std::vector<Ge
             DrawArrow(bot, R[Prev], true);
             DrawArrow(bot, R[Next], false);
             bot.TextC({ 116, 186, 88, 20 }, Num(page + 1) + " / " + Num(pages), pal::Text);
+            if (canIcon) DrawButton(bot, R[Mode], names ? "Y アイコン" : "Y 名前");
             DrawButton(bot, R[No], "いいえ");
             DrawButton(bot, R[Yes], "はい");
             DrawFocus(bot, R[focus]);
@@ -105,11 +147,14 @@ void SortByRare(std::vector<GetItem> &items)
     std::stable_sort(items.begin(), items.end(), [](const GetItem &a, const GetItem &b) { return a.rare > b.rare; });
 }
 
-bool ConfirmGet(const std::string &title, const std::string &what, const std::vector<GetItem> &items, const std::vector<GetRoom> &rooms)
+bool ConfirmGet(const std::string &title, const std::string &what, const std::vector<GetItem> &items, const std::vector<GetRoom> &rooms,
+                const char *pack, int size)
 {
-    if (!EnsureEditorMemory(300u * 1024)) return false;
+    if (!EnsureEditorMemory(500u * 1024)) return false;   // 上画面 188 KB + 下画面 150 KB + 絵の目次
+    SpritePack icons{ 2 };
+    icons.Open(std::string(kDataDir) + pack);
     Process::Pause();
-    const bool ok = Ask(title, what, items, rooms);
+    const bool ok = Ask(title, what, items, rooms, icons, size);
     Process::Play();
     ReleaseEditorMemory();
     return ok;
