@@ -51,7 +51,7 @@ static MenuEntry *WithOption(MenuEntry *entry, const std::string &current) {
 // メニューの構成はユーザーが整理した AR の txt（00040000001C1800.txt）に合わせる。
 // txt の「○○」と「○○ OFF」は1つの ON/OFF エントリにまとめ、×1/×2… のような選択肢は同じグループで1つだけ ON になる
 static void InitMenu(PluginMenu &menu) {
-    menu += CreateSearchField("チートを検索", "名前の一部を打つと、合うチートだけが上画面に並ぶ。\n"
+    menu += CreateSearchField("チートを検索", "名前の一部を打つと、下の一覧が合うチートだけになる。\n"
                                               "かなのままでも漢字の名前が見つかる（たからばこ → 宝箱）。\n"
                                               "十字キーの上下で選び、A でそのまま使える");
 

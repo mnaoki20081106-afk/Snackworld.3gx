@@ -548,6 +548,11 @@ namespace CTRPluginFramework
         Renderer::DrawSysString(Utils::Format("Wi-Fi: %s", ws[w > 3 ? 3 : w]).c_str(), 330, y, 398, white);
     }
 
+    // 検索中のメニュー: いちばん上のメニューと同じ見た目で、[入力欄, 合うチート...] が入ったフォルダ
+    static MenuFolderImpl *g_searchMenu = nullptr;
+    static std::string     g_searchText;            // 入力欄に出す文字
+    static bool            g_searchTyping = false;  // キーボードを開いている
+
     // 虫めがね（12 x 12）。Icon::DrawSearch は黒なので、黒い欄では見えない
     static void DrawMagnifier(int x, int y, const Color &c)
     {
@@ -583,7 +588,7 @@ namespace CTRPluginFramework
         Renderer::DrawLine(posX, posY, width, maintext);
         posY += 7;
 
-        if (_showVersion && !_starMode && !folder->HasParent())
+        if (_showVersion && !_starMode && (!folder->HasParent() || folder == g_searchMenu))
             Renderer::DrawSysString(_versionStr.c_str(), _versionPosX, posYbak, 360, maintext);
 
         // Draw Entry
@@ -594,8 +599,11 @@ namespace CTRPluginFramework
         int i = std::max(0, _selector - 6);
         max = std::min(max, (i + 8));
 
-        for (; i < max; i++)
+        // 検索中は、下へ動かしても入力欄を 1 行目に残す
+        const int pinned = folder == g_searchMenu ? i : -1;
+        for (int row = i; row < max; row++)
         {
+            i = row == pinned ? 0 : row;
             MenuItem    *item = folder->_items[i];
             ItemFlags   flags = item->Flags;
             const char  *name = item->name.c_str();
@@ -622,11 +630,21 @@ namespace CTRPluginFramework
 
                 if (IsSearchField(entry->_owner))
                 {
+                    const int rowY = posY;
                     Renderer::DrawRect(posX, posY - 2, 318, 18, Color::Black);
                     Renderer::DrawRect(posX, posY - 2, 318, 18, i == _selector ? selected : Color::Gray, false);
                     DrawMagnifier(posX + 3, posY + 1, fg);
-                    Renderer::DrawSysString(name, posX + 20, posY, 350, fg, offset);
-                    posY += 1;
+                    if (folder == g_searchMenu && (g_searchTyping || !g_searchText.empty()))
+                    {
+                        // 打った文字。長い時は終わりの方を見せる
+                        const int w = Renderer::GetTextSize(g_searchText.c_str()), y = posY;
+                        Renderer::DrawSysString(g_searchText.c_str(), posX + 20, posY, 350, selected, std::max(0, w - 285));
+                        if (g_searchTyping)
+                            Renderer::DrawRect(posX + 21 + std::min(w, 288), y, 1, 14, selected);
+                    }
+                    else
+                        Renderer::DrawSysString(name, posX + 20, posY, 350, fg, offset);
+                    posY = rowY + 17;
                 }
                 else if (entry->GameFunc != nullptr && entry->MenuFunc != nullptr && IsGearCheckUnset(entry->_owner))
                 {
@@ -662,6 +680,9 @@ namespace CTRPluginFramework
             }
             posY += 4;
         }
+
+        if (folder == g_searchMenu && folder->ItemsCount() == 1)
+            Renderer::DrawSysString("該当する候補がありません", posX + 20, posY, 350, Color::Orange);
     }
 
     //###########################################
@@ -926,8 +947,8 @@ namespace CTRPluginFramework
         }
     }
 
-    // ---- チートを検索: 打つたびに、名前の一部が合うチートだけを「検索結果」のフォルダに入れる。
-    // 上画面はいつものメニューの描き方のまま。決定でそのフォルダを開き、A は選んでいる物もすぐ使う
+    // ---- チートを検索: メニューのいちばん上の欄に打った文字を出し、その下を、名前の一部が合うチートだけにする。
+    // 何も打っていない間は、ふだんのメニューのまま
     namespace
     {
         // 比べる形にする: カタカナ → ひらがな、全角の英数字 → 半角、大文字 → 小文字、空白は無し
@@ -973,18 +994,24 @@ namespace CTRPluginFramework
         class CheatSearch : public JpSearch
         {
         public:
-            CheatSearch(MenuFolderImpl &root, std::vector<MenuItem *> &items, MenuFolderImpl &result, int &selector, std::function<void(void)> render) :
-                _items(items), _result(result), _selector(selector), _render(render)
+            CheatSearch(MenuFolderImpl &root, std::vector<MenuItem *> &items, int &selector, std::function<void(void)> render) :
+                _root(root.begin(), root.end()), _items(items), _selector(selector), _render(render)
             {
                 CollectCheats(root, _all);
+                for (MenuItem *item : _root)
+                    if (item->IsEntry() && IsSearchField(item->AsMenuEntryImpl().AsMenuEntry()))
+                        _field = item;
             }
 
             void Filter(const std::vector<JpIme::U32> &words, bool waiting) override
             {
-                // 打った文字そのままに合う物が先、変換の候補に合う物が後
-                std::vector<MenuItem *> hit;
+                g_searchText = JpIme::Encode(words[0]);
                 const JpIme::U32 typed = Fold(words[0]);
-                for (size_t w = 0; w < words.size(); w++)
+                std::vector<MenuItem *> hit(1, _field);
+                if (typed.empty())
+                    hit = _root;
+                // 打った文字そのままに合う物が先、変換の候補に合う物が後
+                for (size_t w = 0; w < words.size() && !typed.empty(); w++)
                 {
                     const JpIme::U32 key = Fold(words[w]);
                     if (w > 0 && (key.empty() || key == typed))
@@ -993,80 +1020,73 @@ namespace CTRPluginFramework
                         if (c.key.find(key) != JpIme::U32::npos && std::find(hit.begin(), hit.end(), c.item) == hit.end())
                             hit.push_back(c.item);
                 }
-                if (hit.empty() && waiting)
+                if (hit.size() == 1 && waiting)
                     return;
-                if (hit != _items)
-                    _selector = 0;
+                if (hit == _items)
+                    return;
                 _items = hit;
-                _result.name = Utils::Format("検索結果 %d件", (int)hit.size());
+                _selector = typed.empty() || hit.size() == 1 ? 0 : 1;   // 合う物があれば、1 つ目を選んでおく
             }
 
             void Move(int delta) override
             {
                 const int n = _items.size();
-                if (n == 0)
-                    return;
                 _selector = (_selector + delta + n) % n;
                 SoundEngine::PlayMenuSound(SoundEngine::Event::CURSOR);
             }
 
             bool CanUse(void) override
             {
-                if (_items.empty())
+                if (_selector == 0)     // 入力欄を選んでいる
                     SoundEngine::PlayMenuSound(SoundEngine::Event::CANCEL);
-                return !_items.empty();
+                return _selector != 0;
             }
 
-            void RenderTop(void) override
-            {
-                _render();
-                if (_items.empty())
-                {
-                    int y = 52;
-                    Renderer::DrawSysString("該当する候補がありません", 40, y, 360, Color::Orange);
-                }
-            }
+            void RenderTop(void) override { _render(); }
 
         private:
-            std::vector<Cheat>       _all;
-            std::vector<MenuItem *> &_items;
-            MenuFolderImpl          &_result;
-            int                     &_selector;
+            std::vector<Cheat>        _all;
+            std::vector<MenuItem *>   _root;
+            MenuItem                 *_field{nullptr};
+            std::vector<MenuItem *>  &_items;
+            int                      &_selector;
             std::function<void(void)> _render;
         };
     }
 
     void PluginMenuHome::_OpenSearch(void)
     {
-        static MenuFolderImpl *result = new MenuFolderImpl("検索結果");   // 中身は借り物なので、消さない
-        MenuFolderImpl *const folder = _folder;
-        const int selector = _selector;
-        const bool star = _starMode;
-
-        // 検索の間、メニューは「検索結果」を開いている形にする
-        _starMode = false;
-        _folder = result;
-        _selector = 0;
-        _scrollOffset = 0.f;
-        _selectedTextSize = 0;
-        CheatSearch search(*_root, result->_items, *result, _selector, [this] { _RenderTop(); });
-        const SearchEnd end = RunJpSearch(search);
-        const int found = _selector;
-
-        _folder = folder;
-        _selector = selector;
-        _starMode = star;
-        if (end == SearchEnd::Cancel)
-            return;
-
+        if (g_searchMenu == nullptr)
+            g_searchMenu = new MenuFolderImpl(_root->name);     // 中身は借り物なので、消さない
         if (_starMode)
         {
             _showStarredBtn_OnClick();
             _showStarredBtn.SetState(false);
         }
-        result->_Open(_root, 0);        // B で、いちばん上のメニューの入力欄に戻る
-        _folder = result;
-        _selector = found;
+        // 絞ったメニューの欄で A を押した時は、続きから打つ
+        if (_folder != g_searchMenu)
+        {
+            g_searchText.clear();
+            g_searchMenu->_items = _root->_items;
+        }
+        g_searchMenu->name = _root->name;
+        g_searchMenu->_Open(_root, 0);      // B で、ふだんのメニューに戻る
+        _folder = g_searchMenu;
+        _selector = 0;
+        _scrollOffset = 0.f;
+        _selectedTextSize = 0;
+
+        CheatSearch search(*_root, g_searchMenu->_items, _selector, [this] { _RenderTop(); });
+        g_searchTyping = true;
+        const SearchEnd end = RunJpSearch(search, g_searchText);
+        g_searchTyping = false;
+
+        if (end == SearchEnd::Cancel || g_searchText.empty())
+        {
+            _folder = _root;
+            if (end != SearchEnd::Use)
+                _selector = 0;
+        }
         if (end == SearchEnd::Use)
             _TriggerEntry();
     }

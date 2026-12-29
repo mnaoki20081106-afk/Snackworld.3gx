@@ -260,6 +260,9 @@ namespace CTRPluginFramework
         {
             _text = JpIme::Decode(kb._userInput);
             _cursor = _text.size();
+            if (_search != nullptr)     // 前に打ったかなの続きから。もう一度変換の候補を出す
+                for (_compStart = _compEnd = _cursor; _compStart > 0 && JpIme::IsKana(_text[_compStart - 1]);)
+                    _compStart--;
             _BuildKeys();
             _dict.Open();
         }
@@ -824,7 +827,7 @@ namespace CTRPluginFramework
             if (_search == nullptr)
                 return;
             const bool live = _HasLive() && _liveText.size() >= 2;
-            if (_searchedOnce && _searched == _text && _searchedLive == live)
+            if (_searchedOnce && _searched == _text && (_searchedLive || !live))   // カーソルを動かしただけでは変えない
                 return;
             const size_t comp = _CompText().size();
             const bool waiting = !live && !_converting && _dict.IsOk() && comp >= 2 && comp <= kMaxLive;
@@ -1374,10 +1377,11 @@ namespace CTRPluginFramework
         return ui.Run();
     }
 
-    SearchEnd RunJpSearch(JpSearch &search)
+    SearchEnd RunJpSearch(JpSearch &search, const std::string &text)
     {
         KeyboardImpl kb;
         kb.SetMaxInput(30);
+        kb.GetInput() = text;
         kb.DisplayTopScreen = true;
         JpKeyboardUi ui(kb, &search);
         return ui.Run() != 0 ? SearchEnd::Cancel : ui.UsedA() ? SearchEnd::Use : SearchEnd::Show;
