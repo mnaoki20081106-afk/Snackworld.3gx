@@ -370,16 +370,18 @@ bool ListMissingJara(const sw::JaraAccess &acc, std::vector<sw::GetItem> &out) {
     return true;
 }
 
-// 持っていない図鑑のスナック（ボスも）
-bool ListMissingSnack(const sw::SnackAccess &acc, std::vector<sw::GetItem> &out) {
+// 持っていない図鑑のスナック。bosses = その中のボスの id
+bool ListMissingSnack(const sw::SnackAccess &acc, std::vector<sw::GetItem> &out, std::vector<u32> &bosses) {
     sw::Table t;
     std::vector<sw::SnackSlot> owned;
     if (!t.Load(std::string(kTableDir) + "snack.csv") || !acc.ListOwned(owned)) return false;
     std::vector<u32> have;
     for (const sw::SnackSlot &s : owned) have.push_back(s.rec.ParamId());
     for (const sw::TableEntry &x : t.All())
-        if (x.category != "図鑑外" && !Has(have, x.id) && GameCharaRec(x.id) != 0)
+        if (x.category != "図鑑外" && !Has(have, x.id) && GameCharaRec(x.id) != 0) {
             out.push_back({x.id, sw::ExtraInt(&x, sw::col::SRare), x.name});
+            if (x.category == "ボス") bosses.push_back(x.id);
+        }
     sw::SortByRare(out);
     return true;
 }
@@ -437,7 +439,17 @@ void RunAllSnack() {
         MessageBox("セーブを読み込んでから使ってください")();
         return;
     }
-    if (!ListMissingSnack(acc, ids)) { MessageBox("スナックを読めません\n「3gxを更新」で入れ直してください")(); return; }
+    std::vector<u32> bosses;
+    if (!ListMissingSnack(acc, ids, bosses)) { MessageBox("スナックを読めません\n「3gxを更新」で入れ直してください")(); return; }
+    if (!bosses.empty()) {   // 持っていないボスがいる時だけ聞く
+        const std::string n = std::to_string(bosses.size()) + "体";
+        const int r = Keyboard("全スナック入手\n持っていないボスが" + n + "います。", {"ボスも入手する", "ボスは入手しない"}).Open();
+        if (r < 0) return;
+        if (r == 1) {
+            ids.erase(std::remove_if(ids.begin(), ids.end(), [&](const sw::GetItem &g) { return Has(bosses, g.id); }), ids.end());
+            if (ids.empty()) { MessageBox("ボス以外のスナックは全部持っています")(); return; }
+        }
+    }
     u32 room = 0;
     while (room < 400 && GameGroupFull(party + 0xEC, 1, room, 0, 0) == 0) ++room;   // 一覧は 319 枠
     if (!AskGet("全スナック入手", "スナック", ids, {{"", (u32)ids.size(), room}}, "snack_faces.bin", 32)) return;
@@ -766,7 +778,7 @@ MenuEntry *CreateGetAllFashionEntry() {
 
 MenuEntry *CreateGetAllSnackEntry() {
     MenuEntry *e = new MenuEntry("全スナック入手", nullptr, GetAllSnack,
-                                 "持っていないスナックを\n1体ずつ入手します。\n実行すると一覧が出ます。");
+                                 "持っていないスナックを\n1体ずつ入手します。\nボスを入れるかは実行する時に選べます。");
     AllSnackName(e);
     return e;
 }
