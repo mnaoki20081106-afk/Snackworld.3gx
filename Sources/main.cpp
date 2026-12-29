@@ -57,7 +57,7 @@ static void InitMenu(PluginMenu &menu) {
 
     // ===== 移動・映像 =====
     MenuFolder *move = new MenuFolder("移動・映像");
-    *move += WithHotkeys(WithOption(new MenuEntry("座標移動＆ムーンジャンプ", CoordinateMove, CoordinateMoveMenu, "B+十字キーで移動、ZRで上昇、ZLで下降\n移動量は0.1〜100、小数も可"),
+    *move += WithHotkeys(WithOption(new MenuEntry("座標移動＆ムーンジャンプ", CoordinateMove, CoordinateMoveMenu, "移動量は0.1〜100、小数も可"),
                                     "12.0・カメラ固定"),
                          {Hotkey(Key::B, "水平移動の修飾キー（＋十字キー）"), Hotkey(Key::ZR, "上昇"),
                           Hotkey(Key::ZL, "下降")});
@@ -78,7 +78,7 @@ static void InitMenu(PluginMenu &menu) {
     *move += model;
     MenuFolder *neta = new MenuFolder("ネタコード");
     *neta += new MenuEntry("視点切り替え", CameraSwitch);
-    *neta += WithHotkeys(new MenuEntry("回転", Rotate, "Aを押している間だけ"), {Hotkey(Key::A, "回転")});
+    *neta += WithHotkeys(new MenuEntry("回転", Rotate), {Hotkey(Key::A, "回転")});
     *neta += new MenuEntry("上画面真っ黒", BlackTopScreen);
     *neta += new MenuEntry("下画面真っ黒", BlackBottomScreen);
     *neta += MakePatchEntry("モーション変更", 0x004390D4, {0x50000000});

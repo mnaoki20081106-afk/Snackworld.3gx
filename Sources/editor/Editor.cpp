@@ -48,7 +48,7 @@ void EditorEntry(MenuEntry *entry)
 
 MenuEntry *CreateEditorEntry()
 {
-    MenuEntry *e = new MenuEntry("エディター", EditorEntry, "ZR+ZLでカーソルの物を開く");
+    MenuEntry *e = new MenuEntry("エディター", EditorEntry);
     e->Hotkeys += Hotkey(Key::ZR | Key::ZL, "エディターを開く");
     return e;
 }
