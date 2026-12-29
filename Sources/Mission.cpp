@@ -46,8 +46,9 @@ constexpr u32 kPhaseSlot = 0x00804CE8, kScreenSlot = 0x00804CB0;
 constexpr u32 kGameClear = 0x176F56BB;                      // フラグ「ストーリーをクリア済み」
 constexpr u32 kLastChapter = 11, kLastPhase = 11 | 100 << 16;   // 11-100 = 話の最後の段階（ここから先へは進まない）
 constexpr u32 kSaveScreen = 0x840;
-// 話で必ずやるクエストの数（quCCNN00 の NN = 1〜）。第1章〜第13章。残りはサブクエストなので触らない
-constexpr u8 kStoryQuests[] = {3, 3, 3, 3, 3, 5, 3, 3, 4, 3, 5, 4, 5};
+// quCCNN00（CC = 01〜13、NN = 01〜）は、話で必ずやるクエストと、町の人から頼まれるクエスト。いちばん多い章で 15 個。
+// ライセンス試験など（qu31〜qu52）は入れない
+constexpr u32 kChapters = 13, kChapterQuests = 15;
 
 enum StoryState : int { S_IDLE = 0, S_ASKED, S_OPEN, S_SAVING, S_MOVING, S_DONE, S_FAILED };
 volatile int sStory = S_IDLE;
@@ -81,7 +82,7 @@ void ClearChapterQuests(u32 flags, u32 quests, u32 chapter, u32 count) {
     }
 }
 
-enum StoryOp : u8 { kFlag, kFlag6, kItem, kSnack };
+enum StoryOp : u8 { kFlag, kFlag6, kItem, kSnack };   // kSnack + 0〜3 = 仲間の色の番号
 struct StoryRow { u8 chapter, op; u32 id; };
 const StoryRow kStoryTable[] = {
 #include "StoryTable.inc"
@@ -105,14 +106,14 @@ bool ApplyStory(void) {
         case kFlag:  SetFlag(r.id); break;
         case kFlag6: reinterpret_cast<void (*)(u32, u32, u32)>(0x003F0DAC)(r.id, 3, 1); break;
         case kItem:  sNotGiven += !StoryGiveItem(r.id); break;
-        default:     sNotGiven += !StoryGiveSnack(r.id); break;
+        default:     sNotGiven += !StoryGiveSnack(r.id, r.op - kSnack); break;
         }
     }
     SetFlag(kGameClear);
     reinterpret_cast<void (*)(u32, u32, u32)>(0x003F0804)(0x5D22A722, 3, 0);
-    for (u32 c = 1; c <= sizeof(kStoryQuests); c++)
+    for (u32 c = 1; c <= kChapters; c++)
         if (have(c))
-            ClearChapterQuests(flags, quests, c, kStoryQuests[c - 1]);
+            ClearChapterQuests(flags, quests, c, kChapterQuests);
     if (sDlc & 1) {
         SetByteFlag(0x9DF9D322, 4);
         reinterpret_cast<u32 (*)(u32)>(0x0045ECCC)(1);   // スクリプトの 15227

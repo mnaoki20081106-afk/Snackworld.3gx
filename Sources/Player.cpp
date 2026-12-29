@@ -366,7 +366,8 @@ MenuFolder *CreatePlayerFolder() {
     *player += my;
     *player += new MenuEntry("ストーリースキップ", StorySkip,
                              "町で使う。すぐセーブ画面が開き、本編・第11章・\n"
-                             "DLCの2つの話が全部終わった状態になる。\n"
+                             "DLCの2つの話と、町の人から頼まれるクエストが\n"
+                             "全部終わった状態になる。\n"
                              "「はい」でセーブ。元に戻せない。\n"
                              "やめる時は「いいえ」を選び、ゲームを終了する");
     return player;

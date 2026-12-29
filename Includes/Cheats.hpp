@@ -70,7 +70,7 @@ void AllMissionsClear(MenuEntry *entry);
 void StorySkip(MenuEntry *entry);
 void StorySkipTick(void);  // 毎フレーム（メニューのコールバック）
 bool StoryGiveItem(u32 id);     // ストーリースキップ用（Items.cpp）。持っていなければ渡す。ゲームのスレッドで
-bool StoryGiveSnack(u32 id);
+bool StoryGiveSnack(u32 id, u32 variant);
 void FairyponJump(MenuEntry *entry);
 void FairyponJumpMenu(MenuEntry *entry);
 

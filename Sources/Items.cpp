@@ -304,7 +304,7 @@ bool StoryGiveItem(u32 id) {
     return GameCanGet(id, 1) != 0 && GameGetItem(id, 1) != 0;
 }
 
-bool StoryGiveSnack(u32 id) {
+bool StoryGiveSnack(u32 id, u32 variant) {
     const u32 box = StoryObj(SnackGlobal), party = StoryObj(PartyGlobal);
     if (box == 0 || party == 0) return false;
     const u32 pool = box + 0x10C, base = *reinterpret_cast<u32 *>(pool + 4), used = *reinterpret_cast<u32 *>(pool + 0x18);
@@ -313,6 +313,7 @@ bool StoryGiveSnack(u32 id) {
         if ((*reinterpret_cast<u32 *>(used + i / 32 * 4) >> (i % 32) & 1) && *reinterpret_cast<u32 *>(base + i * 0x60 + 8) == id)
             return true;
     SnackOpt opt;
+    opt.variant = variant;
     if (GameCharaRec(id) == 0 || GameGroupFull(party + 0xEC, opt.group, 0, 0, 0) != 0) return false;
     return GameGetSnack(SnackCat, id, &opt) != 0;
 }
