@@ -79,9 +79,9 @@ template <DyeMenu &M> MenuFolder *MakeFolder(const char *name, const char *note)
         *f += e;
         M.dyes.push_back(e);
     }
-    MenuEntry *gaming = new MenuEntry("ゲーミング", GamingFunc<M>, GamingMenu<M>, "色が虹色に変わり続ける。速さは設定から");
+    MenuEntry *gaming = new MenuEntry("ゲーミング", GamingFunc<M>, GamingMenu<M>, "速さは0.1〜10、小数も可");
     *f += gaming;
-    MenuEntry *picked = AsGearCheck(new MenuEntry(Colored(M.picked, "手入力"), PickedFunc<M>, PickedMenu<M>, "歯車で好きな色を決めてから、ON にする"));
+    MenuEntry *picked = AsGearCheck(new MenuEntry(Colored(M.picked, "手入力"), PickedFunc<M>, PickedMenu<M>));
     *f += picked;
     M.dyes.push_back(gaming);
     M.dyes.push_back(picked);
@@ -95,6 +95,6 @@ void EntityColorTick() {
     KeepOne(sTerrain);
 }
 
-MenuFolder *MakeEntityColorFolder() { return MakeFolder<sEntity>("エンティティ色変更", "全てのエンティティの色を変える"); }
-MenuFolder *MakeTerrainColorFolder() { return MakeFolder<sTerrain>("地形・街色変更", "街の建物や地面、構造物の色を変える"); }
+MenuFolder *MakeEntityColorFolder() { return MakeFolder<sEntity>("エンティティ色変更", ""); }
+MenuFolder *MakeTerrainColorFolder() { return MakeFolder<sTerrain>("地形・街色変更", ""); }
 } // namespace SW

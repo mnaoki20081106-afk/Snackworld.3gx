@@ -48,13 +48,7 @@ void EditorEntry(MenuEntry *entry)
 
 MenuEntry *CreateEditorEntry()
 {
-    MenuEntry *e = new MenuEntry("エディター", EditorEntry,
-        "ONにして、ZR + ZL でカーソルの物を\n開きます。キーは変えられます。\n"
-        "・ジャラ（アイテム一覧、ホルダー）\n"
-        "・スナック（一覧、おとも、ポケット）\n"
-        "・服（アイテム一覧、ファッション）\n"
-        "分からない時は、所持一覧から選べます。\n"
-        "データは「3gxを更新」で入ります。");
+    MenuEntry *e = new MenuEntry("エディター", EditorEntry, "ZR+ZLでカーソルの物を開く");
     e->Hotkeys += Hotkey(Key::ZR | Key::ZL, "エディターを開く");
     return e;
 }
@@ -91,26 +85,21 @@ void BulkFashionMenu(MenuEntry *)
 
 MenuEntry *CreateBulkFashionLevelEntry()
 {
-    return new MenuEntry("全ぼうぐレベル変更", nullptr, BulkFashionMenu,
-        "持っている防具全部のレベルを\n1〜5で選んで変えます。\n"
-        "あたま・からだ・アクセサリーが対象です。\n"
-        "下げた時、使えなくなる色は\n最初の色に戻ります。");
+    return new MenuEntry("全ぼうぐレベル変更", nullptr, BulkFashionMenu);
 }
 
 void RestoreEditorMenuScreens() { RestoreMenuScreens(); }
 
 MenuEntry *CreateBulkJaraEntry(const std::string &name, int field)
 {
-    MenuEntry *e = new MenuEntry(name, nullptr, BulkJaraMenu,
-        "A（⚙️）で実行: 変更先を選ぶ → 確認 → 所持ジャラ（武器）全部に書き込み。ドリンク・コロンは対象外。");
+    MenuEntry *e = new MenuEntry(name, nullptr, BulkJaraMenu, field == 1 ? "1〜10、整数のみ" : "");
     e->SetArg(reinterpret_cast<void *>(static_cast<uintptr_t>(field)));
     return e;
 }
 
 MenuEntry *CreateBulkSnackEntry(const std::string &name, int field)
 {
-    MenuEntry *e = new MenuEntry(name, nullptr, BulkSnackMenu,
-        "A（⚙️）で実行: 変更先を選ぶ → 確認 → 所持スナック全部に書き込み。");
+    MenuEntry *e = new MenuEntry(name, nullptr, BulkSnackMenu, field == 1 ? "0〜7、0.5刻み" : "");
     e->SetArg(reinterpret_cast<void *>(static_cast<uintptr_t>(field)));
     return e;
 }

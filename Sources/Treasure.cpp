@@ -84,9 +84,7 @@ void SlotMenu(MenuEntry *e) {
 void AddTreasureSlotEntries(CTRPluginFramework::MenuFolder *folder) {
     for (int i = 0; i < 4; ++i) {
         auto *a = new SlotArg{i};
-        MenuEntry *e = AsGearCheck(new MenuEntry(Utils::Format("スロット%d", i + 1), SlotFunc, SlotMenu,
-                                                 "お宝の報酬画面のスロットのアイテムを、選んだものにする。\n"
-                                                 "歯車で選ぶ（ジャラ一覧 / 持ち物のカーソル）。ON の間有効"));
+        MenuEntry *e = AsGearCheck(new MenuEntry(Utils::Format("スロット%d", i + 1), SlotFunc, SlotMenu));
         e->SetArg(a);
         SetEntrySuffix(e, Unset());
         *folder += e;

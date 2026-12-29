@@ -725,10 +725,10 @@ MenuEntry *MakeUseKeep(const std::string &name, u32 site, u32 orig, bool viaB, s
 // 同じ行を足し続けてメモリを使い切る（エミュレーターで再現）。以前、実機で「個数」を含む 4 項目が落ちたのも、これだと思われる。
 // 文字の種類は関係ない。1 行を枠（全角 約25字）より十分短くするか、改行を入れない
 void AddItemEntries(CTRPluginFramework::MenuFolder *f) {
-    *f += new MenuEntry("全部MAX", AllMax, "ギラン 99999999・全アイテム 999・全素材 999・CP 999999 を書き続ける");
+    *f += new MenuEntry("全部MAX", AllMax);
 
     // ---- ギラン ----
-    *f += MakeValueEntry("ギラン数変更", WriteMoney, item::MoneyMax, item::MoneyMax, "", "ON の間この額にする。額は歯車から");
+    *f += MakeValueEntry("ギラン数変更", WriteMoney, item::MoneyMax, item::MoneyMax, "", "0〜99999999、整数のみ");
     *f += MakeUseKeep("ギラン使用後", item::MoneySite, item::MoneyOrig, false,
                       {0xE59F1004,            // ldr  r1,[pc,#4]   増減のかわりに設定値
                        0xE1B01001,            // movs r1,r1        後の bmi 用にフラグを立てる（元は adds）
@@ -739,20 +739,18 @@ void AddItemEntries(CTRPluginFramework::MenuFolder *f) {
                        0xB3A01000,            // movlt r1,#0       減る分は 0 にする
                        0xE0911002,            // adds  r1,r1,r2    元の命令
                        0xE12FFF1E},           // bx    lr
-                      0, item::MoneyMax,
-                      "歯車で選ぶ:\n・減らない: 増える分はそのまま、減る分は無視\n・使用後: 増減したあと、この額になる");
+                      0, item::MoneyMax, "0〜99999999、整数のみ");
 
     // ---- アイテム / 素材 ----
-    *f += MakeValueEntry("全アイテム数変更", WriteItems, 99, item::CountMax, "個", "ON の間この値にする。値は歯車から");
-    *f += MakeValueEntry("全素材数変更", WriteMaterials, 99, item::CountMax, "個", "ON の間この値にする。値は歯車から");
+    *f += MakeValueEntry("全アイテム数変更", WriteItems, 99, item::CountMax, "個", "0〜999、整数のみ");
+    *f += MakeValueEntry("全素材数変更", WriteMaterials, 99, item::CountMax, "個", "0〜999、整数のみ");
     MenuEntry *itemUse = MakeUseKeep("アイテム使用後", item::ItemSite, item::ItemOrig, false,
                       {0xE59F1000,            // ldr r1,[pc,#0]    使った後の個数 = 設定値
                        0xE12FFF1E,            // bx  lr
                        item::CountMax},
                       2,
                       {}, 0xE1A01001,         // 減らない: site を mov r1,r1 に
-                      item::CountMax,
-                      "歯車で選ぶ:\n・減らない: 使っても減らない\n・使用後: 使ったあとこの値になる");
+                      item::CountMax, "0〜999、整数のみ");
     {
         auto *u = reinterpret_cast<UseKeep *>(itemUse->GetArg());
         u->preAddr = item::ItemPre;
@@ -761,7 +759,7 @@ void AddItemEntries(CTRPluginFramework::MenuFolder *f) {
     *f += itemUse;
 
     // ---- カルボナーラポイント ----
-    *f += MakeValueEntry("カルボナーラポイント(CP)変更", WriteCp, item::CpMax, item::CpMax, "", "ON の間この CP にする。値は歯車から");
+    *f += MakeValueEntry("カルボナーラポイント(CP)変更", WriteCp, item::CpMax, item::CpMax, "", "0〜999999、整数のみ");
     MenuEntry *cp = MakeUseKeep("カルボナーラポイント使用後", item::CpSite, item::CpOrig, true,
                       {0xE59F2004,            // ldr  r2,[pc,#4]   増減後の CP = 設定値
                        0xE1B02002,            // movs r2,r2        後の movmi / bmi 用（元は adds）
@@ -772,8 +770,7 @@ void AddItemEntries(CTRPluginFramework::MenuFolder *f) {
                        0xB3A01000,            // movlt r1,#0
                        0xE0922001,            // adds  r2,r2,r1   元の命令
                        0},                    // b     0x3F5948（下で埋める）
-                      0, item::CpMax,
-                      "歯車で選ぶ:\n・減らない: 増える分はそのまま、減る分は無視\n・使用後: 増減したあと、この値になる");
+                      0, item::CpMax, "0〜999999、整数のみ");
     {
         auto *u = reinterpret_cast<UseKeep *>(cp->GetArg());
         u->useBody[2] = MakeB(u->useCave + 8, item::CpResume);
@@ -783,8 +780,8 @@ void AddItemEntries(CTRPluginFramework::MenuFolder *f) {
 
     // ---- 強制入手（押すと 1 回だけ実行） ----
     MenuFolder *get = new MenuFolder("強制入手");
-    *get += new MenuEntry("全アイテム・全素材入手", nullptr, GetAllItems, "持っていない物も全部入手する。いくつにするかは実行するときに入力");
-    *get += new MenuEntry("だいじなもの全部入手", nullptr, GetAllKeyItems, "持っていない物を1つずつ入手する。没データは入れない");
+    *get += new MenuEntry("全アイテム・全素材入手", nullptr, GetAllItems, "1〜999、整数のみ");
+    *get += new MenuEntry("だいじなもの全部入手", nullptr, GetAllKeyItems);
     *f += get;
 }
 
@@ -836,40 +833,31 @@ GiveResult GiveAll(GiveKind kind, u32 value) {
 
 // 「ジャラ」「スナック」フォルダの歯車（⚙️）の項目
 MenuEntry *CreateGetJaraEntry() {
-    return new MenuEntry("指定ジャラ入手", nullptr, GetJara,
-                         "一覧から選んだジャラ・ドリンク・コロンを手持ちに追加する。Bで閉じるまで続けて選べる");
+    return new MenuEntry("指定ジャラ入手", nullptr, GetJara);
 }
 
 MenuEntry *CreateGetSnackEntry() {
-    return new MenuEntry("指定スナック入手", nullptr, GetSnack,
-                         "一覧から選んだスナックを手持ちに追加する（ボスも）。Bで閉じるまで続けて選べる。\n"
-                         "ボスは「設定」の「ボス技・ボススナック保存」がONの間だけ残る（入手すると自動でON）");
+    return new MenuEntry("指定スナック入手", nullptr, GetSnack);
 }
 
 MenuEntry *CreateGetAllJaraEntry() {
-    MenuEntry *e = new MenuEntry("全ジャラ入手", nullptr, GetAllJara,
-                                 "持っていないジャラを\n1個ずつ入手します。\n実行すると一覧が出ます。");
+    MenuEntry *e = new MenuEntry("全ジャラ入手", nullptr, GetAllJara, "ジャラレベルは1〜10、整数のみ");
     AllJaraName(e);
     return e;
 }
 
 MenuEntry *CreateGetFashionEntry() {
-    return new MenuEntry("指定服入手", nullptr, GetFashion,
-                         "一覧から選んだ服を1つ入手します。\nBで閉じるまで続けて選べます。");
+    return new MenuEntry("指定服入手", nullptr, GetFashion);
 }
 
 MenuEntry *CreateGetAllFashionEntry() {
-    MenuEntry *e = new MenuEntry("全装備入手", nullptr, GetAllFashion,
-                                 "持っていないあたま・からだ・\nアクセサリーを1つずつ入手します。\n"
-                                 "数字はぼうぐレベル（1〜5）です。\n"
-                                 "実行すると一覧が出ます。");
+    MenuEntry *e = new MenuEntry("全装備入手", nullptr, GetAllFashion);
     AllFashionName(e);
     return e;
 }
 
 MenuEntry *CreateGetAllSnackEntry() {
-    MenuEntry *e = new MenuEntry("全スナック入手", nullptr, GetAllSnack,
-                                 "持っていないスナックを\n1体ずつ入手します。\nボスを入れるかは実行する時に選べます。");
+    MenuEntry *e = new MenuEntry("全スナック入手", nullptr, GetAllSnack, "きずなは0〜7、0.5刻み");
     AllSnackName(e);
     return e;
 }

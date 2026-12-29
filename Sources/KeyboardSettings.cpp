@@ -74,12 +74,8 @@ MenuFolder *MakeKeyboardFolder() {
     Use();
     JpFlickTapCycle = [] { return !sFlickOnly; };
     MenuFolder *f = new MenuFolder("キーボード設定");
-    MenuEntry *only = new MenuEntry("フリック入力のみ", nullptr, FlickOnlyMenu,
-        "文字入力の、かなのキーの動き。A（⚙️）で切り替え。\n"
-        "ON: 「あ」を2回タップすると「ああ」\n"
-        "OFF: 「あ」を2回タップすると「い」\n"
-        "（1秒ほど待つと、同じ文字を続けられる）");
-    MenuEntry *sense = new MenuEntry("フリック感度調整", nullptr, FlickSenseMenu, "フリックの感度を調整できる");
+    MenuEntry *only = new MenuEntry("フリック入力のみ", nullptr, FlickOnlyMenu);
+    MenuEntry *sense = new MenuEntry("フリック感度調整", nullptr, FlickSenseMenu, "1〜10、整数のみ");
     ShowValues(only, sense);
     *f += only;
     *f += sense;

@@ -73,6 +73,9 @@ static void FlagToggle(MenuEntry *entry, PatchSet &set, bool &state, u32 flag) {
     }
 }
 
+// 入力した数字を範囲に収める。数字でない値は下限にする
+static float Clamp(float v, float lo, float hi) { return !(v >= lo) ? lo : v > hi ? hi : v; }
+
 // 一度だけ実行してエントリを切る
 bool RunOnce(MenuEntry *entry) {
     if (!entry->IsActivated())
@@ -231,8 +234,8 @@ void CoordinateMoveMenu(MenuEntry *entry) {
                 .Open();
     if (c == 0) {
         float v = sMoveStep;
-        if (Keyboard("1フレームに動く距離（通常 12.0）").Open(v, sMoveStep) >= 0 && v > 0.0f)
-            sMoveStep = v;
+        if (Keyboard("1フレームに動く距離（0.1〜100、通常 12.0）").Open(v, sMoveStep) >= 0)
+            sMoveStep = Clamp(v, 0.1f, 100.0f);
     } else if (c == 1) {
         sMoveLockCamera = !sMoveLockCamera;
     }
@@ -297,8 +300,9 @@ void MoveSpeed(MenuEntry *entry) {
 }
 void MoveSpeedMenu(MenuEntry *entry) {
     float v = sw_move_scale;
-    if (Keyboard("移動速度の倍率（通常 1.0）").Open(v, sw_move_scale) < 0 || v <= 0.0f)
+    if (Keyboard("移動速度の倍率（0.1〜10、通常 1.0）").Open(v, sw_move_scale) < 0)
         return;
+    v = Clamp(v, 0.1f, 10.0f);
     sw_move_scale = v;
     SetEntrySuffix(entry, Utils::Format("×%.1f", v));
 }
@@ -404,9 +408,9 @@ void InstantSkillMenu(MenuEntry *entry) {
         return;
     }
     float v = sSkillSpeed;
-    if (Keyboard("技モーションの再生速度（標準 15.0）").Open(v, sSkillSpeed) >= 0 && v > 0.0f) {
-        sSkillSpeed = v;
-        SetEntrySuffix(entry, Utils::Format("×%.0f", sSkillSpeed));
+    if (Keyboard("技モーションの再生速度（1〜30、標準 15.0）").Open(v, sSkillSpeed) >= 0) {
+        sSkillSpeed = Clamp(v, 1.0f, 30.0f);
+        SetEntrySuffix(entry, Utils::Format("×%.3g", sSkillSpeed));
     }
 }
 
@@ -1089,7 +1093,7 @@ static void SelectMenu(MenuEntry *e) {
 
 MenuEntry *MakeSelectEntry(const std::string &name, int kind, const std::vector<std::pair<std::string, u32>> &opts,
                            size_t defaultIndex, const std::string &note) {
-    MenuEntry *entry = new MenuEntry(name, SelectFunc, SelectMenu, note.empty() ? "値は歯車（設定）から選ぶ" : note);
+    MenuEntry *entry = new MenuEntry(name, SelectFunc, SelectMenu, note);
     auto *a = new SelectArg{static_cast<ChoiceKind>(kind), opts, defaultIndex < opts.size() ? defaultIndex : 0, name};
     entry->SetArg(a);
     SetEntrySuffix(entry, a->opts[a->sel].first);
@@ -1098,11 +1102,11 @@ MenuEntry *MakeSelectEntry(const std::string &name, int kind, const std::vector<
 
 MenuEntry *MakeGameSpeedEntry() {
     return AsGearCheck(MakeSelectEntry("ゲームスピード", 0, {{"×1.0", FloatBits(1.0f)}, {"×2.0", FloatBits(2.0f)}, {"×3.0", FloatBits(3.0f)},
-                                                 {"×5.0", FloatBits(5.0f)}, {"×10.0", FloatBits(10.0f)}}, 1, "×1.0 が通常。値は歯車から\n"));
+                                                 {"×5.0", FloatBits(5.0f)}, {"×10.0", FloatBits(10.0f)}}, 1, ""));
 }
 MenuEntry *MakeFpsEntry() {
     // app+0x625 = 何フレームに 1 回描くか（1〜6。ゲームの設定関数 0x24164C も 6 = 10FPS まで）
-    return AsGearCheck(MakeSelectEntry("FPS変更", 1, {{"10FPS", 0x601}, {"30FPS（通常）", 0x201}, {"60FPS", 0x101}}, 2, "OFF で 30FPS に戻る。値は歯車から"));
+    return AsGearCheck(MakeSelectEntry("FPS変更", 1, {{"10FPS", 0x601}, {"30FPS（通常）", 0x201}, {"60FPS", 0x101}}, 2, ""));
 }
 MenuEntry *MakeMoneyEntry() {
     return MakeSelectEntry("ギラン固定", 2, {{"99999999", 99999999}, {"表示しない（FFFFFFFF）", 0xFFFFFFFF}}, 0, "値は歯車から");
@@ -1115,7 +1119,7 @@ MenuEntry *MakeMaterialCountEntry() {
 }
 MenuEntry *MakeFairyponEntry() {
     return MakeSelectEntry("フェアリポンの行き先", 5, {{"お宝報酬画面", 0xA9B}, {"ジャラタッチ", 0x834}, {"ジャラ変更", 0x7FE},
-                                                      {"自販機（購入不可）", 0x86A}}, 0, "OFF で元に戻る。行き先は歯車から");
+                                                      {"自販機（購入不可）", 0x86A}}, 0, "");
 }
 
 // ---------------------------------------------------------------------------

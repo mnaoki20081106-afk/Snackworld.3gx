@@ -237,8 +237,7 @@ void CountFunc(MenuEntry *e) {
 }
 
 MenuEntry *MakeCount(const std::string &name, const std::string &title, u32 off) {
-    MenuEntry *e = new MenuEntry(name, CountFunc, CountMenu,
-                                 "ONにすると数を入力（0〜9999）。\nONの間その数のまま。数は歯車から変えられる");
+    MenuEntry *e = new MenuEntry(name, CountFunc, CountMenu, "0〜9999、整数のみ");
     e->SetArg(new CountArg{off, 9999, false, title});
     SetEntrySuffix(e, Cyan("9999"));
     return e;
@@ -448,33 +447,28 @@ MenuFolder *CreatePlayerFolder() {
     };
     MenuFolder *player = new MenuFolder("プレイヤー");
     *player += gear("名前変更", PlayerNameMenu);
-    *player += gear("プレイヤーLv変更", LevelMenu, "200");
-    *player += gear("Tランク変更", TRankMenu, "999", "0〜999の入力した数字に変更");
+    *player += gear("プレイヤーLv変更", LevelMenu, "200", "1〜200、整数のみ");
+    *player += gear("Tランク変更", TRankMenu, "999", "0〜999、整数のみ");
 
     MenuFolder *book = new MenuFolder("なかよしブック関連");
     *book += gear("ひとことコメント変更", CommentMenu);
-    *book += gear("遊んだ時間変更", PlayTimeMenu);
+    *book += gear("遊んだ時間変更", PlayTimeMenu, "", "時間は0〜999、分は0〜99、整数のみ");
     *book += MakeCount("すれ違った回数変更", "すれ違った回数", kPassed);
     *book += MakeCount("クエストクリア数変更", "クエストクリア数", kCleared);
     *book += MakeCount("「いいよね」された回数変更", "「いいよね」された回数", kLiked);
-    *book += new MenuEntry("スナペディア収集率100パーセント", Snapedia);
+    *book += new MenuEntry("スナペディア収集率100パーセント", Snapedia, "元に戻せない");
     *player += book;
 
     MenuFolder *my = new MenuFolder("マイメニュー関連");
-    *my += gear("全人間性レベル変更", HumanityMenu, "5");
-    *my += gear("称号全部解放", TitlesMenu);
+    *my += gear("全人間性レベル変更", HumanityMenu, "5", "0〜5、整数のみ");
+    *my += gear("称号全部解放", TitlesMenu, "", "元に戻せない");
     *player += my;
 
     MenuFolder *other = new MenuFolder("その他");
-    *other += new MenuEntry("見た目チェンジ全開放", LooksAll,
-                            "髪型・目・輪郭・声を全部選べるようにする。\n一度だけ実行。セーブデータに残る");
+    *other += new MenuEntry("見た目チェンジ全開放", LooksAll, "元に戻せない");
     *player += other;
-    *player += gear("ストーリースキップ", StorySkipMenu, "",
-                    "町で使う。話と町の人の依頼を全部終わらせる。\n"
-                    "レベルなどの最大化と、アイテム・ジャラなどの\n"
-                    "全部入手も一緒にできる（画面で選ぶ）。\n"
-                    "実行するとセーブ画面が開く。元に戻せない");
-    *player += new MenuEntry("全ミッションクリア", AllMissionsClear, "一度だけ実行。セーブデータに残るので注意");
+    *player += gear("ストーリースキップ", StorySkipMenu, "", "街の中だけ。元に戻せない");
+    *player += new MenuEntry("全ミッションクリア", AllMissionsClear, "元に戻せない");
     return player;
 }
 } // namespace SW

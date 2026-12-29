@@ -438,7 +438,7 @@ MenuFolder *MakeThemeFolder() {
     add(all, "背景セカンダリ", Change<22>);
     add(all, "背景ボーダー", Change<23>);
     add(all, "フォルダ", Change<24>);
-    *all += sGaming = new MenuEntry("ゲーミング", [](MenuEntry *) {}, [](MenuEntry *) { GamingSpeedMenu(GamingUse::Menu); }, "ON の間、上下の画面の文字・フォルダ・枠線・ボタンが虹色に変わり続ける。\n決めた色は残り、OFF で戻る。速さは設定から");
+    *all += sGaming = new MenuEntry("ゲーミング", [](MenuEntry *) {}, [](MenuEntry *) { GamingSpeedMenu(GamingUse::Menu); }, "速さは0.1〜10、小数も可");
     add(all, "すべての色をリセット", ResetAll);
     return all;
 }

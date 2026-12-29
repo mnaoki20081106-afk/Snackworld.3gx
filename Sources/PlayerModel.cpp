@@ -126,10 +126,6 @@ static void PlayerModelMenu(MenuEntry *entry) {
 }
 
 MenuEntry *MakePlayerModelEntry() {
-    return AsGearCheck(new MenuEntry(Label("設定必要"), PlayerModel, PlayerModelMenu,
-                                     "主人公を、設定で選んだスナックの見た目にする。\n"
-                                     "変わるのは、次にマップを移動した時か出撃した時。\n"
-                                     "OFFにした時も、次の移動で元に戻る。\n"
-                                     "武器の位置や技の動きは、おかしくなることがある"));
+    return AsGearCheck(new MenuEntry(Label("設定必要"), PlayerModel, PlayerModelMenu));
 }
 }
