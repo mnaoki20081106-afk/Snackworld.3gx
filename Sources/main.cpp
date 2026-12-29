@@ -4,6 +4,8 @@
 
 #include "Cheats.hpp"
 #include "KeyboardSettings.hpp"
+#include "EntityColor.hpp"
+#include "PlayerModel.hpp"
 #include "CtrpfData.hpp"
 #include "ThemeColors.hpp"
 #include "Game.hpp"
@@ -68,7 +70,7 @@ static void InitMenu(PluginMenu &menu) {
     *move += new MenuEntry("タッチワープ", TouchWarp,
                            "ダンジョンで、下画面の地図をタッチした場所の床に、指を離すとワープする。\n"
                            "床がない場所は、今と同じ高さになる。");
-    *move += WithOption(new MenuEntry("移動速度変更", MoveSpeed, MoveSpeedMenu, "OFFで元に戻す。倍率は歯車から"), "×2.0");
+    *move += WithOption(new MenuEntry("移動速度変更", MoveSpeed, MoveSpeedMenu, "進む距離だけを変える。モーションの速さは変わらない。\nOFFで元に戻す。倍率は歯車から"), "×2.0");
     // 0x635938 で次の回避を出せるか調べ、出せなければ 0x635944 の bne で抜ける。その bne を消す
     *move += MakePatchEntry("回避連打可能", 0x00635944, {0xE320F000}, "回避のモーションの途中でも、次の回避を出せる。OFFで元に戻す");
     *move += new MenuEntry("空中歩行", AirWalk, "未検証");
@@ -78,6 +80,10 @@ static void InitMenu(PluginMenu &menu) {
                            "町の人や敵に当たらず、すり抜けて歩ける。\nOFFで元に戻す");
     *move += MakeGameSpeedEntry();
     *move += MakeFpsEntry();
+    MenuFolder *model = new MenuFolder("モデル");
+    *model += MakePlayerModelEntry();
+    *model += MakeEntityColorFolder();
+    *move += model;
     MenuFolder *neta = new MenuFolder("ネタコード");
     *neta += new MenuEntry("視点切り替え", CameraSwitch, "OFFで元に戻す");
     *neta += WithHotkeys(new MenuEntry("回転", Rotate, "Aを押している間、向きが回る"), {Hotkey(Key::A, "回転")});
@@ -309,7 +315,7 @@ int main(void) {
                                       std::string("スナックワールド (JP) 更新データ v5 用\nバージョン: ") + PLUGIN_VERSION +
                                           "\nhttps://github.com/mnaoki20081106-afk/Snackworld.3gx");
     menu->SynchronizeWithFrame(true);
-    menu->OnNewFrame = [](Time) { ThemeTick(); };
+    menu->OnNewFrame = [](Time) { ThemeTick(); EntityColorTick(); };
     menu->ShowWelcomeMessage(false);
 
     if (!IsSupportedBuild())

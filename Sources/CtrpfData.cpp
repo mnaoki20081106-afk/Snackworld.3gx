@@ -99,8 +99,13 @@ u32 Fnv(u32 h, const std::string &s) {
     return (h ^ 0xFF) * 16777619u;   // 区切り
 }
 
-// SetEntrySuffix の " (値)" は設定で変わるので外す
-std::string BaseName(const std::string &n) {
+// 色の印（0x1B と 3 バイト、0x18）と SetEntrySuffix の " (値)" は、設定で変わるので外す
+std::string BaseName(const std::string &name) {
+    std::string n;
+    for (size_t i = 0; i < name.size(); i++) {
+        if (name[i] == 0x1B) i += 3;
+        else if (name[i] != 0x18) n += name[i];
+    }
     const size_t p = n.rfind(" (");
     return p != std::string::npos && !n.empty() && n.back() == ')' ? n.substr(0, p) : n;
 }

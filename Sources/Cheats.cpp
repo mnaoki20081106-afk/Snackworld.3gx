@@ -281,36 +281,26 @@ static PatchSet  sCameraSet{&sCamera};
 static bool      sCameraOn = false;
 void CameraSwitch(MenuEntry *entry) { PatchToggle(entry, sCameraSet, sCameraOn); }
 
-// 移動速度の定数 0x636354 (元 1.0)
-static float      sMoveSpeed = 2.0f;
-static CodePatch *sMoveSpeedPatch = nullptr;
+// 移動速度: 座標に足す量だけを変える（MoveSpeed.s）。
+// v1.0.165 までは 0x636354 の定数 1.0 を書き換えていた。同じ定数がモーションの再生の速さにも使われるので、足まで速く動いていた
+extern "C" void sw_move_speed();
+extern "C" { float sw_move_scale = 2.0f; }
+static constexpr u32 kMoveSpeedRelay = 0x00792E6C;
+static CodePatch sMoveSpeedRelay(kMoveSpeedRelay, {0xE51FF004, reinterpret_cast<u32>(&sw_move_speed)});
+static CodePatch sMoveSpeedHook(0x00636B88, {MakeBL(0x00636B88, kMoveSpeedRelay)});
+static PatchSet  sMoveSpeedSet{&sMoveSpeedHook};
+static bool      sMoveSpeedOn = false;
 void MoveSpeed(MenuEntry *entry) {
-    if (!IsSupportedBuild())
+    if (!IsSupportedBuild() || (entry->IsActivated() && !sMoveSpeedRelay.Apply()))
         return;
-    if (entry->IsActivated()) {
-        if (sMoveSpeedPatch == nullptr) {
-            sMoveSpeedPatch = new CodePatch(0x00636354, {FloatBits(sMoveSpeed)});
-            sMoveSpeedPatch->Apply();
-        }
-    } else if (sMoveSpeedPatch) {
-        sMoveSpeedPatch->Restore();
-        delete sMoveSpeedPatch;
-        sMoveSpeedPatch = nullptr;
-    }
+    PatchToggle(entry, sMoveSpeedSet, sMoveSpeedOn);
 }
-
 void MoveSpeedMenu(MenuEntry *entry) {
-    float v = sMoveSpeed;
-    if (Keyboard("移動速度の倍率（通常 1.0）").Open(v, sMoveSpeed) < 0 || v <= 0.0f)
+    float v = sw_move_scale;
+    if (Keyboard("移動速度の倍率（通常 1.0）").Open(v, sw_move_scale) < 0 || v <= 0.0f)
         return;
-    sMoveSpeed = v;
-    SetEntrySuffix(entry, Utils::Format("×%.1f", sMoveSpeed));
-    if (sMoveSpeedPatch) { // 実行中なら当て直す
-        sMoveSpeedPatch->Restore();
-        delete sMoveSpeedPatch;
-        sMoveSpeedPatch = new CodePatch(0x00636354, {FloatBits(sMoveSpeed)});
-        sMoveSpeedPatch->Apply();
-    }
+    sw_move_scale = v;
+    SetEntrySuffix(entry, Utils::Format("×%.1f", v));
 }
 
 // ゲームスピード app+0xA68

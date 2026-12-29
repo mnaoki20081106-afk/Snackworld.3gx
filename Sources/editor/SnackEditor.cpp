@@ -95,8 +95,8 @@ GridSpec SnackGridSpec()
     return sp;
 }
 
-// get = true: 「スナック入手」用（題名と、表に無い ID の扱いだけ違う）
-bool PickSnackKind(u32 current, u32 &out, bool get = false)
+// get = true: 「スナック入手」用（題名と、表に無い ID の扱いだけ違う）。model = true: 「主人公モデル変更」用の題名
+bool PickSnackKind(u32 current, u32 &out, bool get = false, bool model = false)
 {
     std::vector<GridCell> cells;
     for (const TableEntry &e : Assets().t.snack.All()) {
@@ -108,10 +108,10 @@ bool PickSnackKind(u32 current, u32 &out, bool get = false)
         cells.push_back(g);
     }
     GridSpec sp = SnackGridSpec();
-    sp.title = get ? "スナック入手：入手するキャラを選ぶ" : "スナック変更：変更先のキャラを選ぶ";
+    sp.title = model ? "主人公モデル変更：モデルを選ぶ" : get ? "スナック入手：入手するキャラを選ぶ" : "スナック変更：変更先のキャラを選ぶ";
     sp.unit = "体";
     sp.subBar = true;
-    sp.fromName = get ? std::string("入手") : SnackName(current);
+    sp.fromName = get ? std::string(model ? "主人公" : "入手") : SnackName(current);
     sp.tabs = { "人物", "モンスター", "ボス" };
     if (SE(current)) g_changeState.tab = IsBoss(SE(current)) ? 2 : Kind(SE(current)) == 1 ? 0 : 1;
     GridHooks hk;
@@ -554,12 +554,12 @@ bool EditSpawnList(std::vector<u32> &list, size_t limit)
     return true;
 }
 
-bool PickSnackForGet(u32 current, u32 &out, std::string &name)
+bool PickSnackForGet(u32 current, u32 &out, std::string &name, bool model)
 {
     if (!EnsureEditorMemory()) return false;
     Assets().Load();
     Process::Pause();
-    const bool ok = PickSnackKind(current, out, true);
+    const bool ok = PickSnackKind(current, out, true, model);
     Process::Play();
     if (ok) name = SnackName(out);
     ReleaseEditorMemory();

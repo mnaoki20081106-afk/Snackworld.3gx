@@ -329,6 +329,8 @@ void ResetAll(MenuEntry *) {
 
 } // namespace
 
+bool PickColor(Color &color) { return ColorPicker(color).Run(color); }
+
 void LoadThemeColors() {
     TakeDefaults();
     File f;

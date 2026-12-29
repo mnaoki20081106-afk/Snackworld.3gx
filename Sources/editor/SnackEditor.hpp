@@ -16,7 +16,7 @@ void OpenSnackEditorFromList();
 bool PickCharaGrid(const std::string &title, u32 &param);
 
 // スナック入手用: スナック変更と同じ一覧から 1 体選ぶ。name = 表示名
-bool PickSnackForGet(u32 current, u32 &out, std::string &name);
+bool PickSnackForGet(u32 current, u32 &out, std::string &name, bool model = false);   // model = 主人公モデル変更
 
 // 出現モンスター変更: 下画面 = スナックの一覧（選ぶと追加）、上画面 = 出現リスト（十字キー上で移り、A で消す）
 // 開けなければ false
