@@ -74,6 +74,8 @@ static void InitMenu(PluginMenu &menu) {
     *move += new MenuEntry("空中歩行", AirWalk, "未検証");
     *move += new MenuEntry("低速落下", SlowFall);
     *move += new MenuEntry("壁貫通", WallThrough, "OFFで元に戻す");
+    *move += new MenuEntry("エンティティ貫通", EntityThrough,
+                           "町の人や敵に当たらず、すり抜けて歩ける。\nOFFで元に戻す");
     *move += MakeGameSpeedEntry();
     *move += MakeFpsEntry();
     MenuFolder *neta = new MenuFolder("ネタコード");

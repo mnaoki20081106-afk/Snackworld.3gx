@@ -816,6 +816,8 @@ GiveResult GiveAll(GiveKind kind, u32 value) {
     if (kind == GiveKind::Item) {
         u32 made[2];
         MakeAllItems(inv, db, value, made);
+        WriteMoney(item::MoneyMax);
+        WriteCp(item::CpMax);
         r.made = r.total = made[0] + made[1] + MakeAllKeyItems(inv, db);
         r.ok = true;
         return r;

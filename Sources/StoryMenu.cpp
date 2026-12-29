@@ -17,7 +17,7 @@ namespace pal = sw::pal;
 
 namespace {
 
-enum { Lv, TRank, Human, Passed, Cleared, Liked, Titles, Snape, Item, Snack, Jara, Wear, kRows, Close = kRows, Run, kCount };
+enum { Lv, TRank, Human, Passed, Cleared, Liked, Titles, Snape, Item, Snack, Jara, Wear, Looks, kRows, Close = kRows, Run, kCount };
 
 struct Row {
     const char *name;
@@ -36,10 +36,11 @@ Row sRows[kRows] = {
     {"いいよね回数", 0, 9999, 9999, true, "「いいよね」された回数"},
     {"称号 全部解放", 0, 0, 0, true, "称号を全部解放する"},
     {"スナペディア100%", 0, 0, 0, true, "図鑑を全部登録する。物は増えない"},
-    {"アイテム", 1, 999, 999, true, "アイテム・素材を全部この数に。だいじなものも入手"},
+    {"アイテム", 1, 999, 999, true, "全部この数に。だいじなもの入手、ギラン・CP最大"},
     {"スナック", 0, 14, 14, true, "持っていないスナックを1体ずつ。数はきずな。ボス抜き"},
     {"ジャラ", 1, 10, 10, true, "持っていないジャラを1個ずつ。数はジャラレベル"},
     {"ファッション", 1, 5, 5, true, "持っていない防具を1個ずつ。数はぼうぐレベル"},
+    {"見た目チェンジ", 0, 0, 0, true, "髪型・目・輪郭・声を全部選べるようにする"},
 };
 
 constexpr int kRowH = 19, kTop = 32;
@@ -162,7 +163,7 @@ std::string Execute() {
     const auto add = [](std::string &s, const std::string &t) { s += (s.empty() ? "" : "・") + t; };
     StoryRaiseLimits();
     static const GiveKind kinds[] = {GiveKind::Item, GiveKind::Snack, GiveKind::Jara, GiveKind::Fashion};
-    for (int i = Item; i < kRows; ++i) {
+    for (int i = Item; i <= Wear; ++i) {
         if (!sRows[i].on) continue;
         const GiveResult r = GiveAll(kinds[i - Item], sRows[i].value);
         if (!r.ok) { add(bad, sRows[i].name); continue; }
@@ -181,6 +182,7 @@ std::string Execute() {
     x.liked = num(Liked);
     x.titles = sRows[Titles].on;
     x.snapedia = sRows[Snape].on;
+    x.looks = sRows[Looks].on;
     const std::string no = SetPlayerExtras(x);
     if (!no.empty()) add(bad, no);
     StoryStart();

@@ -14,6 +14,7 @@ void CoordinateMoveMenu(MenuEntry *entry);
 void MoonJump(MenuEntry *entry);
 void SlowFall(MenuEntry *entry);
 void WallThrough(MenuEntry *entry);
+void EntityThrough(MenuEntry *entry);
 void MoveSpeed(MenuEntry *entry);
 void MoveSpeedMenu(MenuEntry *entry);
 void GameSpeed(MenuEntry *entry);

@@ -263,6 +263,19 @@ static PatchSet  sWallSet{&sWall};
 static bool      sWallOn = false;
 void WallThrough(MenuEntry *entry) { PatchToggle(entry, sWallSet, sWallOn); }
 
+// エンティティ貫通 → 中継 0x792EF4〜0x792EFB → Sources/Ghost.s。中継は OFF でも残す
+extern "C" void sw_ghost();
+static constexpr u32 kGhostRelay = 0x00792EF4;
+static CodePatch sGhostRelay(kGhostRelay, {0xE51FF004, reinterpret_cast<u32>(&sw_ghost)});
+static CodePatch sGhostHook(0x004391D0, {MakeBL(0x004391D0, kGhostRelay)});
+static PatchSet  sGhostSet{&sGhostHook};
+static bool      sGhostOn = false;
+void EntityThrough(MenuEntry *entry) {
+    if (!IsSupportedBuild() || (entry->IsActivated() && !sGhostRelay.Apply()))
+        return;
+    PatchToggle(entry, sGhostSet, sGhostOn);
+}
+
 static CodePatch sCamera(0x00123A54, {0xEA000071});
 static PatchSet  sCameraSet{&sCamera};
 static bool      sCameraOn = false;

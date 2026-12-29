@@ -20,6 +20,7 @@ constexpr u32 CharaGlobal  = 0x00804D70;   // キャラのマスター
 constexpr u32 ItemGlobal   = 0x00804D98;   // アイテムのマスター
 constexpr u32 TitleGlobal  = 0x00804E80;   // 称号の表
 constexpr u32 FlagNames    = 0x00804DA8;   // フラグの名前の表（0x3F0B84 / 0x3F0804 が使う）
+constexpr u32 LooksGlobal  = 0x00804EF8;   // 見た目チェンジの部品の表
 constexpr u32 HumanGlobal  = 0x00804D78;   // 人間性の表
 constexpr u32 PartyGlobal  = 0x00804CD8;
 constexpr u32 PoolGlobal   = 0x00804CD0;
@@ -340,6 +341,46 @@ void Snapedia(MenuEntry *e) {
     Say(s);
 }
 
+// ---- 見た目チェンジ ----
+// 輪郭・目・髪・声のうち、アイテムを入手するまで一覧に出ない物を、ゲームのイベントと同じく入手済みにする。
+// 種類 0〜10 = 輪郭 男/女、目 男/女、髪 男/女、帽子、服、アクセサリー、声 男/女。6〜8 は着る物（持ち物の装備）なので触らない
+// 出す文を返す。done = 全部開放できた
+std::string OpenLooks(bool &done) {
+    done = false;
+    const u32 t = Obj(LooksGlobal), im = Obj(ItemGlobal);
+    if (!Page() || !t || !im || !Obj(FlagGlobal)) return kNoSave;
+    u32 all = 0, made = 0;
+    for (u32 pass = 0; pass < 2; ++pass)           // 1回目は表が想定どおりか見るだけ
+        for (u32 k = 0; k <= 10; ++k) {
+            if (k >= 6 && k <= 8) continue;
+            const u32 rec = t + 0x28 + k * 0x1C, p = R32(rec + 8), n = R16(rec + 0x16);
+            if (n == 0 || n > 256 || !HeapPtr(p)) return "見た目の表が想定と違うので、何も変えていません";
+            for (u32 i = 0; i < n; ++i) {
+                const u32 id = R32(p + i * 0x10 + 0xC);
+                if (id == 0) continue;             // 初めから使える
+                const u32 it = Call<u32>(0x006D96D0, im, id);
+                if (!HeapPtr(it)) continue;        // アイテムの記録が無い（DLC の物など）
+                const u32 no = R16(it + 0xE);
+                if (no == 0 || no >= 0x500) return "見た目の表が想定と違うので、何も変えていません";
+                if (pass == 0) { ++all; continue; }
+                if (Call<u32>(0x003F13B8, no)) continue;
+                Call<void>(0x003F15D8, no, 3, 1);  // 入手済みの記録（セーブに入る）
+                ++made;
+            }
+        }
+    if (all == 0) return "見た目の表が想定と違うので、何も変えていません";
+    done = true;
+    if (made == 0) return "見た目は、もう全部開放されています";
+    return Utils::Format("髪型・目・輪郭・声を %u 個開放しました（全%u個）\nゲームの中でセーブすると残ります", (unsigned)made, (unsigned)all);
+}
+
+void LooksAll(MenuEntry *e) {
+    if (!RunOnce(e)) return;
+    bool done;
+    const std::string s = OpenLooks(done);
+    Say(s);
+}
+
 // ---- 称号 ----
 // 出す文を返す。done = 全部解放できた
 std::string OpenTitles(bool &done) {
@@ -393,6 +434,9 @@ std::string SetPlayerExtras(const PlayerExtras &x) {
     done = true;
     if (x.snapedia) RegisterSnapedia(done);
     need(done, "スナペディア");
+    done = true;
+    if (x.looks) OpenLooks(done);
+    need(done, "見た目チェンジ");
     return bad;
 }
 
@@ -420,6 +464,11 @@ MenuFolder *CreatePlayerFolder() {
     *my += gear("全人間性レベル変更", HumanityMenu, "5");
     *my += gear("称号全部解放", TitlesMenu);
     *player += my;
+
+    MenuFolder *other = new MenuFolder("その他");
+    *other += new MenuEntry("見た目チェンジ全開放", LooksAll,
+                            "髪型・目・輪郭・声を全部選べるようにする。\n一度だけ実行。セーブデータに残る");
+    *player += other;
     *player += gear("ストーリースキップ", StorySkipMenu, "",
                     "町で使う。話と町の人の依頼を全部終わらせる。\n"
                     "レベルなどの最大化と、アイテム・ジャラなどの\n"
