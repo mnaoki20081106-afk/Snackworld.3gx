@@ -17,7 +17,6 @@ const Dye kDyes[] = {
     {"ピンク", Color(0xFF, 0x70, 0xC0)}, {"茶色", Color(0x90, 0x50, 0x20)}, {"黒", Color(0x10, 0x10, 0x10)}};
 
 MenuEntry *sNow = nullptr;      // 染めている項目。1 つだけ ON になる
-MenuEntry *sGamingDye = nullptr;
 std::vector<MenuEntry *> sDyes;  // 全部の項目
 MenuEntry *sChecked = nullptr;   // 一覧で最後に ON にした項目
 Color      sPicked(0xFF, 0xFF, 0xFF);
@@ -58,13 +57,6 @@ void PickedMenu(MenuEntry *e) {
 } // namespace
 
 void EntityColorTick() {
-    if (sGamingDye == nullptr)
-        return;
-    std::string &name = sGamingDye->Name();     // 先頭の 0x1B の後の色 3 バイトだけを替える（毎フレーム作り直さない）
-    if (name.size() > 4 && name[0] == 0x1B) {
-        const Color c = Rainbow(255);
-        name[1] = c.r, name[2] = c.g, name[3] = c.b;    // Rainbow の色はどれも 0x10 より大きい
-    }
     // 今 ON にした物だけを残す
     for (MenuEntry *e : sDyes)
         if (e != sChecked && e->IsActivated()) {
@@ -83,10 +75,11 @@ MenuFolder *MakeEntityColorFolder() {
         *f += e;
         sDyes.push_back(e);
     }
-    *f += sGamingDye = new MenuEntry(Colored(Color(0xFF, 0x3C, 0x3C), "ゲーミング"), GamingFunc, "色が虹色に変わり続ける");
+    MenuEntry *gaming = new MenuEntry("ゲーミング", GamingFunc, "色が虹色に変わり続ける");
+    *f += gaming;
     MenuEntry *picked = AsGearCheck(new MenuEntry(Colored(sPicked, "手入力"), PickedFunc, PickedMenu, "歯車で好きな色を決めてから、ON にする"));
     *f += picked;
-    sDyes.push_back(sGamingDye);
+    sDyes.push_back(gaming);
     sDyes.push_back(picked);
     return f;
 }
