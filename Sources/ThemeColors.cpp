@@ -21,14 +21,15 @@ namespace SW {
 using namespace CTRPluginFramework;
 namespace {
 
-constexpr const char *kSpeedFile = "GamingSpeed.bin";   // 虹色の速さ 2 つ（float。GamingUse の順）
+constexpr const char *kSpeedFile = "GamingSpeed.bin";   // 虹色の速さ（float。GamingUse の順。v1.0.166 までは 2 つ）
 constexpr const char *kFile = "CTRPFColors.bin", *kFavoriteFile = "FavoriteColors.dat";
 constexpr u32 kMagic = 0x314C4F43, kColors = 25, kMaxFavorites = 1000;   // "COL1"
 constexpr int kColumns = 7, kPage = kColumns * 4;
 constexpr u32 kText = 17;     // メインテキスト、ウィンドウタイトル、選択項目、非選択項目の順
 constexpr u32 kBorder = 23;
 MenuEntry *sGaming = nullptr;
-float sSpeed[2] = {1.0f, 1.0f};
+constexpr u32 kUses = 3;
+float sSpeed[kUses] = {1.0f, 1.0f, 1.0f};
 constexpr float kSlow = 0.1f, kFast = 10.0f;
 
 const Color kBasic[kPage] = {
@@ -338,9 +339,9 @@ void GamingSpeedMenu(GamingUse use) {
     if (Keyboard("虹色が変わる速さの倍率（0.1〜10）\n大きいほど速い（通常 1.0）").Open(v, speed) < 0)
         return;
     speed = v >= kSlow ? std::min(v, kFast) : kSlow;
-    u32 raw[2];
+    u32 raw[kUses];
     std::memcpy(raw, sSpeed, sizeof(raw));
-    if (!WriteWords(kSpeedFile, raw, 2))
+    if (!WriteWords(kSpeedFile, raw, kUses))
         MessageBox("エラー", "速さの保存に失敗しました。")();
 }
 
@@ -359,9 +360,10 @@ void LoadThemeColors() {
     UseColors();
     File s;
     if (File::Open(s, kSpeedFile, File::READ) == 0) {
-        float v[2];
-        if (s.GetSize() == sizeof(v) && s.Read(v, sizeof(v)) == 0)
-            for (int i = 0; i < 2; i++)
+        float v[kUses] = {};
+        const u32 size = (u32)s.GetSize();
+        if (size <= sizeof(v) && s.Read(v, size) == 0)
+            for (u32 i = 0; i < kUses; i++)
                 if (v[i] >= kSlow && v[i] <= kFast) sSpeed[i] = v[i];
         s.Close();
     }

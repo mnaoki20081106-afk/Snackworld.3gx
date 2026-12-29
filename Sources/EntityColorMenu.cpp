@@ -1,4 +1,4 @@
-// C++20 / EntityColorMenu.cpp / CTRPF 3gx / Snack World — 「移動・映像 > モデル > エンティティ色変更」のメニュー（染める処理は EntityColor.cpp）
+// C++20 / EntityColorMenu.cpp / CTRPF 3gx / Snack World — 「移動・映像 > モデル」のエンティティ色変更と地形・街色変更のメニュー（染める処理は EntityColor.cpp）
 #include "EntityColor.hpp"
 #include "MenuStyle.hpp"
 #include "ThemeColors.hpp"
@@ -16,10 +16,15 @@ const Dye kDyes[] = {
     {"水色", Color(0x60, 0xD8, 0xFF)},   {"青", Color(0x20, 0x50, 0xFF)},   {"紫", Color(0xA0, 0x40, 0xFF)},
     {"ピンク", Color(0xFF, 0x70, 0xC0)}, {"茶色", Color(0x90, 0x50, 0x20)}, {"黒", Color(0x10, 0x10, 0x10)}};
 
-MenuEntry *sNow = nullptr;      // 染めている項目。1 つだけ ON になる
-std::vector<MenuEntry *> sDyes;  // 全部の項目
-MenuEntry *sChecked = nullptr;   // 一覧で最後に ON にした項目
-Color      sPicked(0xFF, 0xFF, 0xFF);
+struct DyeMenu {
+    void (*set)(bool on, u8 r, u8 g, u8 b);
+    GamingUse gaming;
+    MenuEntry *now = nullptr;        // 染めている項目。1 つだけ ON になる
+    std::vector<MenuEntry *> dyes = {};   // 全部の項目
+    MenuEntry *checked = nullptr;    // 一覧で最後に ON にした項目
+    Color picked = Color(0xFF, 0xFF, 0xFF);
+};
+DyeMenu sEntity{SetEntityColor, GamingUse::Entity}, sTerrain{SetTerrainColor, GamingUse::Terrain};
 
 // 名前を、実際に染める色で書く。背景も黒いので、暗すぎる色は読める明るさまで上げる
 std::string Colored(Color c, const char *name) {
@@ -32,56 +37,64 @@ std::string Colored(Color c, const char *name) {
     return (Color(part(c.r), part(c.g), part(c.b)) << std::string(name)) + "\x18";
 }
 
-void Run(MenuEntry *e, const Color &c) {
+void Run(DyeMenu &m, MenuEntry *e, const Color &c) {
     if (e->IsActivated()) {
-        if (sNow != e && sNow != nullptr)
-            sNow->Disable();
-        sNow = e;
-        SetEntityColor(true, c.r, c.g, c.b);
-    } else if (sNow == e) {
-        sNow = nullptr;
-        SetEntityColor(false, 0, 0, 0);
+        if (m.now != e && m.now != nullptr)
+            m.now->Disable();
+        m.now = e;
+        m.set(true, c.r, c.g, c.b);
+    } else if (m.now == e) {
+        m.now = nullptr;
+        m.set(false, 0, 0, 0);
     }
 }
 
-void DyeFunc(MenuEntry *e) { Run(e, reinterpret_cast<const Dye *>(e->GetArg())->color); }
-void GamingFunc(MenuEntry *e) { Run(e, Rainbow(GamingUse::Entity)); }
-void PickedFunc(MenuEntry *e) { Run(e, sPicked); }
-void PickedMenu(MenuEntry *e) {
-    if (!PickColor(sPicked))
+template <DyeMenu &M> void DyeFunc(MenuEntry *e) { Run(M, e, reinterpret_cast<const Dye *>(e->GetArg())->color); }
+template <DyeMenu &M> void GamingFunc(MenuEntry *e) { Run(M, e, Rainbow(M.gaming)); }
+template <DyeMenu &M> void GamingMenu(MenuEntry *) { GamingSpeedMenu(M.gaming); }
+template <DyeMenu &M> void PickedFunc(MenuEntry *e) { Run(M, e, M.picked); }
+template <DyeMenu &M> void PickedMenu(MenuEntry *e) {
+    if (!PickColor(M.picked))
         return;
-    e->Name() = Colored(sPicked, "手入力");
+    e->Name() = Colored(M.picked, "手入力");
     SetGearConfigured(e);
 }
 
-} // namespace
-
-void EntityColorTick() {
-    // 今 ON にした物だけを残す
-    for (MenuEntry *e : sDyes)
-        if (e != sChecked && e->IsActivated()) {
-            sChecked = e;
-            for (MenuEntry *o : sDyes)
+// 今 ON にした物だけを残す
+void KeepOne(DyeMenu &m) {
+    for (MenuEntry *e : m.dyes)
+        if (e != m.checked && e->IsActivated()) {
+            m.checked = e;
+            for (MenuEntry *o : m.dyes)
                 if (o != e && o->IsActivated()) o->Disable();
             break;
         }
 }
 
-MenuFolder *MakeEntityColorFolder() {
-    MenuFolder *f = new MenuFolder("エンティティ色変更", "全てのエンティティの色を変える");
+template <DyeMenu &M> MenuFolder *MakeFolder(const char *name, const char *note) {
+    MenuFolder *f = new MenuFolder(name, note);
     for (const Dye &d : kDyes) {
-        MenuEntry *e = new MenuEntry(Colored(d.color, d.name), DyeFunc);
+        MenuEntry *e = new MenuEntry(Colored(d.color, d.name), DyeFunc<M>);
         e->SetArg(const_cast<Dye *>(&d));
         *f += e;
-        sDyes.push_back(e);
+        M.dyes.push_back(e);
     }
-    MenuEntry *gaming = new MenuEntry("ゲーミング", GamingFunc, [](MenuEntry *) { GamingSpeedMenu(GamingUse::Entity); },
-                                      "色が虹色に変わり続ける。速さは設定から");
+    MenuEntry *gaming = new MenuEntry("ゲーミング", GamingFunc<M>, GamingMenu<M>, "色が虹色に変わり続ける。速さは設定から");
     *f += gaming;
-    MenuEntry *picked = AsGearCheck(new MenuEntry(Colored(sPicked, "手入力"), PickedFunc, PickedMenu, "歯車で好きな色を決めてから、ON にする"));
+    MenuEntry *picked = AsGearCheck(new MenuEntry(Colored(M.picked, "手入力"), PickedFunc<M>, PickedMenu<M>, "歯車で好きな色を決めてから、ON にする"));
     *f += picked;
-    sDyes.push_back(gaming);
-    sDyes.push_back(picked);
+    M.dyes.push_back(gaming);
+    M.dyes.push_back(picked);
     return f;
 }
+
+} // namespace
+
+void EntityColorTick() {
+    KeepOne(sEntity);
+    KeepOne(sTerrain);
+}
+
+MenuFolder *MakeEntityColorFolder() { return MakeFolder<sEntity>("エンティティ色変更", "全てのエンティティの色を変える"); }
+MenuFolder *MakeTerrainColorFolder() { return MakeFolder<sTerrain>("地形・街色変更", "街の建物や地面、構造物の色を変える"); }
 } // namespace SW

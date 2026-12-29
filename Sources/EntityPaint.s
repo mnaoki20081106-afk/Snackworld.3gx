@@ -26,6 +26,8 @@ sw_entity_color:
  pop {r4,r5,r6,pc}
 
 @ r0 = モデルの入れ物（0 でもよい）、r5 = 状態 { ON, r, g, b }
+.global sw_paint_model
+sw_paint_model:
 paint:
  cmp r0,#0
  bxeq lr
@@ -92,4 +94,58 @@ paint:
  subs r9,r9,#1
  bne 1b
  pop {r4-r11,pc}
+ .ltorg
+
+@ 地形・街色変更: 0x3EB66C（bl 0x3E5CEC = 置物の更新。地図の更新 0x3EEA5C も済んだ後）の代わりに通る（中継 0x7924BC）
+@ 地図 4 枚（管理 M+0x3FBC4、0x300 刻み）の本体と区画、置物 128 個（M+0x487C4、0x70 刻み）を染める。空（+0x2A0）は触らない
+@ モデル持ち: +4 モデルの入れ物、+8 種類（0 = 普通のモデル）。+0x10 はモーションなので、無くても染める
+.global sw_terrain_color
+sw_terrain_color:
+ push {r4-r9,r10,lr}
+ ldr r12,=0x3e5cec
+ blx r12
+ ldr r4,=0x804cb8
+ ldr r4,[r4]
+ cmp r4,#0
+ popeq {r4-r9,r10,pc}
+ ldr r5,=sw_terrain_color_state
+ ldr r6,=0x3fbc4
+ add r6,r4,r6                 @ 地図
+ mov r7,#4
+1: ldr r0,[r6,#0x2fc]
+ cmp r0,#0
+ beq 3f                       @ 使っていない枠
+ add r0,r6,#0x6c
+ bl held
+ ldr r8,[r6,#0x50]            @ 区画: 先頭、刻み、個数
+ ldr r9,[r6,#0x54]
+ ldrh r10,[r6,#0x58]
+ cmp r8,#0
+ moveq r10,#0
+2: subs r10,r10,#1
+ blo 3f
+ add r0,r8,#8
+ bl held
+ add r8,r8,r9
+ b 2b
+3: add r6,r6,#0x300
+ subs r7,r7,#1
+ bne 1b
+ ldr r6,=0x487d0              @ 0x487C4 + 0xC
+ add r6,r4,r6
+ mov r7,#128
+4: mov r0,r6
+ bl held
+ add r6,r6,#0x70
+ subs r7,r7,#1
+ bne 4b
+ pop {r4-r9,r10,pc}
+
+@ r0 = モデル持ち
+held:
+ ldr r1,[r0,#8]
+ cmp r1,#0
+ bxne lr
+ ldr r0,[r0,#4]
+ b paint
  .ltorg

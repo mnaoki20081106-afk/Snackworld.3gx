@@ -83,6 +83,7 @@ static void InitMenu(PluginMenu &menu) {
     MenuFolder *model = new MenuFolder("モデル");
     *model += MakePlayerModelEntry();
     *model += MakeEntityColorFolder();
+    *model += MakeTerrainColorFolder();
     *move += model;
     MenuFolder *neta = new MenuFolder("ネタコード");
     *neta += new MenuEntry("視点切り替え", CameraSwitch, "OFFで元に戻す");
