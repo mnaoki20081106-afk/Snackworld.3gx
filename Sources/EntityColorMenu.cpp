@@ -60,7 +60,11 @@ void PickedMenu(MenuEntry *e) {
 void EntityColorTick() {
     if (sGamingDye == nullptr)
         return;
-    sGamingDye->Name() = Colored(Rainbow(255), "ゲーミング");
+    std::string &name = sGamingDye->Name();     // 先頭の 0x1B の後の色 3 バイトだけを替える（毎フレーム作り直さない）
+    if (name.size() > 4 && name[0] == 0x1B) {
+        const Color c = Rainbow(255);
+        name[1] = c.r, name[2] = c.g, name[3] = c.b;    // Rainbow の色はどれも 0x10 より大きい
+    }
     // 今 ON にした物だけを残す
     for (MenuEntry *e : sDyes)
         if (e != sChecked && e->IsActivated()) {
