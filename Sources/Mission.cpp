@@ -88,6 +88,19 @@ const StoryRow kStoryTable[] = {
 #include "StoryTable.inc"
 };
 
+// ムービーの一覧（movie_app_2.00.31.cfg.bin）のうち、ボスの登場ムービー。どれも「登場イベント ev60_* を見た」フラグで開く。
+// 話のムービーと魔王デミグラス（0x6B1A8006）の分は StoryTable.inc にある。章 = 12 / 13 は DLC のボス
+struct MovieFlag { u8 chapter; u32 id; };
+const MovieFlag kMovieFlags[] = {
+    {0, 0xC355F6D4}, {0, 0xBE220291}, {0, 0xC113488D}, {0, 0xBC64BCC8}, {0, 0xC0D122BA},
+    {0, 0xBDA6D6FF}, {0, 0xC45C5E08}, {0, 0xB92BAA4D}, {0, 0x7CE0396D}, {0, 0x0197CD28},
+    {0, 0xC7D88A66}, {0, 0xBAAF7E23}, {0, 0x786D45DF}, {0, 0x051AB19A}, {0, 0x2E37E259},
+    {0, 0x372CD318}, {0, 0x695C3E5F}, {0, 0x142BCA1A}, {0, 0xCD46A76C}, {12, 0xB0315329},
+    {12, 0x7F64ED03}, {12, 0x02131946}, {12, 0xCC84CD5B}, {12, 0xB1F3391E}, {12, 0x6AD8EA31},
+    {13, 0x17AF1E74}, {13, 0x75FAC009}, {13, 0x088D344C}, {13, 0x6F97FCB4}, {13, 0x12E008F1},
+    {13, 0x166D7443},
+};
+
 inline void SetFlag(u32 id) { reinterpret_cast<void (*)(u32, u32, u32)>(0x003F0804)(id, 3, 1); }
 inline void SetByteFlag(u32 id, u32 v) { reinterpret_cast<void (*)(u32, u32, u32)>(0x003F0C94)(id, 1, v); }
 
@@ -109,6 +122,9 @@ bool ApplyStory(void) {
         default:     sNotGiven += !StoryGiveSnack(r.id, r.op - kSnack); break;
         }
     }
+    for (const MovieFlag &m : kMovieFlags)
+        if (have(m.chapter))
+            SetFlag(m.id);
     SetFlag(kGameClear);
     reinterpret_cast<void (*)(u32, u32, u32)>(0x003F0804)(0x5D22A722, 3, 0);
     for (u32 c = 1; c <= kChapters; c++)
