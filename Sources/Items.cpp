@@ -147,13 +147,13 @@ MenuEntry *MakeValueEntry(const std::string &name, void (*write)(u32), u32 def, 
 
 // ---- 入手（ゲームの関数で、持っていない物の枠を作る） ----
 using FindFn = u32 (*)(u32 cat, u32 id);                                  // → ハンドル。無ければ 0
-using AddFn  = u32 (*)(u32 cat, u32 id, u32 count);                       // アイテム・素材
-using AddCatFn = u32 (*)(u32 cat, u32 n, u32 id, u32 count, u32 arg);     // 分類ごとの入手
-using FlagFn = void (*)(u32 index, u32 arg, u32 on);                      // 入手済みの記録
-const FindFn   GameFind   = reinterpret_cast<FindFn>(0x0058767C);
-const AddFn    GameAdd    = reinterpret_cast<AddFn>(0x007542A0);
-const AddCatFn GameAddCat = reinterpret_cast<AddCatFn>(0x0058774C);
-const FlagFn   GameFlag   = reinterpret_cast<FlagFn>(0x003F15D8);
+using CanGetFn = u32 (*)(u32 id, u32 count);                              // 空きがあれば 0 以外
+using GetItemFn = u32 (*)(u32 id, u32 count);                             // ゲームの正規の入手 → ハンドル。入手済みの記録も付く
+using RegisterFn = u32 (*)(u32 id, u32 on);                               // 入手済みの記録だけ（もうあれば何もしない）
+const FindFn     GameFind     = reinterpret_cast<FindFn>(0x0058767C);
+const CanGetFn   GameCanGet   = reinterpret_cast<CanGetFn>(0x00679FF8);
+const GetItemFn  GameGetItem  = reinterpret_cast<GetItemFn>(0x0067C53C);
+const RegisterFn GameRegister = reinterpret_cast<RegisterFn>(0x00679498);
 
 // 説明文が無い没のだいじなもの（実機で確認した 14 件）
 constexpr u32 kUnusedKeyItems[] = {
@@ -187,27 +187,18 @@ bool ReadBag(u32 &inv, u32 &db) {
     return owned != 0;
 }
 
-// 入手済みの記録を付ける（だいじなものだけ）
-void MarkObtained(u32 rec) {
-    u16 flag = 0;
-    if (Process::Read16(rec + 0xE, flag) && flag != 0) GameFlag(flag, 3, 1);
-}
-
-// 条件は付けない（除くのは add の中のブラックリストだけ）。key = true（だいじなもの）は、作ったら記録を付ける
-// マスターの表（table: +0 先頭、+0xE s16 件数）を回して、持っていない物を add で作る。作った件数を返す
-template <class Add>
-u32 AddMissing(u32 cat, u32 table, u32 stride, bool key, Add add) {
+// マスターの表（table: +0 先頭、+0xE s16 件数）を回して、持っていない物を正規の入手で 1 個渡す。渡した件数を返す
+// 入手済みの記録（マスター +0xE の番号）が無い物は、次のロードで 0x51A3F4 に消される。前の版で作った物にも付ける
+template <class Skip>
+u32 AddMissing(u32 cat, u32 table, u32 stride, Skip skip) {
     u32 rec = 0, made = 0;
     u16 n = 0;
     if (!Process::Read32(table, rec) || !HeapPtr(rec) || !Process::Read16(table + 0xE, n)) return 0;
     for (u32 i = 0; i < n && i < 0x400; ++i, rec += stride) {
         u32 id = 0;
         if (!Process::Read32(rec, id) || id == 0) continue;
-        if (GameFind(cat, id) == 0) {
-            if (!add(id)) continue;
-            ++made;
-        }
-        if (key) MarkObtained(rec);
+        if (GameFind(cat, id) != 0) GameRegister(id, 1);
+        else if (!skip(id) && GameGetItem(id, 1) != 0) ++made;
     }
     return made;
 }
@@ -215,18 +206,16 @@ u32 AddMissing(u32 cat, u32 table, u32 stride, bool key, Add add) {
 // 全アイテム・全素材を count 個にする。made = 新しく作った種類（アイテム、素材）
 void MakeAllItems(u32 inv, u32 db, u32 count, u32 (&made)[2]) {
     for (u32 k = 0; k < 2; ++k) {   // 0 = 消費（db+0x98）、1 = 素材（db+0xB4）
-        const u32 cat = inv + 4 + k * 0x2C;
-        made[k] = AddMissing(cat, db + 0x98 + k * 0x1C, 0x28, false, [&](u32 id) { return GameAdd(cat, id, 1) != 0; });
+        made[k] = AddMissing(inv + 4 + k * 0x2C, db + 0x98 + k * 0x1C, 0x28, [](u32) { return false; });
         WriteCounts(k, count);
     }
 }
 
 u32 MakeAllKeyItems(u32 inv, u32 db) {
-    const u32 cat = inv + 4 + 6 * 0x2C;
-    return AddMissing(cat, db + 0xD0, 0x24, true, [&](u32 id) {
+    return AddMissing(inv + 4 + 6 * 0x2C, db + 0xD0, 0x24, [](u32 id) {
         for (u32 b : kUnusedKeyItems)
-            if (b == id) return false;
-        return GameAddCat(cat, 6, id, 1, 0) != 0;
+            if (b == id) return true;
+        return false;
     });
 }
 
@@ -252,12 +241,8 @@ void GetAllKeyItems(MenuEntry *) {
     MessageBox(Utils::Format("新しく入手: だいじなもの %u 種類", (unsigned)made))();
 }
 
-// ---- ジャラ / スナックを選んで入手（ゲームが報酬を渡すときと同じ関数。0x56E218 のプレゼントの受け取り） ----
-using CanGetFn = u32 (*)(u32 id, u32 count);                              // 空きがあれば 0 以外
-using GetItemFn = u32 (*)(u32 id, u32 count);                             // → ハンドル。ワザ・ブレイク・おまけ・色もゲームが決める
-const CanGetFn  GameCanGet  = reinterpret_cast<CanGetFn>(0x00679FF8);
-const GetItemFn GameGetItem = reinterpret_cast<GetItemFn>(0x0067C53C);
-
+// ---- ジャラ / スナックを選んで入手（ゲームが報酬を渡すときと同じ関数。0x56E218 のプレゼントの受け取り）
+// GameGetItem はワザ・ブレイク・おまけ・色もゲームが決める ----
 constexpr u32 SnackGlobal = 0x00804CD0;   // [[G]+0x10] = スナックの入れ物
 constexpr u32 PartyGlobal = 0x00804CD8;   // [[G]+0x10] = 編成（+0xEC: 組 0 = おとも 4 枠、組 1 = 一覧 319 枠）
 constexpr u32 CharaGlobal = 0x00804D78;   // [[G]+0x10] = キャラのマスター
