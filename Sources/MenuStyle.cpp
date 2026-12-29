@@ -8,7 +8,16 @@ std::unordered_map<const MenuEntry *, bool> &GearChecks() {   // entry -> 設定
     static std::unordered_map<const MenuEntry *, bool> m;
     return m;
 }
+const MenuEntry *searchField = nullptr;
 }
+
+MenuEntry *CreateSearchField(const std::string &name, const std::string &note) {
+    MenuEntry *entry = new MenuEntry(name, nullptr, [](MenuEntry *) {}, note);   // A の処理は PluginMenuHome.cpp
+    searchField = entry;
+    return entry;
+}
+
+bool IsSearchField(const MenuEntry *entry) { return entry != nullptr && entry == searchField; }
 
 MenuEntry *AsGearCheck(MenuEntry *entry) {
     if (entry != nullptr) GearChecks().emplace(entry, false);

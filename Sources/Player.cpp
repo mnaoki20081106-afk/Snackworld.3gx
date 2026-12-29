@@ -425,6 +425,7 @@ MenuFolder *CreatePlayerFolder() {
                     "レベルなどの最大化と、アイテム・ジャラなどの\n"
                     "全部入手も一緒にできる（画面で選ぶ）。\n"
                     "実行するとセーブ画面が開く。元に戻せない");
+    *player += new MenuEntry("全ミッションクリア", AllMissionsClear, "一度だけ実行。セーブデータに残るので注意");
     return player;
 }
 } // namespace SW

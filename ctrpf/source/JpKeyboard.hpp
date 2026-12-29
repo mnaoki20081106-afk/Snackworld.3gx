@@ -1,0 +1,20 @@
+// 日本語キーボードで打ちながら、上画面の結果を絞り込む（メニューの「チートを検索」）
+#pragma once
+#include "JpIme.hpp"
+
+namespace CTRPluginFramework
+{
+    class JpSearch
+    {
+    public:
+        virtual ~JpSearch() {}
+        // words[0] = 打った文字、残り = その変換の候補。waiting = 変換の候補がまだ（0 件なら前の結果のままにする）
+        virtual void Filter(const std::vector<JpIme::U32> &words, bool waiting) = 0;
+        virtual void Move(int delta) = 0;       // 十字キーの上下
+        virtual bool CanUse(void) = 0;          // A で使える物があるか
+        virtual void RenderTop(void) = 0;
+    };
+
+    enum class SearchEnd { Cancel, Show, Use };     // B / 決定・START / A
+    SearchEnd RunJpSearch(JpSearch &search);
+}

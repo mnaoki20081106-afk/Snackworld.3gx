@@ -44,6 +44,7 @@ namespace CTRPluginFramework
 
         void    _StarItem(void);
         void    _TriggerEntry(void);
+        void    _OpenSearch(void);      // Snackworld: チートを検索（メンバ変数は増やさない）
 
 
         void    _showStarredBtn_OnClick(void);

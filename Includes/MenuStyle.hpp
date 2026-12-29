@@ -10,4 +10,8 @@ namespace CTRPluginFramework {
 MenuEntry *AsGearCheck(MenuEntry *entry);
 void SetGearConfigured(MenuEntry *entry);
 bool IsGearCheckUnset(const MenuEntry *entry);
+
+// メニューの中の入力欄。A で、名前からチートを探す画面を開く。1 つだけ
+MenuEntry *CreateSearchField(const std::string &name, const std::string &note);
+bool IsSearchField(const MenuEntry *entry);
 }

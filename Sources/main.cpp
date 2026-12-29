@@ -51,6 +51,10 @@ static MenuEntry *WithOption(MenuEntry *entry, const std::string &current) {
 // メニューの構成はユーザーが整理した AR の txt（00040000001C1800.txt）に合わせる。
 // txt の「○○」と「○○ OFF」は1つの ON/OFF エントリにまとめ、×1/×2… のような選択肢は同じグループで1つだけ ON になる
 static void InitMenu(PluginMenu &menu) {
+    menu += CreateSearchField("チートを検索", "名前の一部を打つと、合うチートだけが上画面に並ぶ。\n"
+                                              "かなのままでも漢字の名前が見つかる（たからばこ → 宝箱）。\n"
+                                              "十字キーの上下で選び、A でそのまま使える");
+
     // ===== 移動・映像 =====
     MenuFolder *move = new MenuFolder("移動・映像");
     *move += WithHotkeys(WithOption(new MenuEntry("座標移動＆ムーンジャンプ", CoordinateMove, CoordinateMoveMenu,
@@ -170,7 +174,6 @@ static void InitMenu(PluginMenu &menu) {
     *mission += new MenuEntry("ミッション強制クリア", MissionClear, "一度だけ実行");
     *mission += new MenuEntry("ミッション強制失敗", MissionFail, "一度だけ実行");
     *mission += MakeHookEntry("クエストクリア後即脱出", 0x004AB4B4, {0xE3A0C5F7, 0xE58DC008, 0xE12FFF1E});
-    *mission += new MenuEntry("全ミッションクリア", AllMissionsClear, "一度だけ実行。セーブデータに残るので注意");
     *mission += MakePatchEntry("ドレスコード無視", 0x0045D6A8, {0xE3B05000}, "装備の条件を満たしていなくても出発できる。OFFで元に戻る");
     *battle += mission;
 

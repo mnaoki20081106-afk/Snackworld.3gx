@@ -17,6 +17,7 @@
 #include "CTRPluginFrameworkImpl/Preferences.hpp"
 #include "CTRPluginFrameworkImpl/System/ProcessImpl.hpp"
 #include "CTRPluginFrameworkImpl/System/SystemImpl.hpp"
+#include "CTRPluginFrameworkImpl/Graphics/Icon.hpp"
 #include "CTRPluginFrameworkImpl/Graphics/Window.hpp"
 #include "CTRPluginFramework/Sound/SoundEngine.hpp"
 #include "CTRPluginFramework/System/File.hpp"
@@ -24,6 +25,7 @@
 #include "CTRPluginFramework/Utils/Utils.hpp"
 
 #include "JpIme.hpp"
+#include "JpKeyboard.hpp"
 
 #include <algorithm>
 #include <cstdlib>
@@ -168,6 +170,7 @@ namespace CTRPluginFramework
         const IntRect kArea(20, 20, 280, 200);
         const int kBoxX = 20,   kBoxW = 280;
         const int kInputY = 20, kInputH = 18;
+        const int kClearW = 26;                                         // 検索の時だけ、入力欄の右に「消す」ボタン
         const int kCandY = 38,  kCandH = 29;
         const int kKeyX = 20,   kKeyY = 68, kKeyW = 56, kKeyH = 38;     // フリックのキー（5列 × 4段）
         const int kSymW = 23,   kSymH = 25;                             // 記号の面（12列 × 5段 + 下の段）
@@ -253,7 +256,7 @@ namespace CTRPluginFramework
     class JpKeyboardUi
     {
     public:
-        explicit JpKeyboardUi(KeyboardImpl &kb) : _kb(kb)
+        explicit JpKeyboardUi(KeyboardImpl &kb, JpSearch *search = nullptr) : _kb(kb), _search(search), _inputW(search ? kBoxW - kClearW : kBoxW)
         {
             _text = JpIme::Decode(kb._userInput);
             _cursor = _text.size();
@@ -296,8 +299,15 @@ namespace CTRPluginFramework
             }
         }
 
+        bool UsedA(void) const { return _searchA; }
+
     private:
         KeyboardImpl       &_kb;
+        JpSearch           *_search;            // 検索の結果（nullptr = ふつうの文字入力）
+        const int           _inputW;
+        U32                 _searched;          // 絞り込んだ時の文字、変換の候補があったか
+        bool                _searchedLive{false}, _searchedOnce{false};
+        bool                _searchA{false};    // A で終わった（決定キーではなく）
         U32                 _text;
         size_t              _cursor{0};
         int                 _anchor{-1};     // 選択の起点（-1 = 選択なし）
@@ -595,6 +605,17 @@ namespace CTRPluginFramework
             _showError = false;
         }
 
+        // 入力を全部消す
+        void _ClearText(void)
+        {
+            _Commit();
+            _EndComp();
+            _anchor = -1;
+            _text.clear();
+            _cursor = _viewStart = 0;
+            _Sound(SoundEngine::Event::DESELECT);
+        }
+
         // カーソルの前の1文字に濁点・半濁点・小文字を付け外しする
         bool _ModifyPrev(char32_t what)
         {
@@ -644,10 +665,11 @@ namespace CTRPluginFramework
             return v;
         }
 
+        static constexpr size_t kMaxLive = 24;   // これより長いかなは、打っている間は調べない
+
         // 打つ手が止まったら候補を調べる（SD カードを読むので、続けて打っている間は調べない）
         void _UpdateLive(void)
         {
-            const size_t kMaxLive = 24;
             if (_converting || _flicking)
                 return;
             const U32 now = _CompText();
@@ -796,6 +818,35 @@ namespace CTRPluginFramework
         // ------------------------------------------------------------------
         // 入力
         // ------------------------------------------------------------------
+        // 入力が変わったら結果を絞り込む。変換していないかなは、変換の候補でも探す（たからばこ → 宝箱）
+        void _UpdateSearch(void)
+        {
+            if (_search == nullptr)
+                return;
+            const bool live = _HasLive() && _liveText.size() >= 2;
+            if (_searchedOnce && _searched == _text && _searchedLive == live)
+                return;
+            const size_t comp = _CompText().size();
+            const bool waiting = !live && !_converting && _dict.IsOk() && comp >= 2 && comp <= kMaxLive;
+            std::vector<U32> words(1, _text);
+            if (live)
+            {
+                const U32 head = _text.substr(0, _compStart), tail = _text.substr(_compEnd);
+                for (size_t i = 0; i < _liveSegs.size(); i++)
+                    for (size_t c = 0; c < _liveSegs[i].cands.size() && c < 24 && words.size() < 64; c++)
+                    {
+                        U32 w = head;
+                        for (size_t k = 0; k < _liveSegs.size(); k++)
+                            w += k == i ? _liveSegs[k].cands[c] : _liveSegs[k].cands[0];
+                        words.push_back(w + tail);
+                    }
+            }
+            _search->Filter(words, waiting);
+            _searched = _text;
+            _searchedLive = live;
+            _searchedOnce = true;
+        }
+
         void _DoKey(const JKey &k)
         {
             switch (k.action)
@@ -882,15 +933,35 @@ namespace CTRPluginFramework
                 else if (event.type == Event::KeyReleased) _OnKeyReleased(event.key.code);
                 return 1;
             }
+            if (event.type == Event::KeyPressed && _search != nullptr && !_converting)
+            {
+                const Key key = event.key.code;
+                if (key == Key::A)
+                {
+                    _UpdateSearch();
+                    _searchA = _done = _search->CanUse();
+                    return 1;
+                }
+                if (key == Key::DPadUp || key == Key::DPadDown)
+                {
+                    _search->Move(key == Key::DPadUp ? -1 : 1);
+                    _repeatKey = key;
+                    _repeating = false;
+                    _repeatClock.Restart();
+                    return 1;
+                }
+            }
             if (event.type == Event::KeyPressed)
             {
                 Key key = event.key.code;
                 switch (key)
                 {
                 case Key::A:
-                    _aHeld = true;
                     _Commit();
                     _EndComp();
+                    if (_search != nullptr)
+                        break;
+                    _aHeld = true;
                     _anchor = static_cast<int>(_cursor);
                     break;
                 case Key::B:
@@ -948,7 +1019,12 @@ namespace CTRPluginFramework
             else if (event.type == Event::TouchBegan)
             {
                 int x = event.touch.x, y = event.touch.y;
-                if (y >= kInputY && y < kInputY + kInputH)
+                if (y >= kInputY && y < kInputY + kInputH && x >= kBoxX + _inputW)
+                {
+                    if (_search != nullptr)
+                        _ClearText();
+                }
+                else if (y >= kInputY && y < kInputY + kInputH)
                     _TouchInput(x);
                 else if (y >= kCandY && y < kCandY + kCandH)
                     _TouchCandidate(x);
@@ -991,19 +1067,23 @@ namespace CTRPluginFramework
             // 離したイベントが来なかった時（HOME メニューの後など）
             if (_flicking && !Touch::IsDown())
                 _FinishFlick();
-            // 十字キー左右の押しっぱなし
+            // 十字キーの押しっぱなし
             if (!_flicking && _repeatKey != (Key)0)
             {
                 Time wait = _repeating ? Milliseconds(70) : Milliseconds(400);
                 if (_repeatClock.HasTimePassed(wait))
                 {
-                    _MoveCursor(_repeatKey == Key::DPadLeft ? -1 : 1);
+                    if (_repeatKey == Key::DPadUp || _repeatKey == Key::DPadDown)
+                        _search->Move(_repeatKey == Key::DPadUp ? -1 : 1);
+                    else
+                        _MoveCursor(_repeatKey == Key::DPadLeft ? -1 : 1);
                     _repeating = true;
                     _repeatClock.Restart();
                     _blink.Restart();
                 }
             }
             _UpdateLive();
+            _UpdateSearch();
             // 削除キーの押しっぱなし
             if (_pressedKey >= 0 && _pressedKey < static_cast<int>(_keys.size())
                 && _keys[_pressedKey].action == A_BACKSPACE && Touch::IsDown())
@@ -1031,6 +1111,11 @@ namespace CTRPluginFramework
             int maxX = background.leftTop.x + background.size.x;
 
             Renderer::SetTarget(TOP);
+            if (_search != nullptr)
+            {
+                _search->RenderTop();
+                return;
+            }
             Window::TopWindow.Draw();
 
             const Color &text = Preferences::Settings.MainTextColor;
@@ -1158,11 +1243,28 @@ namespace CTRPluginFramework
         void _RenderInput(void)
         {
             const auto &theme = Preferences::Settings.Keyboard;
-            IntRect box(kBoxX, kInputY, kBoxW, kInputH);
+            IntRect box(kBoxX, kInputY, _inputW, kInputH);
             Renderer::DrawRect(box, Color::Black);
             Renderer::DrawRect(box, Color::Gray, false);
+            if (_search != nullptr)
+            {
+                const IntRect clear(kBoxX + _inputW, kInputY, kClearW, kInputH);
+                Renderer::DrawRect(clear, theme.KeyBackground);
+                Renderer::DrawRect(clear, Color::Gray, false);
+                // ×（9 x 9）
+                for (int i = 0; i < 9; i++)
+                {
+                    Renderer::DrawRect(clear.leftTop.x + 8 + i, clear.leftTop.y + 4 + i, 2, 1, theme.KeyText);
+                    Renderer::DrawRect(clear.leftTop.x + 16 - i, clear.leftTop.y + 4 + i, 2, 1, theme.KeyText);
+                }
+                if (_text.empty())
+                {
+                    int ty = kInputY + 1;
+                    Renderer::DrawSysString("チートを検索", kBoxX + 8, ty, kBoxX + _inputW, Color::Gray);
+                }
+            }
 
-            const int left = kBoxX + 3, right = kBoxX + kBoxW - 3;
+            const int left = kBoxX + 3, right = kBoxX + _inputW - 3;
             std::vector<int> widths(_text.size());
             for (size_t i = 0; i < _text.size(); i++)
                 widths[i] = TextWidth(JpIme::Encode(_text[i]));
@@ -1270,5 +1372,14 @@ namespace CTRPluginFramework
     {
         JpKeyboardUi ui(*this);
         return ui.Run();
+    }
+
+    SearchEnd RunJpSearch(JpSearch &search)
+    {
+        KeyboardImpl kb;
+        kb.SetMaxInput(30);
+        kb.DisplayTopScreen = true;
+        JpKeyboardUi ui(kb, &search);
+        return ui.Run() != 0 ? SearchEnd::Cancel : ui.UsedA() ? SearchEnd::Use : SearchEnd::Show;
     }
 }
