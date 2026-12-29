@@ -92,6 +92,7 @@ void OnAbort() {
 }
 
 constexpr const char *kLayoutFile = "menu_layout.bin";
+constexpr u32 kKeyDefaults = 1;   // 1: エディターが ZR + ZL
 
 u32 Fnv(u32 h, const std::string &s) {
     for (unsigned char c : s) h = (h ^ c) * 16777619u;
@@ -119,19 +120,45 @@ u32 HashFolder(u32 h, const std::vector<MenuFolder *> &folders, const std::vecto
 
 void InstallAbortGuard() { System::OnAbort = OnAbort; }
 
+// 「エディター」のキーの既定を L + Y から ZR + ZL に変えた時の、1 回だけの直し。CTRPF はメニューを閉じるたびに
+// 全部のホットキーを保存するので、前の既定が残っていると新しい既定が効かない。自分で変えたキーには触らない。
+// 保存の形: { u32 番号, u32 個数, u32 キー[個数] } の並び。並びの指紋が同じ時だけ呼ぶので、エディターは最後の 1 件
+void MoveOldEditorKey() {
+    File f;
+    if (File::Open(f, kDataFile, File::READ | File::WRITE) != 0) return;
+    if (f.GetSize() >= sizeof(Header) && f.Read(&sHeader, sizeof(Header)) == 0 &&
+        std::memcmp(sHeader.sig, kSig, sizeof(kSig)) == 0 && sHeader.version == kSettingsVersion && sHeader.hotkeysCount != 0) {
+        u64 at = sHeader.hotkeysOffset;
+        u32 rec[3] = {0, 0, 0};
+        bool ok = true;
+        for (u32 i = 0; ok && i < sHeader.hotkeysCount; ++i) {
+            if (i) at += 8 + 4 * (u64)rec[1];
+            ok = at + sizeof(rec) <= f.GetSize() && f.Seek((s64)at, File::SET) == 0 && f.Read(rec, sizeof(rec)) == 0 && rec[1] <= 16;
+        }
+        if (ok && rec[1] == 1 && rec[2] == (u32)(Key::L | Key::Y)) {
+            rec[2] = Key::ZR | Key::ZL;
+            if (f.Seek((s64)at, File::SET) == 0) { f.Write(rec, sizeof(rec)); f.Flush(); }
+        }
+    }
+    f.Close();
+}
+
 void ForgetIfMenuChanged(const PluginMenu &menu) {
     const u32 now = HashFolder(2166136261u, menu.GetFolderList(), menu.GetEntryList());
-    u32 prev = 0;
+    u32 prev[2] = {0, 0};     // 並びの指紋、キーの既定の版（v1.0.158 までのファイルは指紋だけ）
     bool had = false;
     File lf;
     if (File::Open(lf, kLayoutFile, File::READ) == 0) {
-        had = lf.GetSize() == sizeof(u32) && lf.Read(&prev, sizeof(prev)) == 0;
+        const u32 size = (u32)lf.GetSize();
+        had = (size == sizeof(u32) || size == sizeof(prev)) && lf.Read(prev, size) == 0;
         lf.Close();
     }
-    if (had && prev == now) return;
+    const bool same = had && prev[0] == now;
+    if (same && prev[1] == kKeyDefaults) return;
 
     File f;
-    if (File::Open(f, kDataFile, File::READ | File::WRITE) == 0) {
+    if (same) MoveOldEditorKey();
+    else if (File::Open(f, kDataFile, File::READ | File::WRITE) == 0) {
         if (f.GetSize() >= sizeof(Header) && f.Read(&sHeader, sizeof(Header)) == 0 &&
             std::memcmp(sHeader.sig, kSig, sizeof(kSig)) == 0 && sHeader.version == kSettingsVersion) {
             sHeader.enabledCheatsCount = 0;
@@ -147,7 +174,8 @@ void ForgetIfMenuChanged(const PluginMenu &menu) {
         f.Close();
     }
     if (File::Open(lf, kLayoutFile, File::RWC | File::TRUNCATE) == 0) {
-        lf.Write(&now, sizeof(now));
+        const u32 rec[2] = {now, kKeyDefaults};
+        lf.Write(rec, sizeof(rec));
         lf.Flush();
         lf.Close();
     }

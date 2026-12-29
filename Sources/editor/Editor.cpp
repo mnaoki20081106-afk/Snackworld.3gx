@@ -49,13 +49,13 @@ void EditorEntry(MenuEntry *entry)
 MenuEntry *CreateEditorEntry()
 {
     MenuEntry *e = new MenuEntry("エディター", EditorEntry,
-        "ONにして、L + Y でカーソルの物を\n開きます。キーは変えられます。\n"
+        "ONにして、ZR + ZL でカーソルの物を\n開きます。キーは変えられます。\n"
         "・ジャラ（アイテム一覧、ホルダー）\n"
         "・スナック（一覧、おとも、ポケット）\n"
         "・服（アイテム一覧、ファッション）\n"
         "分からない時は、所持一覧から選べます。\n"
         "データは「3gxを更新」で入ります。");
-    e->Hotkeys += Hotkey(Key::L | Key::Y, "エディターを開く");
+    e->Hotkeys += Hotkey(Key::ZR | Key::ZL, "エディターを開く");
     return e;
 }
 

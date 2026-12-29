@@ -8,7 +8,7 @@
 2. `main.cpp` の `InitMenu` に追加（`examples/main_snippet.cpp`）:
    ```cpp
    #include "Editor.hpp"
-   menu += sw::CreateEditorEntry();   // Hotkey L + Y（開いている画面でジャラ / スナックを切り替え）
+   menu += sw::CreateEditorEntry();   // Hotkey ZR + ZL（開いている画面でジャラ / スナックを切り替え）
    ```
 3. `sd/` の中身を SD の `/luma/plugins/00040000001C1800/jara/` に置く。
 
@@ -40,7 +40,7 @@ python3 tools/editor/sw_fashion.py dlc rom sd
 
 ## ホットキー（1 つで全部。メニューの「エディター」）
 
-L + Y を押した時、カーソルが合っているもののハンドルのカテゴリで分ける（`Editor.cpp`）。
+ZR + ZL（既定）を押した時、カーソルが合っているもののハンドルのカテゴリで分ける（`Editor.cpp`）。
 
 | 画面 | 開くもの |
 |---|---|
