@@ -97,19 +97,34 @@ bool Blank(std::string s) {
     return s.find_first_not_of(' ') == std::string::npos;
 }
 
+// 名前の枠は G+0xA8 の 0x1A バイト（終端込み。セーブも通信も同じ大きさで写し、+0xC4 は遊んだ時間の元）。
+// 通信の表示だけは 24 バイトで切るので 24 バイトまで。UTF-8 なので全角は 3、半角英数は 1 バイト
+constexpr u32 kNameBytes = 24;
+
+// 決定した時に長すぎれば、入力を残したままキーボードに出す
+bool NameFits(const void *input, std::string &error) {
+    const size_t n = static_cast<const std::string *>(input)->size();
+    if (n <= kNameBytes) return true;
+    error = "長すぎます（全角3・半角1で数えて " + std::to_string(n) + "/" + std::to_string(kNameBytes) + "）";
+    return false;
+}
+
 // addr の文字列（size バイト、終端込み）を入力した物に替える。余りは 0 で埋める
-void EditText(const std::string &title, u32 addr, u32 size, int maxChars, bool allowEmpty) {
+// fits があれば、長さはそれで決める（maxChars は打てる文字数の上限）
+void EditText(const std::string &title, u32 addr, u32 size, int maxChars, bool allowEmpty,
+              const std::string &limit, bool (*fits)(const void *, std::string &) = nullptr) {
     char buf[0x40] = {};
     if (size > sizeof(buf) || !Process::CopyMemory(buf, reinterpret_cast<const void *>(addr), size)) return Say("読み込めませんでした");
     if (buf[size - 1] != 0) return Say("文字の場所が想定と違うので、何も変えていません");
     const std::string now = buf;
-    Keyboard kb(title + "（" + std::to_string(maxChars) + "文字まで）\n今: " + now);
+    Keyboard kb(title + "（" + limit + "まで）\n今: " + now);
     kb.SetMaxLength(maxChars);                     // 自作キーボードは文字数で数える
+    if (fits) kb.SetCompareCallback(fits);
     std::string s = now;
     if (kb.Open(s, now) < 0) return;
     const int n = CountChars(s);
     if (n < 0) return Say("使えない文字があります（% < > 絵文字など）\n何も変えていません");
-    if (n > maxChars || s.size() >= size) return Say("長すぎます（" + std::to_string(maxChars) + "文字まで）\n何も変えていません");
+    if (n > maxChars || s.size() >= size) return Say("長すぎます（" + limit + "まで）\n何も変えていません");
     if (!allowEmpty && Blank(s)) return Say("空の名前にはできません");
     std::memset(buf, 0, sizeof(buf));
     std::memcpy(buf, s.data(), s.size());
@@ -122,14 +137,14 @@ void PlayerNameMenu(MenuEntry *) {
     if (!Page() || !g) return Say(kNoSave);
     if (GetBattleManager()) return Say("ダンジョンの外で使ってください");
     if (R32(g) != 0x007DEBFC) return Say("名前の場所が想定と違うので、何も変えていません");
-    EditText("名前", g + 0xA8, 0x1A, 8, false);
+    EditText("名前", g + 0xA8, 0x1A, kNameBytes, false, "全角8文字・半角24文字", NameFits);
 }
 
 void CommentMenu(MenuEntry *) {
     const u32 r = Page();
     if (!r) return Say(kNoSave);
     if (R32(r) != 0x007E4878) return Say("コメントの場所が想定と違うので、何も変えていません");
-    EditText("ひとことコメント", r + 0xC, 0x2C, 14, true);
+    EditText("ひとことコメント", r + 0xC, 0x2C, 14, true, "14文字");
 }
 
 // ---- レベル ----
