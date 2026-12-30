@@ -17,7 +17,8 @@ static_assert(sizeof(Head) == 16 && sizeof(Rec) == 32, "SWPK layout");
 
 bool SpritePack::Open(const std::string &path)
 {
-    _ok = false; std::vector<Entry>().swap(_index); _lru.clear(); _path = path;
+    Close();
+    _path = path;
     _tried = false;
     return true;
 }
@@ -52,6 +53,7 @@ bool SpritePack::ReadIndex()
 
 void SpritePack::Close()
 {
+    if (_open) { _file.Close(); _open = false; }
     _ok = false;
     _tried = true;
     std::vector<Entry>().swap(_index);
@@ -80,13 +82,18 @@ const Sprite *SpritePack::Get(const std::string &key)
     // one read of the whole picture (RGBA), then 565 + alpha. Room for both while converting.
     // no room: draw without this picture (the cache is not cleared here: a picture fetched earlier in this frame
     // may still be in use)
-    if (!HeapRoom(n * 7 + 256)) return nullptr;
+    // 空きが無い時は、最近使っていない絵から捨てる（この画面で今使っている数枚は残す）
+    while (!HeapRoom(n * 7 + 256)) {
+        if (_lru.size() <= 8) return nullptr;
+        _lru.pop_back();
+    }
     std::vector<u32> raw(n);
-    File f;
-    if (File::Open(f, _path, File::READ) != 0) return nullptr;
-    const bool good = f.Seek(e->off, File::SET) == 0 && f.Read(raw.data(), (u32)(n * 4)) == 0;
-    f.Close();
-    if (!good) return nullptr;
+    if (!_open && !(_open = File::Open(_file, _path, File::READ) == 0)) return nullptr;
+    if (_file.Seek(e->off, File::SET) != 0 || _file.Read(raw.data(), (u32)(n * 4)) != 0) {
+        _file.Close();                     // 次は開き直す
+        _open = false;
+        return nullptr;
+    }
     Sprite s; s.w = e->w; s.h = e->h;
     s.rgb.resize(n); s.a.resize(n);
     for (size_t i = 0; i < n; ++i) {

@@ -545,7 +545,7 @@ void PickSpawn(std::vector<u32> &list, size_t limit)
 bool EditSpawnList(std::vector<u32> &list, size_t limit)
 {
     if (!EnsureEditorMemory()) return false;
-    Assets().Load();
+    Assets().LoadSnack();
     if (!Assets().t.snack.Loaded()) { MessageBox("snack.csv が読めません: " + std::string(kDataDir))(); ReleaseEditorMemory(); return false; }
     Process::Pause();
     PickSpawn(list, limit);
@@ -557,7 +557,7 @@ bool EditSpawnList(std::vector<u32> &list, size_t limit)
 bool PickSnackForGet(u32 current, u32 &out, std::string &name, bool model)
 {
     if (!EnsureEditorMemory()) return false;
-    Assets().Load();
+    Assets().LoadSnack();
     Process::Pause();
     const bool ok = PickSnackKind(current, out, true, model);
     Process::Play();

@@ -144,6 +144,19 @@ void Canvas::Blit(const Sprite *s, int x, int y, Mode m, Rgb tint, const Rect *c
     if (!s) return;
     if (sw < 0) sw = s->w - sx;
     if (sh < 0) sh = s->h - sy;
+    if (m == Mode::Normal && !clip && x >= 0 && y >= 0 && x + sw <= _w && y + sh <= _h) {   // ふつうの絵: 不透明な点はそのまま写す
+        u16 *const px = Px();
+        if (!px) return;
+        for (int j = 0; j < sh; ++j) {
+            u32 k = (u32)(sy + j) * s->w + (u32)sx;
+            u16 *d = px + (size_t)(y + j) * _w + x;
+            for (int i = 0; i < sw; ++i, ++k, ++d) {
+                if (s->a[k] == 255) *d = s->rgb[k];
+                else if (s->a[k]) Mix(x + i, y + j, { s->R(k), s->G(k), s->B(k) }, s->a[k]);
+            }
+        }
+        return;
+    }
     for (int j = 0; j < sh; ++j)
         for (int i = 0; i < sw; ++i) {
             const int dx = x + i, dy = y + j;

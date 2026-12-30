@@ -64,7 +64,18 @@ void EditorAssets::Load()
     jaraIcons.Open(d + "jara_icons.bin");
     parts.Open(d + "ui_parts.bin");
     faces.Open(d + "snack_faces.bin");
+    faces.SetCap(40);
     cards.Open(d + "snack_cards.bin");
+}
+
+void EditorAssets::LoadSnack()
+{
+    if (tried) return;
+    tried = true;
+    const std::string d = kDataDir;
+    t.snack.Load(d + "snack.csv");
+    faces.Open(d + "snack_faces.bin");
+    faces.SetCap(112);                     // 下画面 32 + 出現リスト 40 + 次のページ
 }
 
 void EditorAssets::LoadFashion()

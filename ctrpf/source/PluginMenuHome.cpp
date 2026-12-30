@@ -518,13 +518,20 @@ namespace CTRPluginFramework
         int y = 2;
         Renderer::DrawSysString(date.c_str(), 5, y, 260, white);
 
-        u8 charging = 0;
-        if (ptmOk) PTMU_GetBatteryChargeState(&charging);
+        // 電池は本体への問い合わせが遅いので、毎フレームではなく 1 秒に 1 回だけ聞く
+        static u8 charging = 0, pct = 0;
+        static u64 asked = 0;
+        const u64 now = svcGetSystemTick();
+        if (asked == 0 || now - asked >= SYSCLOCK_ARM11)
         {
-            u8 pct = 0, lvl = 0;
+            asked = now;
+            u8 lvl = 0;
+            if (ptmOk) PTMU_GetBatteryChargeState(&charging);
             if (mcuOk) MCUHWC_GetBatteryLevel(&pct);
             else if (ptmOk && R_SUCCEEDED(PTMU_GetBatteryLevel(&lvl))) pct = lvl * 20;
             if (pct > 100) pct = 100;
+        }
+        {
             y = 2;
             if (charging)
                 Renderer::DrawSysString("充電中", 262, y, 310, cyan);

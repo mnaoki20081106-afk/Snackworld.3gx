@@ -22,6 +22,7 @@ struct EditorAssets {
     SpritePack fashionIcons{ 32 };        // fashion_icons.bin 44x44 per item id
     bool tried = false;
     void Load();                          // once; missing files only disable their pictures
+    void LoadSnack();                      // snack.csv と顔だけ（スナックを選ぶだけの画面用）
     void LoadFashion();                   // ファッションの画面用: fashion.csv と絵だけ
     void Unload();                        // frees tables and picture caches (Load reads them again)
     std::string MissingList() const;
