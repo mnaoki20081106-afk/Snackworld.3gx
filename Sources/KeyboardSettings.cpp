@@ -1,4 +1,4 @@
-// C++20 / KeyboardSettings.cpp / CTRPF 3gx / Snack World — 「設定 > キーボード設定」（ctrpf/source/JpKeyboard.cpp の動きを変える）
+// C++20 / KeyboardSettings.cpp / CTRPF 3gx — 「設定 > キーボード設定」（ctrpf/source/JpKeyboard.cpp の動きを変える）
 // どちらも歯車だけの項目で、CTRPF の「前回 ON」には保存されないので、KeyboardSettings.bin に自分で保存する
 #include "Cheats.hpp"
 #include "KeyboardSettings.hpp"
@@ -19,8 +19,12 @@ constexpr u32 kMin = 1, kMax = 10, kDefault = 5;
 bool sFlickOnly = true;
 u32  sSense = kDefault;
 
-// 感度 1 = 20 ドット、5 = 12 ドット（元の値）、10 = 2 ドット
-void Use() { JpFlickDistance = 22 - 2 * static_cast<int>(sSense); }
+// 何ドット動かしたらフリックにするか。普通のフリックは 20 ドットより大きく動くので、低い側を広く取らないと違いが分からない。
+// 一番下の段のキーは下に 38 ドットしか動かせないので、32 まで
+void Use() {
+    static const int dots[kMax] = {32, 27, 22, 17, 12, 10, 8, 6, 4, 2};
+    JpFlickDistance = dots[sSense - 1];
+}
 
 void Load() {
     u32 d[3] = {};
@@ -74,12 +78,8 @@ MenuFolder *MakeKeyboardFolder() {
     Use();
     JpFlickTapCycle = [] { return !sFlickOnly; };
     MenuFolder *f = new MenuFolder("キーボード設定");
-    MenuEntry *only = new MenuEntry("フリック入力のみ", nullptr, FlickOnlyMenu,
-        "文字入力の、かなのキーの動き。A（⚙️）で切り替え。\n"
-        "ON: 「あ」を2回タップすると「ああ」\n"
-        "OFF: 「あ」を2回タップすると「い」\n"
-        "（1秒ほど待つと、同じ文字を続けられる）");
-    MenuEntry *sense = new MenuEntry("フリック感度調整", nullptr, FlickSenseMenu, "フリックの感度を調整できる");
+    MenuEntry *only = new MenuEntry("フリック入力のみ", nullptr, FlickOnlyMenu);
+    MenuEntry *sense = new MenuEntry("フリック感度調整", nullptr, FlickSenseMenu, "1〜10、整数のみ");
     ShowValues(only, sense);
     *f += only;
     *f += sense;

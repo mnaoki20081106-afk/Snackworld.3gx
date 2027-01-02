@@ -1,4 +1,4 @@
-// C++20 / MenuStyle.cpp / CTRPF 3gx / Snack World — 一覧での描き方の印
+// C++20 / MenuStyle.cpp / CTRPF 3gx — 一覧での描き方の印
 #include "MenuStyle.hpp"
 #include <unordered_map>
 

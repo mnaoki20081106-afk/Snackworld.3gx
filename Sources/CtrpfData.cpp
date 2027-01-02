@@ -1,4 +1,4 @@
-// C++20 / Sources/CtrpfData.cpp / CTRPF 3gx (libctrpf 0.7.4) / Snack World
+// C++20 / Sources/CtrpfData.cpp / CTRPF 3gx (libctrpf 0.7.4)
 #include "CtrpfData.hpp"
 #include "ThemeColors.hpp"
 

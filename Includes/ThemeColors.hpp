@@ -1,4 +1,4 @@
-// C++ / Includes/ThemeColors.hpp / CTRPF 3gx / Snack World — 設定 → CTRPFの色変更（Mana.3gx と同じ構成）
+// C++ / Includes/ThemeColors.hpp / CTRPF 3gx — 設定 → CTRPFの色変更（Mana.3gx と同じ構成）
 #pragma once
 #include <CTRPluginFramework.hpp>
 

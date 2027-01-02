@@ -1,4 +1,4 @@
-// C++ / JaraSearch.hpp / CTRPF 3gx / Snack World — list picker with search + replaceable text input
+// C++ / JaraSearch.hpp / CTRPF 3gx — list picker with search + replaceable text input
 #pragma once
 
 #include <3ds/types.h>

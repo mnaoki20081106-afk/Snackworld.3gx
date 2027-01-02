@@ -1,4 +1,4 @@
-// C++ / SpritePack.cpp / CTRPF 3gx / Snack World
+// C++ / SpritePack.cpp / CTRPF 3gx
 #include "SpritePack.hpp"
 #include "HeapRoom.hpp"
 #include <CTRPluginFramework.hpp>

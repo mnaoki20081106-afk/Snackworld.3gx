@@ -1,4 +1,4 @@
-// C++20 / Watchpoints.cpp / CTRPF 3gx / Snack World — ウォッチポイント管理
+// C++20 / Watchpoints.cpp / CTRPF 3gx — ウォッチポイント管理
 //
 // 作りは CTRPF 0.7.4 に入っている WatchPointManager（Library/source/CTRPluginFrameworkImpl/Menu/WatchPointManager.cpp、
 // メニューにはつながっていない）に合わせる:

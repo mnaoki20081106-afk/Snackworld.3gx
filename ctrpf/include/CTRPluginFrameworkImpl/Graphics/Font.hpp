@@ -22,6 +22,7 @@ namespace CTRPluginFramework
 
         static Glyph    *GetGlyph(u8* &c);
         static Glyph    *GetGlyph(char c);
+        static void     KeepRoom(void); // 字の控えの場所を先に取っておく（FastDraw.cpp）
         //static float    GetStringSize(const std::string &str);
     private:
         friend void     Initialize(void);

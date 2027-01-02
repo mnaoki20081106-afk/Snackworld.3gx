@@ -186,11 +186,8 @@ namespace CTRPluginFramework
                     return _ok;
                 _tried = true;
                 // 3gx と同じ場所（作業ディレクトリ）→ 絶対パスの順に探す
-                static const char *const kPaths[] = {
-                    "kanji-list.txt",
-                    "/luma/plugins/00040000001C1800/kanji-list.txt",
-                };
-                for (const char *path : kPaths)
+                const std::string byTitle = Utils::Format("/luma/plugins/%016llX/kanji-list.txt", Process::GetTitleID());
+                for (const char *path : {"kanji-list.txt", byTitle.c_str()})
                 {
                     int r = File::Open(_file, path, File::READ);
                     if (r == File::OPResult::SUCCESS)
@@ -1265,7 +1262,7 @@ namespace CTRPluginFramework
                 if (_text.empty())
                 {
                     int ty = kInputY + 1;
-                    Renderer::DrawSysString("チートを検索", kBoxX + 8, ty, kBoxX + _inputW, Color::Gray);
+                    Renderer::DrawSysString(_search->Hint(), kBoxX + 8, ty, kBoxX + _inputW, Color::Gray);
                 }
             }
 

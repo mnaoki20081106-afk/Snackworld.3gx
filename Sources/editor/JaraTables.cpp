@@ -1,4 +1,4 @@
-// C++ / JaraTables.cpp / CTRPF 3gx / Snack World
+// C++ / JaraTables.cpp / CTRPF 3gx
 #include "JaraTables.hpp"
 #include <CTRPluginFramework.hpp>
 #include <algorithm>

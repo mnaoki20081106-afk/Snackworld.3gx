@@ -1,4 +1,4 @@
-// C++20 / CtrpfHex.cpp / CTRPF 3gx / Snack World — CTRPF に入っている Hex Editor を、メニューの外から開く
+// C++20 / CtrpfHex.cpp / CTRPF 3gx — CTRPF に入っている Hex Editor を、メニューの外から開く
 //
 // CTRPF の Hex Editor はメニュー（PluginMenuImpl::_hexEditor）が持っていて、Search の「Jump in editor」は
 // _hexEditor(eventList) → Renderer::EndFrame() を回して使っている（PluginMenuSearch.cpp）。同じことをする。

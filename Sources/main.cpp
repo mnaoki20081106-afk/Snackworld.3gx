@@ -143,7 +143,7 @@ static void InitMenu(PluginMenu &menu) {
 
     MenuFolder *boss = new MenuFolder("ボス");
     *boss += WithHotkeys(new MenuEntry("ボス座標移動", BossMove,
-                                       "Cスティックでボスを動かす。ボスがいなければ最大HPが一番大きい敵。\n"
+                                       "\uE051でボスを動かす。ボスがいなければ最大HPが一番大きい敵。\n"
                                        "キーはHotkeysから変更"),
                          {Hotkey(Key::CStickUp, "奥へ動かす"), Hotkey(Key::CStickDown, "手前へ動かす"),
                           Hotkey(Key::CStickLeft, "左へ動かす"), Hotkey(Key::CStickRight, "右へ動かす")});

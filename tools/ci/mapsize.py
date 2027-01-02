@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Snackworld.map -> bytes per archive / object in the final image (.text/.rodata/.data/.bss input sections)
+# <名前>.map -> bytes per archive / object in the final image (.text/.rodata/.data/.bss input sections)
 import re, sys, collections
 by_lib = collections.Counter(); by_obj = collections.Counter()
 sec = None

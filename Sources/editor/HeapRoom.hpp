@@ -1,4 +1,4 @@
-// C++ / HeapRoom.hpp / CTRPF 3gx / Snack World — "is there room for this allocation" before allocating
+// C++ / HeapRoom.hpp / CTRPF 3gx — "is there room for this allocation" before allocating
 #pragma once
 
 #include <cstddef>

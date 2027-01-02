@@ -1,4 +1,4 @@
-// C++ / Ui.cpp / CTRPF 3gx / Snack World
+// C++ / Ui.cpp / CTRPF 3gx
 #include "Ui.hpp"
 #include "HeapRoom.hpp"
 #include "CTRPluginFrameworkImpl/Graphics/Renderer.hpp"
@@ -175,6 +175,20 @@ void Canvas::Blit(const Sprite *s, int x, int y, Mode m, Rgb tint, const Rect *c
         }
 }
 
+void Canvas::Raw(int x, int y, int w, int h, const u16 *src, int dim)
+{
+    u16 *const px = src ? Px() : nullptr;
+    if (!px) return;
+    for (int j = std::max(0, -y); j < h && y + j < _h; ++j)
+        for (int i = std::max(0, -x); i < w && x + i < _w; ++i) {
+            const u32 v = src[j * w + i];
+            px[(size_t)(y + j) * _w + x + i] = dim >= 256 ? (u16)v
+                : (u16)((((v >> 11) * dim >> 8) << 11) | (((v >> 5 & 63) * dim >> 8) << 5) | ((v & 31) * dim >> 8));
+        }
+}
+
+void Canvas::TextBig(int x, int y, const std::string &s, Rgb c) { if (!s.empty()) _text.push_back({ x, y, s, c, true }); }
+
 void Canvas::Text(int x, int y, const std::string &s, Rgb c) { if (!s.empty()) _text.push_back({ x, y, s, c }); }
 
 void Canvas::TextC(const Rect &r, const std::string &s, Rgb c)
@@ -241,7 +255,7 @@ void Canvas::Tiny(int x, int y, const std::string &s, Rgb fg, Rgb outline)
     }
 }
 
-// Snackworld.3gx: CTRPF 0.7.4 の Renderer で描く（日本語キーボードと同じ仕組み）。
+// CTRPF 0.7.4 の Renderer で描く（日本語キーボードと同じ仕組み）。
 // 一時停止中は CTRPF 専用の画面に描かれるので、閉じたあとゲームの画面に絵が残らない。
 // 幅 400 は上画面、それ以外は下画面。引数の Screen は使わない
 void Canvas::Present(const Screen &) const
@@ -288,6 +302,14 @@ void Canvas::Present(const Screen &) const
         if (t.y < 0 || t.y >= 240 || t.x >= sw) continue;
         int y = t.y;
         Renderer::DrawSysString(t.s.c_str(), std::max(0, t.x), y, sw, Color(t.c.r, t.c.g, t.c.b));
+        if (!t.big || !scr || scr->GetFormat() != GSP_RGB565_OES || t.x < 0 || t.y + 32 > 240) continue;
+        // 書いた字を、右下から順に 2 倍に広げる（読む前の所を上書きしない）
+        const int w = std::min(TextWidth(t.s), (sw - t.x) / 2);
+        for (int i = w - 1; i >= 0; --i) {
+            const u16 *src = reinterpret_cast<u16 *>(scr->GetLeftFrameBuffer(t.x + i, t.y));
+            u16 *a = reinterpret_cast<u16 *>(scr->GetLeftFrameBuffer(t.x + 2 * i, t.y)), *b = reinterpret_cast<u16 *>(scr->GetLeftFrameBuffer(t.x + 2 * i + 1, t.y));
+            for (int j = 15; j >= 0; --j) { const u16 v = src[-j]; b[-2 * j] = b[-2 * j - 1] = v; a[-2 * j] = a[-2 * j - 1] = v; }
+        }
     }
 }
 

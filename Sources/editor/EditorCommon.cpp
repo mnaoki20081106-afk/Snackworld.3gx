@@ -31,18 +31,6 @@ size_t FreeHeapBytes()
     return tail + (size_t)mi.fordblks;
 }
 
-bool HeapRoom(size_t bytes)
-{
-    constexpr size_t kReserve = 64u * 1024;     // left for CTRPF, the keyboard and small allocations afterwards
-    // fast path: the untouched top of the heap is one block, so enough there means yes (no allocation at all)
-    const char *top = static_cast<const char *>(sbrk(0));
-    if (top != (const char *)-1 && fake_heap_end > top && (size_t)(fake_heap_end - top) >= bytes + kReserve) return true;
-    void *p = std::malloc(bytes + kReserve);
-    if (!p) return false;
-    std::free(p);
-    return true;
-}
-
 bool EnsureEditorMemory(size_t firstNeed)
 {
     // first open: tables (jara editor ~430 KB) + bottom screen buffer (150 KB) + picture cache (~200 KB) + working memory;

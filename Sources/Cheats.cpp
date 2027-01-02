@@ -27,7 +27,7 @@ void SetEntrySuffix(MenuEntry *entry, const std::string &suffix) {
     auto it = names.find(entry);
     if (it == names.end())
         it = names.emplace(entry, entry->Name()).first;
-    entry->Name() = suffix.empty() ? it->second : (it->second + " (" + suffix + ")");
+    entry->Name() = suffix.empty() ? it->second : (it->second + " (" + (suffix.find(0x1B) == std::string::npos ? Cyan(suffix) : suffix) + ")");   // （）の中は必ず水色
 }
 
 // 水色で書いて、0x18（CTRPF の色を元に戻す）で閉じる。後ろの ")" は通常の色になる

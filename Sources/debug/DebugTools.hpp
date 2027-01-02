@@ -1,4 +1,4 @@
-// C++20 / DebugTools.hpp / CTRPF 3gx / Snack World — デバッグツール（電卓・アドレス監視）
+// C++20 / DebugTools.hpp / CTRPF 3gx — デバッグツール（電卓・アドレス監視）
 #pragma once
 #include <CTRPluginFramework.hpp>
 #include <string>

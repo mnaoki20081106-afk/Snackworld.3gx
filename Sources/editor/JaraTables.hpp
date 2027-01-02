@@ -1,4 +1,4 @@
-// C++ / JaraTables.hpp / CTRPF 3gx / Snack World — ID/name tables loaded from SD
+// C++ / JaraTables.hpp / CTRPF 3gx — ID/name tables loaded from SD
 #pragma once
 
 #include <3ds/types.h>

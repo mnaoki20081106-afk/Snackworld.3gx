@@ -34,24 +34,26 @@ public:
     virtual unsigned ReadAt(unsigned off, char *buf, unsigned len) = 0;
 };
 
-// 辞書。初めて引く時に、約 4KB ごとの見出しを 1 回だけ読んでおく（1 語引くのに SD カードを 1〜2 回しか読まない）
+// 辞書。8KB ごとの区切りを二分探索で引く。区切りの見出しは、通った所だけを読んで覚えておく（全体を読む時は無い）
 class Dict {
 public:
     void SetReader(Reader *r) { _r = r; }
-    // よみがちょうど一致する行の候補を返す
-    bool Lookup(const U32 &reading, std::vector<std::string> &out);
+    // よみがちょうど一致する行の候補を返す。more = このよみで始まる、もっと長いよみがあるかもしれない（false なら絶対に無い）
+    bool Lookup(const U32 &reading, std::vector<std::string> &out, bool *more = nullptr);
 
 private:
-    struct Mark { unsigned off; char key[16]; };   // key = その区切りの最初のよみ（5 文字まで）
-    void _BuildIndex(void);
+    struct Mark { bool read; unsigned off; char key[16]; };   // key = その区切りの最初のよみ（5 文字まで）。行の始まりが無い区切りは off = 辞書の大きさ
+    static const int kKeep = 4;                // 覚えておく区切りの数（8KB × 4）
+    const Mark &_Mark(size_t i);
     const std::string &_Block(size_t i);
 
     Reader            *_r{nullptr};
     std::vector<Mark>  _index;
     unsigned           _size{0};
-    size_t             _have[4]{0, 0, 0, 0};   // 読んである区切り（番号 + 1）
-    std::string        _data[4];
-    unsigned           _next{0};
+    size_t             _have[kKeep]{};         // 読んである区切り（番号 + 1）
+    unsigned           _used[kKeep]{};         // 最後に使った時（古い物から捨てる）
+    std::string        _data[kKeep];
+    unsigned           _clock{0};
 };
 
 // 文節。よみの前から word 文字が辞書の語、残りは助詞などのかな（word = 0 は全部かな）

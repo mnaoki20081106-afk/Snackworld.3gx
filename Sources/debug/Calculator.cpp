@@ -1,4 +1,4 @@
-// C++20 / Calculator.cpp / CTRPF 3gx / Snack World — プログラマー電卓の画面
+// C++20 / Calculator.cpp / CTRPF 3gx — プログラマー電卓の画面
 //
 // 見た目は配布されていた電卓（写真 2026-12-02）に寄せる:
 //  下画面: [HEX][DEC][OCT][BIN][語長][×] / [ビット単位▼][ビットシフト▼] / 5×6 のキー

@@ -1,4 +1,4 @@
-// C++20 / AddressRegister.cpp / CTRPF 3gx / Snack World — 検索の結果 / Hex Editor の「WP/BP/Monitor」
+// C++20 / AddressRegister.cpp / CTRPF 3gx — 検索の結果 / Hex Editor の「WP/BP/Monitor」
 //
 // 選んだアドレスを ブレークポイント / ウォッチポイント / アドレス監視 のどれかに登録する。
 // Hex Editor のカーソルはバイト単位なので、アドレスの扱いを登録先ごとに決める:

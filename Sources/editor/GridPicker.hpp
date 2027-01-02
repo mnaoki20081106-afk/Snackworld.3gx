@@ -1,4 +1,4 @@
-// C++ / GridPicker.hpp / CTRPF 3gx / Snack World — paged icon grid (jara change / owned jara / snack change)
+// C++ / GridPicker.hpp / CTRPF 3gx — paged icon grid (jara change / owned jara / snack change)
 #pragma once
 
 #include "Ui.hpp"

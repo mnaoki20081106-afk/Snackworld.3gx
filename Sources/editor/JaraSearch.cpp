@@ -1,4 +1,4 @@
-// C++ / JaraSearch.cpp / CTRPF 3gx / Snack World
+// C++ / JaraSearch.cpp / CTRPF 3gx
 #include "JaraSearch.hpp"
 #include <CTRPluginFramework.hpp>
 #include <algorithm>

@@ -13,8 +13,8 @@
 
 ## 導入
 
-1. [dist](dist) の、いちばん新しい版のフォルダから `Snackworld.3gx` と `updater.bin` を取得
-2. SD カードの `/luma/plugins/00040000001C1800/Snackworld.3gx` に置く（ファイル名は変えない）。`updater.bin` は同じ場所の `ext/` フォルダに置く
+1. [dist](dist) の、いちばん新しい版のフォルダから `Snackworld.3gx` を取得
+2. SD カードの `/luma/plugins/00040000001C1800/Snackworld.3gx` に置く（ファイル名は変えない）
 3. Rosalina メニューでプラグインローダーを有効にしてゲームを起動
 
 以降はメニューの「3gxを更新」から更新できます。
@@ -65,7 +65,7 @@ Mana.3gx と同じく、既定のブランチの `dist/` を直接読みます�
 ## 新しい版を配信する手順
 
 1. `VERSION` を新しい版（例 `v1.0.1`）に書き換える
-2. `make VERSION=v1.0.1` と `sh tools/ext/updater/build.sh` でビルドする
+2. `make VERSION=v1.0.1` と `sh tools/ext/updater/build.sh` でビルドし、`python3 tools/pack.py Snackworld.3gx v1.0.1` でアップデーターを 3gx に付ける
 3. `python3 tools/publish.py "更新内容"` を実行する
 4. `VERSION` と `dist/` をまとめてコミットし、main に push する（反映まで 5 分ほどかかることがあります）
 

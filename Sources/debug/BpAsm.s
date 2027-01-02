@@ -1,4 +1,4 @@
-@ ARM / BpAsm.s / CTRPF 3gx / Snack World — ブレークポイントの入口と、別スタックでの呼び出し
+@ ARM / BpAsm.s / CTRPF 3gx — ブレークポイントの入口と、別スタックでの呼び出し
 @
 @ 各ブレークポイントのスタブ（Breakpoints.cpp で生成）:
 @   stmfd sp!, {r0-r12, lr}

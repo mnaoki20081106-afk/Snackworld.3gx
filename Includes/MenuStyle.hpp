@@ -1,4 +1,4 @@
-// C++20 / MenuStyle.hpp / CTRPF 3gx / Snack World — 一覧での描き方の印
+// C++20 / MenuStyle.hpp / CTRPF 3gx — 一覧での描き方の印
 #pragma once
 #include <CTRPluginFramework.hpp>
 

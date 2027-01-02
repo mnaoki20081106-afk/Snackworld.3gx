@@ -1,4 +1,4 @@
-// C++20 / AddressMonitor.cpp / CTRPF 3gx / Snack World — アドレス監視
+// C++20 / AddressMonitor.cpp / CTRPF 3gx — アドレス監視
 //
 // 配布されていたツール（写真 2026-12-02）に寄せる:
 //  歯車 → 「アドレスの監視: / 追加されたアドレスの数: N」と [アドレスを追加] [0x…(緑)] の一覧

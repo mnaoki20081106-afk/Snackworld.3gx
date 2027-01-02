@@ -13,6 +13,7 @@ namespace CTRPluginFramework
         virtual void Move(int delta) = 0;       // 十字キーの上下
         virtual bool CanUse(void) = 0;          // A で使える物があるか
         virtual void RenderTop(void) = 0;
+        virtual const char *Hint(void) { return "チートを検索"; }   // 何も打っていない時に、入力欄に出す字
     };
 
     enum class SearchEnd { Cancel, Show, Use };     // B / 決定・START / A

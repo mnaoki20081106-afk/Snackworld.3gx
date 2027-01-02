@@ -1,10 +1,11 @@
-// C++20 / ThemeColors.cpp / CTRPF 3gx / Snack World — CTRPF の色の変更
+// C++20 / ThemeColors.cpp / CTRPF 3gx — CTRPF の色の変更
 //
 // 画面と操作は Mana.3gx の色選択に合わせる:
 //  上画面: 基本の色 / お気に入りの色（7 × 4）。下画面: 色の四角と色相の帯、H S V R G B のつまみ、ボタン
 //  十字キー: 上画面の色を選ぶ、X: 決定、Y: お気に入りを削除、A: 使い方、B: 閉じる
 // FavoriteColors.dat の中身（個数、色…）も Mana.3gx と同じ
 #include "ThemeColors.hpp"
+#include "Cheats.hpp"
 #include "FolderIcon.hpp"
 #include "Ui.hpp"
 #include "CTRPluginFrameworkImpl/Graphics/Renderer.hpp"
@@ -23,6 +24,7 @@ namespace {
 
 constexpr const char *kSpeedFile = "GamingSpeed.bin";   // 虹色の速さ（float。GamingUse の順。v1.0.166 までは 2 つ）
 constexpr const char *kFile = "CTRPFColors.bin", *kFavoriteFile = "FavoriteColors.dat";
+constexpr const char *kShapeFile = "FolderShape.bin";
 constexpr u32 kMagic = 0x314C4F43, kColors = 25, kMaxFavorites = 1000;   // "COL1"
 constexpr int kColumns = 7, kPage = kColumns * 4;
 constexpr u32 kText = 17;     // メインテキスト、ウィンドウタイトル、選択項目、非選択項目の順
@@ -318,6 +320,58 @@ void Change(MenuEntry *) {
         SaveColors();
     }
 }
+// フォルダの形の一覧。十字キーか下画面で選ぶ
+void ShapeShow(MenuEntry *e) { SetEntrySuffix(e, Cyan(FolderShapeName(FolderShapeNow()))); }
+void ShapeMenu(MenuEntry *e) {
+    constexpr int cols = 4, w = 68, h = 48, x0 = 24, y0 = 24;
+    const int count = FolderShapeCount();
+    const Color back(16, 16, 20), on(52, 56, 70);
+    int at = FolderShapeNow();
+    for (;;) {
+        const sw::Input in = sw::Input::Poll();
+        if (in.pressed & Key::B) return;
+        if ((in.pressed & Key::DPadRight) && at + 1 < count) at++;
+        if ((in.pressed & Key::DPadLeft) && at > 0) at--;
+        if ((in.pressed & Key::DPadDown) && at + cols < count) at += cols;
+        if ((in.pressed & Key::DPadUp) && at >= cols) at -= cols;
+        bool done = (in.pressed & Key::A) != 0;
+        for (int i = 0; in.tap && i < count; i++)
+            if (sw::Rect{x0 + i % cols * w, y0 + i / cols * h, w, h}.Hit(in.tx, in.ty)) at = i, done = true;
+        if (done) break;
+
+        Renderer::SetTarget(TOP);
+        Window::TopWindow.Draw("フォルダの形");
+        Text("十字キー / タッチ: 選ぶ   A: 決定   B: やめる", 40, 200, 360);
+        Renderer::SetTarget(BOTTOM);
+        Window::BottomWindow.Draw();
+        Renderer::DrawRect(22, 22, 276, 196, back, true);
+        for (int i = 0; i < count; i++) {
+            const int x = x0 + i % cols * w, y = y0 + i / cols * h;
+            const Color &b = i == at ? on : back;
+            if (i == at) {
+                Renderer::DrawRect(x, y, w, h, on, true);
+                Renderer::DrawRect(x, y, w, h, Color::White, false);
+            }
+            for (int dy = 0; dy < 15; dy++)
+                for (int dx = 0; dx < 15;) {                       // 同じ濃さが続く所は 1 回で塗る
+                    const int a = FolderShapeDot(i, dx, dy), from = dx;
+                    while (dx < 15 && FolderShapeDot(i, dx, dy) == a) dx++;
+                    const auto mix = [a](int f, int g) { return static_cast<u8>((f * a + g * (255 - a)) / 255); };
+                    if (a) Renderer::DrawRect(x + 26 + from, y + 6 + dy, dx - from, 1, Color(mix(sFolder.r, b.r), mix(sFolder.g, b.g), mix(sFolder.b, b.b)), true);
+                }
+            const char *name = FolderShapeName(i);
+            int ty = y + 27;
+            Renderer::DrawSysString(name, x + (w - static_cast<int>(Renderer::GetTextSize(name))) / 2, ty, x + w, Color::White);
+        }
+        Renderer::EndFrame();
+    }
+    SetFolderShape(at);
+    SetFolderColor(sFolder);
+    ShapeShow(e);
+    const u32 v = at;
+    if (!WriteWords(kShapeFile, &v, 1)) MessageBox("エラー", "形の保存に失敗しました。")();
+}
+
 void TakeDefaults() {
     FwkSettings::SetThemeDefault();
     sFolder = kFolderDefault;
@@ -348,6 +402,9 @@ void GamingSpeedMenu(GamingUse use) {
 bool PickColor(Color &color) { return ColorPicker(color).Run(color); }
 
 void LoadThemeColors() {
+    File sh;
+    u32 shape = 0;
+    if (File::Open(sh, kShapeFile, File::READ) == 0 && sh.Read(&shape, 4) == 0) SetFolderShape(shape);
     TakeDefaults();
     File f;
     if (File::Open(f, kFile, File::READ) == 0) {
@@ -396,8 +453,10 @@ void ThemeTick() {
         InUse(kText + 3) = Color(c.r * 3 / 4, c.g * 3 / 4, c.b * 3 / 4);     // 選んでいない項目は少し暗く
         SetFolderColor(sFolder = InUse(kBorder) = c);
         GamingColor = &sFolder;
+        SetIconGaming(&c);
     } else if (was) {
         GamingColor = nullptr;
+        SetIconGaming(nullptr);
         UseColors();
     }
     was = on;
@@ -438,8 +497,13 @@ MenuFolder *MakeThemeFolder() {
     add(all, "背景セカンダリ", Change<22>);
     add(all, "背景ボーダー", Change<23>);
     add(all, "フォルダ", Change<24>);
-    *all += sGaming = new MenuEntry("ゲーミング", [](MenuEntry *) {}, [](MenuEntry *) { GamingSpeedMenu(GamingUse::Menu); }, "ON の間、上下の画面の文字・フォルダ・枠線・ボタンが虹色に変わり続ける。\n決めた色は残り、OFF で戻る。速さは設定から");
-    add(all, "すべての色をリセット", ResetAll);
+    sGaming = new MenuEntry("ゲーミング", [](MenuEntry *) {}, [](MenuEntry *) { GamingSpeedMenu(GamingUse::Menu); }, "速さは0.1〜10、小数も可");
+    MenuEntry *reset = new MenuEntry("すべての色をリセット", nullptr, ResetAll);
+    MenuEntry *shape = new MenuEntry("フォルダの形", nullptr, ShapeMenu);
+    ShapeShow(shape);          // 作るのは最後。先に作ると番号がずれて、ゲーミングの ON が消える
+    *all += shape;
+    *all += sGaming;
+    *all += reset;
     return all;
 }
 

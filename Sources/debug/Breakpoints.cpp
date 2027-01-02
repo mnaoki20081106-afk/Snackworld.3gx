@@ -1,4 +1,4 @@
-// C++20 / Breakpoints.cpp / CTRPF 3gx / Snack World — ブレークポイント管理
+// C++20 / Breakpoints.cpp / CTRPF 3gx — ブレークポイント管理
 //
 // CPU のブレークポイントではなく、置いた場所の 1 命令を「b 中継」に書き換える。
 //   中継（ゲームのコード内の空き 0x792BA0〜 / 0x792FC0〜、8 バイトずつ）: ldr pc,[pc,#-4] / スタブのアドレス

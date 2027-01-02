@@ -1,4 +1,4 @@
-// C++ / SpritePack.hpp / CTRPF 3gx / Snack World — SWPK sprite packs on SD (tools/swpk.py)
+// C++ / SpritePack.hpp / CTRPF 3gx — SWPK sprite packs on SD (tools/swpk.py)
 #pragma once
 
 #include <3ds/types.h>

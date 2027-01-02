@@ -13,6 +13,7 @@
 #include <vector>
 #include "curl/curl.h"
 #include "RootCAs.hpp"
+#include "Plugin.hpp"
 #include "Shim.hpp"
 
 namespace Shim {
@@ -38,9 +39,9 @@ using namespace Shim;
 using SW::kRootCAs;
 
 static const char *gPluginVersion = "";
-static constexpr const char *kPluginFile = "Snackworld.3gx";
+static constexpr const char *kPluginFile = PLUGIN_NAME ".3gx";
 // 既定のブランチの dist/latest（tools/publish.py が作る。形は GitHub の Release の JSON と同じ）。Mana.3gx と同じ方式
-static constexpr const char *kLatestUrl = "https://raw.githubusercontent.com/mnaoki20081106-afk/Snackworld.3gx/HEAD/dist/latest";
+static constexpr const char *kLatestUrl = "https://raw.githubusercontent.com/" PLUGIN_REPO "/HEAD/dist/latest";
 
 // ---------------------------------------------------------------------------
 // SHA-256（mbedTLS 2.x / 3.x 両対応）
@@ -197,7 +198,7 @@ static CURLcode HttpGet(const std::string &url, Sink &sink, bool verify, long &s
     curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
     curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
     curl_easy_setopt(curl, CURLOPT_MAXREDIRS, 8L);
-    curl_easy_setopt(curl, CURLOPT_USERAGENT, "Snackworld.3gx-updater");
+    curl_easy_setopt(curl, CURLOPT_USERAGENT, PLUGIN_NAME ".3gx-updater");
     curl_easy_setopt(curl, CURLOPT_PROXY, "");
     curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 20L);
     curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, WriteCallback);

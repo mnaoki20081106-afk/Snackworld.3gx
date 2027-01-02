@@ -1,4 +1,4 @@
-// C++ / GridPicker.cpp / CTRPF 3gx / Snack World
+// C++ / GridPicker.cpp / CTRPF 3gx
 #include "GridPicker.hpp"
 #include "JaraSearch.hpp"
 #include <CTRPluginFramework.hpp>

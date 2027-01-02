@@ -21,6 +21,8 @@ jobs:
           make VERSION="dev-$(git rev-parse --short HEAD)"
       - name: Build external updater
         run: sh tools/ext/updater/build.sh
+      - name: Pack
+        run: python3 tools/pack.py *.3gx "dev-$(git rev-parse --short HEAD)"
       - name: Map summary
         run: python3 tools/ci/mapsize.py Snackworld.map || true
       - uses: actions/upload-artifact@v4

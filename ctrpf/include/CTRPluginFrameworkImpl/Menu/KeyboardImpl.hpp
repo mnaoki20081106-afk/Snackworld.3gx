@@ -66,9 +66,9 @@ namespace CTRPluginFramework
     private:
         friend class HexEditor;
         friend class ARCodeEditor;
-        friend class JpKeyboardUi; // Snackworld: 日本語キーボード（ctrpf/source/JpKeyboard.cpp）
+        friend class JpKeyboardUi; // 日本語キーボード（ctrpf/source/JpKeyboard.cpp）
 
-        // Snackworld: 文字列入力（QWERTY）を日本語キーボードで行う。メンバ変数は増やさない（ライブラリ側と配置を合わせるため）
+        // 文字列入力（QWERTY）を日本語キーボードで行う。メンバ変数は増やさない（ライブラリ側と配置を合わせるため）
         int     _RunJapanese(void);
 
         void    _RenderTop(void);

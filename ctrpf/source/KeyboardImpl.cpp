@@ -449,7 +449,7 @@ namespace CTRPluginFramework
         Clock               clock;
         bool                wasKeysLocked = false;
 
-        // Snackworld: 文字列入力は日本語キーボードで行う
+        // 文字列入力は日本語キーボードで行う
         if (!_customKeyboard && _layout == QWERTY)
         {
             ret = _RunJapanese();

@@ -120,45 +120,53 @@ char32_t ToggleSmall(char32_t c) {
 // ---------------------------------------------------------------------------
 static const unsigned kBlock = 8192;
 
-void Dict::_BuildIndex(void) {
-    _index.clear();
-    _size = _r->Size();
+// i 番目の見出し。まだなら読む
+const Dict::Mark &Dict::_Mark(size_t i) {
+    Mark &m = _index[i];
+    if (m.read)
+        return m;
+    // 区切りの頭から後の、最初の行頭と、その行のよみ（1 行は 512 バイトより短い）
     char buf[512];
-    for (unsigned at = 0; at < _size; at += kBlock) {
-        // at 以降の最初の行頭と、その行のよみ（1 行は 512 バイトより短い）
-        const unsigned pos = at == 0 ? 0 : at - 1;
-        const unsigned n = _r->ReadAt(pos, buf, sizeof(buf));
-        unsigned i = 0;
-        if (at != 0) {
-            while (i < n && buf[i] != '\n')
-                i++;
-            i++;
-        }
-        if (i >= n)
-            continue;
-        Mark m;
-        m.off = pos + i;
-        std::memset(m.key, 0, sizeof(m.key));
-        if (n - i < sizeof(m.key) && pos + n < _size)
-            _r->ReadAt(m.off, m.key, sizeof(m.key) - 1);
-        else
-            std::memcpy(m.key, buf + i, std::min<unsigned>(n - i, sizeof(m.key) - 1));
-        for (i = 0; i < sizeof(m.key); i++)
-            if (m.key[i] == '\t' || m.key[i] == '\n') {
-                std::memset(m.key + i, 0, sizeof(m.key) - i);
-                break;
-            }
-        _index.push_back(m);
+    const unsigned at = static_cast<unsigned>(i) * kBlock, pos = at == 0 ? 0 : at - 1;
+    const unsigned n = _r->ReadAt(pos, buf, sizeof(buf));
+    unsigned k = 0;
+    if (at != 0) {
+        while (k < n && buf[k] != '\n')
+            k++;
+        k++;
     }
+    m.read = true;
+    m.off = _size;
+    std::memset(m.key, 0, sizeof(m.key));
+    if (k >= n) {
+        std::memset(m.key, 0xFF, sizeof(m.key) - 1);   // 行が始まらない区切りは、一番後ろに並ぶ物として扱う
+        return m;
+    }
+    m.off = pos + k;
+    if (n - k < sizeof(m.key) && pos + n < _size)
+        _r->ReadAt(m.off, m.key, sizeof(m.key) - 1);
+    else
+        std::memcpy(m.key, buf + k, std::min<unsigned>(n - k, sizeof(m.key) - 1));
+    for (k = 0; k < sizeof(m.key); k++)
+        if (m.key[k] == '\t' || m.key[k] == '\n') {
+            std::memset(m.key + k, 0, sizeof(m.key) - k);
+            break;
+        }
+    return m;
 }
 
 // i 番目の区切り（見出しの行頭から、次の見出しの行頭まで）
 const std::string &Dict::_Block(size_t i) {
-    for (int k = 0; k < 4; k++)
-        if (_have[k] == i + 1)
-            return _data[k];
-    const unsigned k = _next++ % 4;
-    const unsigned from = _index[i].off, to = i + 1 < _index.size() ? _index[i + 1].off : _size;
+    int k = 0;
+    for (int j = 0; j < kKeep; j++) {
+        if (_have[j] == i + 1) {
+            _used[j] = ++_clock;
+            return _data[j];
+        }
+        if (_used[j] < _used[k])
+            k = j;
+    }
+    const unsigned from = _Mark(i).off, to = i + 1 < _index.size() ? _Mark(i + 1).off : _size;
     _data[k].resize(to - from);
     unsigned done = 0;
     while (done < to - from) {
@@ -169,27 +177,39 @@ const std::string &Dict::_Block(size_t i) {
     }
     _data[k].resize(done);
     _have[k] = done == to - from ? i + 1 : 0;
+    _used[k] = ++_clock;
     return _data[k];
 }
 
-bool Dict::Lookup(const U32 &reading, std::vector<std::string> &out) {
+bool Dict::Lookup(const U32 &reading, std::vector<std::string> &out, bool *more) {
     out.clear();
+    if (more != nullptr)
+        *more = false;
     if (_r == nullptr || reading.empty())
         return false;
-    if (_index.empty())
-        _BuildIndex();
+    if (_index.empty()) {
+        _size = _r->Size();
+        _index.assign((_size + kBlock - 1) / kBlock, Mark{false, 0, {}});
+    }
     if (_index.empty())
         return false;
     const std::string key = Encode(reading);   // UTF-8 のバイト順
-    const auto cmp = [&key](const Mark &m) { return std::strncmp(m.key, key.c_str(), sizeof(m.key) - 1); };
+    const auto cmp = [&](size_t i) { return std::strncmp(_Mark(i).key, key.c_str(), sizeof(Mark::key) - 1); };
     size_t lo = 0, hi = _index.size();   // 見出しがよみより小さい最後の区切りから
     while (lo < hi) {
         const size_t mid = (lo + hi) / 2;
-        if (cmp(_index[mid]) < 0) lo = mid + 1;
+        if (cmp(mid) < 0) lo = mid + 1;
         else hi = mid;
     }
     const std::string head = key + '\t';
-    for (size_t b = lo ? lo - 1 : 0; b < _index.size() && (b < lo || cmp(_index[b]) == 0); b++) {
+    const size_t first = lo ? lo - 1 : 0;
+    if (more != nullptr) {
+        // このよみで始まる行は、あるなら必ず first の中か、その次の区切りの頭にある
+        const std::string &d = _Block(first);
+        *more = d.compare(0, key.size(), key) == 0 || d.find('\n' + key) != std::string::npos ||
+                (first + 1 < _index.size() && std::strncmp(_Mark(first + 1).key, key.c_str(), std::min(key.size(), sizeof(Mark::key) - 1)) == 0);
+    }
+    for (size_t b = first; b < _index.size() && (b < lo || cmp(b) == 0); b++) {
         const std::string &d = _Block(b);
         size_t at = 0;
         if (d.compare(0, head.size(), head) != 0) {
@@ -266,13 +286,14 @@ static std::vector<Piece> Pieces(Dict &d, const U32 &text) {
             }
             continue;
         }
+        bool more = true;                // 今のよみで始まる語がまだ辞書にあるか。無ければ、もっと長い物は引かない
         for (size_t len = 1; len <= std::min(kMaxWord, n - i) && !IsKatakana(text[i + len - 1]); len++) {
             if (i + len < n && NoHead(h[i + len]))
                 continue;
             const U32 w = h.substr(i, len);
             if (IsKanaWord(w))
                 put(len, 2, len >= 2 ? 60 : best[i].kind == 1 ? 50 : best[i].kind == 2 ? 70 : 90);
-            if (len >= 2 && d.Lookup(w, found))
+            if (len >= 2 && more && d.Lookup(w, found, &more))
                 put(len, 1, 100 - 5 * static_cast<int>(len));
         }
     }

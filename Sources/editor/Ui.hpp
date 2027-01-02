@@ -1,4 +1,4 @@
-// C++ / Ui.hpp / CTRPF 3gx / Snack World — software canvas + widgets for the editor screens
+// C++ / Ui.hpp / CTRPF 3gx — software canvas + widgets for the editor screens
 #pragma once
 
 #include "SpritePack.hpp"
@@ -82,11 +82,14 @@ public:
     // 4x7 pixel font with 1px outline, drawn into the buffer: digits, '#', 'L', 'v', 'S', 'E', 'T', '/'.
     void Tiny(int x, int y, const std::string &s, Rgb fg, Rgb outline);
     static int TinyWidth(const std::string &s);
+    // RGB565 の絵をそのまま置く。dim = 明るさ（256 で元のまま）
+    void Raw(int x, int y, int w, int h, const u16 *src, int dim = 256);
+    void TextBig(int x, int y, const std::string &s, Rgb c);  // 縦横 2 倍の字。下の地は黒
     void Present(const CTRPluginFramework::Screen &scr) const;
 private:
     void Put(int x, int y, Rgb c);
     void Mix(int x, int y, Rgb c, u8 a);
-    struct TextCmd { int x, y; std::string s; Rgb c; };
+    struct TextCmd { int x, y; std::string s; Rgb c; bool big = false; };
     u16 *Px();                       // pixel buffer, taken from the shared pool on the first pixel operation
     int _w, _h;
     u16 *_px = nullptr;              // nullptr while only Clear + Text were used (top screen: no 192 KB buffer)
@@ -94,7 +97,7 @@ private:
     std::vector<TextCmd> _text;
 };
 
-// 1フレーム分の描画を画面に出す（Snackworld.3gx: CTRPF 0.7.4 の Renderer::EndFrame）
+// 1フレーム分の描画を画面に出す（CTRPF 0.7.4 の Renderer::EndFrame）
 void EndFrame();
 
 // ---- widgets (layout constants come from the approved mock, 320x240) ----
@@ -135,6 +138,8 @@ struct Redraw {
     u32 seen = CanvasEpoch();
     void Mark() { left = 2; }
     bool Need() const { return left > 0 || seen != CanvasEpoch(); }
+    // False on the second of the two frames: the canvas still holds the picture, so only Present it again.
+    bool Fresh() const { return left != 1 || seen != CanvasEpoch(); }
     void Done() { seen = CanvasEpoch(); if (left > 0) --left; }
 };
 

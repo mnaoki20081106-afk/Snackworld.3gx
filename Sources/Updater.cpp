@@ -1,6 +1,8 @@
-// 「3gxを更新」: 外付けアップデーター（ext/updater.bin）を押した時だけ読み込んで動かす。
+// 「3gxを更新」: アップデーター（3gx の後ろに付いている。無ければ ext/updater.bin）を押した時だけ読み込んで動かす。
 // 通信（curl / mbedTLS）は 3gx に入れない（常に約 650 KB 使っていた）。終わったら借りたメモリを全部返す
 #include "Updater.hpp"
+#include "Plugin.hpp"
+#include "Pack.hpp"
 #include <3ds.h>
 #include <cstring>
 #include "csvc.h"
@@ -74,14 +76,16 @@ int HostCancelKey(void) {
 
 void Run(MenuEntry *) {
     File f;
-    if (File::Open(f, kExtFile, File::READ) != File::OPResult::SUCCESS) {
-        MessageBox("アップデート", std::string(kExtFile) + " がありません。\n"
-                   "GitHub の dist の中の updater.bin を\n/luma/plugins/00040000001C1800/ext/ に置いてください")();
-        return;
+    u32 at = 0, fsize = 0;
+    if (!Pack::Open("updater", f, at, fsize)) {
+        if (File::Open(f, kExtFile, File::READ) == File::OPResult::SUCCESS) fsize = static_cast<u32>(f.GetSize());
+        else {
+            MessageBox("アップデート", "3gx の中のアップデーターを読めませんでした。\n3gx を入れ直してください")();
+            return;
+        }
     }
-    const u32 fsize = static_cast<u32>(f.GetSize());
     if (fsize == 0 || fsize > EXT_UPDATER_REGION - 0x80000) {
-        MessageBox("アップデート", std::string(kExtFile) + " の大きさが不正です")();
+        MessageBox("アップデート", "アップデーターの大きさが不正です")();
         return;
     }
     if (!Borrow(EXT_UPDATER_BASE, EXT_UPDATER_REGION)) {
@@ -121,7 +125,7 @@ void Run(MenuEntry *) {
     }
     GiveBack(EXT_SOC_BASE, EXT_SOC_SIZE);
     GiveBack(EXT_UPDATER_BASE, EXT_UPDATER_REGION);
-    if (!readOk) MessageBox("アップデート", std::string(kExtFile) + " を読めませんでした")();
+    if (!readOk) MessageBox("アップデート", "アップデーターを読めませんでした")();
     else if (R_FAILED(rc)) MessageBox("アップデート", Utils::Format("アップデーターを実行できませんでした (0x%08lX)", (unsigned long)rc))();
     else if (result == EXT_RESULT_HOME) Process::ReturnToHomeMenu();
 }
