@@ -99,6 +99,10 @@ private:
 
 // 1フレーム分の描画を画面に出す（CTRPF 0.7.4 の Renderer::EndFrame）
 void EndFrame();
+// 重い物を読む前に、両方の画面へ「読み込み中…」を出しておく。止めている間（Process::Pause の後）に呼ぶ
+void LoadingScreen();
+// 次に出すのが小さい窓（MessageBox・Keyboard）の時、その前に呼ぶ。「読み込み中…」が後ろに残っていれば消す
+void LoadingDone();
 
 // ---- widgets (layout constants come from the approved mock, 320x240) ----
 void DrawWindow(Canvas &c);

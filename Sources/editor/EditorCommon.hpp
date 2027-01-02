@@ -34,6 +34,13 @@ EditorAssets &Assets();
 size_t FreeHeapBytes();
 // false = not enough memory: shows a message with the numbers instead of letting an allocation abort the plugin
 bool EnsureEditorMemory(size_t firstNeed = 1300u * 1024);
+// エディターの画面を開いている間、ゲームを止める。表や絵を読む前に作ると、「読み込み中…」も出す（もう読んであれば出さない）
+struct EditorOpen {
+    EditorOpen();
+    ~EditorOpen();
+    EditorOpen(const EditorOpen &) = delete;
+    EditorOpen &operator=(const EditorOpen &) = delete;
+};
 // After an editor closes (game playing again): give tables, pictures and screen buffers back to the heap,
 // so the rest of the plugin (updater, keyboard, CTRPF tools) has the memory again.
 void ReleaseEditorMemory();

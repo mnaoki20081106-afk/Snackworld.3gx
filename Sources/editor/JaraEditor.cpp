@@ -453,6 +453,7 @@ bool OpenJaraEditorAt(const CursorTarget &ct)
     if (ct.Category() != inv::CatJara) return false;
     EditorAssets &A = Assets();
     if (!EnsureEditorMemory()) return true;   // handled: message shown
+    const EditorOpen open;
     A.Load();
     JaraAccess acc;
     JaraSlot js;
@@ -464,10 +465,8 @@ bool OpenJaraEditorAt(const CursorTarget &ct)
         g_openWhy = Utils::Format("jara: handle %08lX != %08lX", (unsigned long)js.rec.Get32(jara::Handle), (unsigned long)ct.handle);
         return false;
     }
-    if (!A.t.jara.Loaded()) MessageBox("表データが読めません: " + std::string(kDataDir) + "\n" + A.MissingList())();
-    Process::Pause();
+    if (!A.t.jara.Loaded()) LoadingDone(), MessageBox("表データが読めません: " + std::string(kDataDir) + "\n" + A.MissingList())();
     EditJara(acc, js);
-    Process::Play();
     ReleaseEditorMemory();
     return true;
 }
@@ -476,14 +475,15 @@ void OpenJaraEditorFromList()
 {
     EditorAssets &A = Assets();
     if (!EnsureEditorMemory()) return;
+    const EditorOpen open;
     A.Load();
     JaraAccess acc;
     std::vector<JaraSlot> owned;
     if (!acc.Refresh() || !acc.ListOwned(owned) || owned.empty()) {
+        LoadingDone();
         MessageBox("所持ジャラが読めません")();
         return;
     }
-    Process::Pause();
     u32 last = 0;
     for (;;) {
         const int i = PickOwned(owned, last);
@@ -493,7 +493,6 @@ void OpenJaraEditorFromList()
         owned.clear();
         if (!acc.Refresh() || !acc.ListOwned(owned) || owned.empty()) break;   // re-read: the edit may have changed it
     }
-    Process::Play();
     ReleaseEditorMemory();
 }
 
@@ -501,19 +500,20 @@ void BulkJara(JaraBulk what)
 {
     EditorAssets &A = Assets();
     if (!EnsureEditorMemory()) return;
+    const EditorOpen open;
     A.Load();
     JaraAccess acc;
     std::vector<JaraSlot> all, owned;
-    if (!acc.Refresh() || !acc.ListOwned(all)) { MessageBox("所持ジャラが読めません")(); ReleaseEditorMemory(); return; }
+    if (!acc.Refresh() || !acc.ListOwned(all)) { LoadingDone(); MessageBox("所持ジャラが読めません")(); ReleaseEditorMemory(); return; }
     for (const JaraSlot &js : all) {                      // 武器だけ（ドリンク・コロンを武器に変えたりしない）
         MasterRec m;
         if (acc.FindMaster(js.rec.MasterId(), m) && m.type == db::Weapon.type) owned.push_back(js);
     }
     std::vector<JaraSlot>().swap(all);
-    if (owned.empty()) { MessageBox("所持ジャラ（武器）がありません")(); ReleaseEditorMemory(); return; }
+    if (owned.empty()) { LoadingDone(); MessageBox("所持ジャラ（武器）がありません")(); ReleaseEditorMemory(); return; }
 
     static const char *kWhat[] = { "ジャラ", "ジャラレベル", "ジャラワザ", "ジャラブレイク", "おまけパワー1", "おまけパワー2" };
-    Process::Pause();
+    if (what != JaraBulk::Kind) LoadingDone();               // 絵の一覧でなく、キーボードが出る
     u32 v = 0;
     bool ok = false;
     std::string label;
@@ -577,7 +577,6 @@ void BulkJara(JaraBulk what)
             if (acc.Write(n, js.rec)) ++done; else ++failed;
         }
     }
-    Process::Play();
     ReleaseEditorMemory();
     if (ok)
         MessageBox(item + " 一括変更: " + std::to_string(done) + " 本" + (failed ? "（失敗 " + std::to_string(failed) + " 本）" : std::string()))();
@@ -588,12 +587,11 @@ bool PickJaraForReward(u32 current, u32 &out, std::string &name, bool get)
 {
     EditorAssets &A = Assets();
     if (!EnsureEditorMemory()) return false;
+    const EditorOpen open;
     A.Load();
     JaraAccess acc;
     acc.Refresh();                                   // マスタDB（ListMaster）用。読めなくても表からは選べる
-    Process::Pause();
     const bool ok = PickJaraKind(acc, current, out, get);
-    Process::Play();
     if (ok) name = A.t.jara.Find(out) ? JaraDisplayName(A.t.jara.Find(out)) : Hex8(out);
     ReleaseEditorMemory();
     return ok;

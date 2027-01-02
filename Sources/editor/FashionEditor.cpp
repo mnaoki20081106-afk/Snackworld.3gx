@@ -295,9 +295,9 @@ void EditFashion(FashionAccess &acc, FashionSlot s)
 
 bool Begin()
 {
-    if (!EnsureEditorMemory(kNeed)) return false;
     Assets().LoadFashion();
     if (Assets().fashion.Loaded()) return true;
+    LoadingDone();
     MessageBox("fashion.csv が読めません\n「3gxを更新」で入れ直してください")();
     ReleaseEditorMemory();
     return false;
@@ -310,10 +310,10 @@ bool OpenFashionEditorAt(const CursorTarget &ct)
     FashionAccess acc;
     FashionSlot s;
     if (!acc.Refresh() || !acc.ReadHandle(ct.handle, s)) return false;
-    if (!Begin()) return true;                                  // 理由は表示済み
-    Process::Pause();
+    if (!EnsureEditorMemory(kNeed)) return true;                 // 理由は表示済み
+    const EditorOpen open;
+    if (!Begin()) return true;
     EditFashion(acc, s);
-    Process::Play();
     ReleaseEditorMemory();
     return true;
 }
@@ -323,8 +323,9 @@ void OpenFashionEditorFromList()
     FashionAccess acc;
     std::vector<FashionSlot> owned;
     if (!acc.Refresh() || !acc.ListOwned(owned) || owned.empty()) { MessageBox("所持している防具が読めません")(); return; }
+    if (!EnsureEditorMemory(kNeed)) return;
+    const EditorOpen open;
     if (!Begin()) return;
-    Process::Pause();
     for (u32 last = 0;;) {
         const int i = PickOwned(owned, last);
         if (i < 0) break;
@@ -332,7 +333,6 @@ void OpenFashionEditorFromList()
         EditFashion(acc, owned[i]);
         if (!acc.Refresh() || !acc.ListOwned(owned) || owned.empty()) break;
     }
-    Process::Play();
     ReleaseEditorMemory();
 }
 
@@ -368,12 +368,12 @@ void BulkFashionLevel()
 
 bool PickFashionForGet(u32 current, u32 &out, std::string &name)
 {
+    if (!EnsureEditorMemory(kNeed)) return false;
+    const EditorOpen open;
     if (!Begin()) return false;
     FashionAccess acc;
     acc.Refresh();
-    Process::Pause();
     const bool ok = PickKind(acc, 0, current, g_getState, out);
-    Process::Play();
     if (ok) name = NameOf(out);
     ReleaseEditorMemory();
     return ok;

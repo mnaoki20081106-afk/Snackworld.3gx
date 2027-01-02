@@ -74,6 +74,9 @@ void EditorAssets::Unload()
     tried = false;
 }
 
+EditorOpen::EditorOpen() { Process::Pause(); if (!Assets().tried) LoadingScreen(); }
+EditorOpen::~EditorOpen() { Process::Play(); }
+
 void ReleaseEditorMemory()
 {
     Assets().Unload();

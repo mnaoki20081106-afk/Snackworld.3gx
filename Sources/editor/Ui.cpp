@@ -258,9 +258,12 @@ void Canvas::Tiny(int x, int y, const std::string &s, Rgb fg, Rgb outline)
 // CTRPF 0.7.4 の Renderer で描く（日本語キーボードと同じ仕組み）。
 // 一時停止中は CTRPF 専用の画面に描かれるので、閉じたあとゲームの画面に絵が残らない。
 // 幅 400 は上画面、それ以外は下画面。引数の Screen は使わない
+static bool sLoading = false;                      // 上画面に「読み込み中…」が出たまま
+
 void Canvas::Present(const Screen &) const
 {
     const bool top = _w >= 400;
+    if (top) sLoading = false;
     Renderer::SetTarget(top ? TOP : BOTTOM);
     ScreenImpl *scr = top ? ScreenImpl::Top : ScreenImpl::Bottom;
     const int sw = top ? 400 : 320;
@@ -317,6 +320,28 @@ void EndFrame()
 {
     Renderer::EndFrame();
 }
+
+namespace {
+// 字だけなので、画面を描く場所（メモリ）は取らない
+void FillScreens(const std::string &s)
+{
+    Canvas top(400, 240), bot(320, 240);
+    Redraw rd;
+    while (rd.Need() || Touch::IsDown()) {         // 2 回 = 表と裏の両方。指が離れるのも待つ
+        Controller::Update();
+        for (Canvas *c : { &top, &bot }) {
+            c->Clear(pal::Black);
+            c->Text((c->W() - TextWidth(s)) / 2, 112, s, { 255, 255, 255 });
+            c->Present(c == &top ? OSD::GetTopScreen() : OSD::GetBottomScreen());
+        }
+        rd.Done();
+        EndFrame();
+    }
+}
+}
+
+void LoadingScreen() { FillScreens("読み込み中…"); sLoading = true; }
+void LoadingDone() { if (sLoading) FillScreens(""); }
 
 // ---- widgets ----
 void DrawWindow(Canvas &c)
@@ -470,6 +495,7 @@ int MoveFocus(const std::vector<Rect> &rs, int cur, int dx, int dy)
 
 bool UiMessage(const std::string &text, bool question)
 {
+    LoadingDone();
     Canvas c(320, 240);
     const Rect box{ 30, 60, 260, 120 };
     const Rect ok = question ? Rect{ 168, 146, 100, 22 } : Rect{ 110, 146, 100, 22 };

@@ -151,11 +151,10 @@ bool ConfirmGet(const std::string &title, const std::string &what, const std::ve
                 const char *pack, int size)
 {
     if (!EnsureEditorMemory(500u * 1024)) return false;   // 上画面 188 KB + 下画面 150 KB + 絵の目次
+    const EditorOpen open;
     SpritePack icons{ 2 };
     icons.Open(std::string(kDataDir) + pack);
-    Process::Pause();
     const bool ok = Ask(title, what, items, rooms, icons, size);
-    Process::Play();
     ReleaseEditorMemory();
     return ok;
 }

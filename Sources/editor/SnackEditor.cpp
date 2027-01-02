@@ -357,6 +357,7 @@ bool OpenSnackEditorAt(const CursorTarget &ct)
     if (ct.Category() != snack::Category) return false;
     EditorAssets &A = Assets();
     if (!EnsureEditorMemory()) return true;   // handled: message shown
+    const EditorOpen open;
     A.Load();
     SnackAccess acc;
     SnackSlot ss;
@@ -367,10 +368,8 @@ bool OpenSnackEditorAt(const CursorTarget &ct)
         g_openWhy = Utils::Format("snack: handle %08lX != %08lX", (unsigned long)ss.rec.Get32(snack::Handle), (unsigned long)ct.handle);
         return false;
     }
-    if (!A.t.snack.Loaded()) MessageBox("snack.csv が読めません: " + std::string(kDataDir))();
-    Process::Pause();
+    if (!A.t.snack.Loaded()) LoadingDone(), MessageBox("snack.csv が読めません: " + std::string(kDataDir))();
     EditSnack(acc, ss);
-    Process::Play();
     ReleaseEditorMemory();
     return true;
 }
@@ -379,14 +378,15 @@ void OpenSnackEditorFromList()
 {
     EditorAssets &A = Assets();
     if (!EnsureEditorMemory()) return;
+    const EditorOpen open;
     A.Load();
     SnackAccess acc;
     std::vector<SnackSlot> owned;
     if (!acc.Refresh() || !acc.ListOwned(owned) || owned.empty()) {
+        LoadingDone();
         MessageBox("所持スナックが読めません")();
         return;
     }
-    Process::Pause();
     u32 last = 0;
     for (;;) {
         const int i = PickOwnedSnack(owned, last);
@@ -396,7 +396,6 @@ void OpenSnackEditorFromList()
         owned.clear();
         if (!acc.Refresh() || !acc.ListOwned(owned) || owned.empty()) break;
     }
-    Process::Play();
     ReleaseEditorMemory();
 }
 
@@ -404,12 +403,12 @@ void BulkSnack(SnackBulk what)
 {
     EditorAssets &A = Assets();
     if (!EnsureEditorMemory()) return;
+    const EditorOpen open;
     A.Load();
     SnackAccess acc;
     std::vector<SnackSlot> owned;
-    if (!acc.Refresh() || !acc.ListOwned(owned) || owned.empty()) { MessageBox("所持スナックが読めません")(); ReleaseEditorMemory(); return; }
+    if (!acc.Refresh() || !acc.ListOwned(owned) || owned.empty()) { LoadingDone(); MessageBox("所持スナックが読めません")(); ReleaseEditorMemory(); return; }
 
-    Process::Pause();
     u32 v = 0;
     bool ok = false, toCap = false;
     std::string label;
@@ -417,6 +416,7 @@ void BulkSnack(SnackBulk what)
         ok = PickSnackKind(0, v);
         label = SnackName(v);
     } else {
+        LoadingDone();
         Keyboard kb("全スナックのきずな", { "それぞれの上限まで (限界突破の段階に合わせる)", "ハートの数を入力" });
         const int r = kb.Open();
         if (r == 0) { ok = true; toCap = true; label = "上限"; }
@@ -446,7 +446,6 @@ void BulkSnack(SnackBulk what)
             if (acc.Write(n)) ++done; else ++failed;
         }
     }
-    Process::Play();
     ReleaseEditorMemory();
     if (ok)
         MessageBox(item + " 一括変更: " + std::to_string(done) + " 体" + (failed ? "（失敗 " + std::to_string(failed) + " 体）" : std::string()))();
@@ -545,11 +544,10 @@ void PickSpawn(std::vector<u32> &list, size_t limit)
 bool EditSpawnList(std::vector<u32> &list, size_t limit)
 {
     if (!EnsureEditorMemory()) return false;
+    const EditorOpen open;
     Assets().Load();
-    if (!Assets().t.snack.Loaded()) { MessageBox("snack.csv が読めません: " + std::string(kDataDir))(); ReleaseEditorMemory(); return false; }
-    Process::Pause();
+    if (!Assets().t.snack.Loaded()) { LoadingDone(); MessageBox("snack.csv が読めません: " + std::string(kDataDir))(); ReleaseEditorMemory(); return false; }
     PickSpawn(list, limit);
-    Process::Play();
     ReleaseEditorMemory();
     return true;
 }
@@ -557,10 +555,9 @@ bool EditSpawnList(std::vector<u32> &list, size_t limit)
 bool PickSnackForGet(u32 current, u32 &out, std::string &name, bool model)
 {
     if (!EnsureEditorMemory()) return false;
+    const EditorOpen open;
     Assets().Load();
-    Process::Pause();
     const bool ok = PickSnackKind(current, out, true, model);
-    Process::Play();
     if (ok) name = SnackName(out);
     ReleaseEditorMemory();
     return ok;
